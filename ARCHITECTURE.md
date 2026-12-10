@@ -288,6 +288,34 @@ workload reference the cloud-init-written Secrets directly (`existingSecret`
 never crosses namespaces). `argocd` (cloud-init), `cert-manager`, and
 `observability` are separate.
 
+<a id="egress-policy"></a>
+### Egress policy
+
+Pods don't need link-local addresses, so `fairtier-system` can't reach
+`169.254.0.0/16` and `fe80::/10`
+([egress-policy.yaml](./charts/root/templates/egress-policy.yaml)). Everything
+else is open: DNS, services, the API server, the node and the public internet on
+every port. k3s enforces it with its built-in NetworkPolicy controller, so
+`--disable-network-policy` would switch it off. A refused connection fails at
+once. Not covered: other namespaces, `hostNetwork` pods, the host, and the first
+moment of a new pod, before k3s has added its rules.
+
+The policy names what is allowed. If you narrow it, test DNS, the API server and
+the public hostnames from a pod first: with a wrong one the whole stack is cut
+off, the deploy agent included, and a rollback from the control plane won't
+arrive. Argo CD runs in its own namespace and keeps working.
+
+To roll back:
+
+1. Normal case: pin the previous commit, or publish `blockLinkLocalEgress: false`.
+   Argo CD removes the policy.
+2. Stack cut off: on the machine, put the previous commit into `box-root`, in
+   `spec.source.targetRevision` and in the parameter of the same name. Argo CD
+   then removes the policy. On a managed machine also move the channel back, or the
+   deploy agent returns to the newer commit as soon as it can reach out again.
+
+Deleting the policy by hand helps only until Argo CD restores it.
+
 ### Resource requests: sizing rule
 
 **A request on a box is a QoS decision, not a capacity plan.** The box is one
