@@ -285,7 +285,10 @@ baseDomain: "fairtier.com"
 # postgres/migrations) against the workspace_api database. That drops the
 # workflow run history and every access token; workflow definitions survive
 # as workflows/*.yaml in the repository. Take a backup first.
-image: ghcr.io/fairtier/workspace-api:0.39.0
+#
+# 0.39.1 is deps only: Go 1.27.5, x/net 0.65.0, golang-jwt 5.4.0 and the MCP
+# and Casdoor SDKs. No migration, so rollback to 0.39.0 is clean.
+image: ghcr.io/fairtier/workspace-api:0.39.1
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 
