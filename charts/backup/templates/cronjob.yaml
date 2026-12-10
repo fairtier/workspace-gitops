@@ -2,7 +2,7 @@
 #   1. dump (initContainer): pg_dump of every non-template database on the
 #      box Postgres + tar of the Gitea data/config PVCs, into an emptyDir.
 #   2. upload: rclone copies the staging dir to the customer's bucket under
-#      backups/ and prunes objects older than retentionDays.
+#      backups/ and prunes ITS OWN files older than retentionDays.
 # Credentials are the cloud-init-staged fairtier-storage Secret (static,
 # bucket-scoped RW — vended Lakekeeper credentials are warehouse-scoped and
 # unusable for the backups/ prefix) and the postgres superuser password.
@@ -57,6 +57,9 @@ spec:
               # Filename shape postgres_<db>_<ts>.sql.gz + per-db prefix
               # must match the central platform's backup tool (backup-all),
               # so its restore command and retention regex stay compatible.
+              # The clean-up in the upload container knows these names too:
+              # change both together, and keep the old name there until the last
+              # old file is gone.
               args:
                 - |
                   set -eu -o pipefail
@@ -116,9 +119,30 @@ spec:
               args:
                 - |
                   set -eu
-                  rclone copy /work "dest:${S3_BUCKET}/backups" --transfers 4
-                  rclone delete "dest:${S3_BUCKET}/backups" --min-age "${RETENTION_DAYS}d"
-                  rclone lsl "dest:${S3_BUCKET}/backups"
+                  dest="dest:${S3_BUCKET:?is empty}/backups"
+                  rclone copy /work "$dest" --transfers 4
+
+                  # Only files this job writes, by their full path and name.
+                  # backups/ is not ours alone: a dlt dataset called `backups`
+                  # keeps its tables in backups/<table>/, and deleting old files
+                  # there destroys the table. A leading "/" anchors a pattern to
+                  # backups/ and `*` stops at a "/", so rclone lists only
+                  # postgres/*/ and gitea/.
+                  d='[0-9][0-9][0-9][0-9]'
+                  ts="$d${d}_$d[0-9][0-9]"
+                  set -- \
+                    --include "/postgres/*/postgres_*_$ts.sql.gz" \
+                    --include "/gitea/gitea_data_$ts.tar.gz" \
+                    --include "/gitea/gitea_config_$ts.tar.gz"
+                  # After the copy on purpose: a bad value must not cost a backup.
+                  # 0 or nothing would mean "older than now", so everything.
+                  case "$RETENTION_DAYS" in
+                    "" | 0* | *[!0-9]*)
+                      echo "retentionDays must be a whole number of days from 1, got '$RETENTION_DAYS'; nothing deleted" >&2
+                      exit 1 ;;
+                  esac
+                  rclone delete "$dest" --min-age "${RETENTION_DAYS}d" "$@"
+                  rclone lsl "$dest" "$@"
                   # Freshness heartbeat for the BoxBackupStale alert: only
                   # reached because set -eu aborted on any dump/upload failure
                   # above. The box Alloy's node_exporter textfile collector
