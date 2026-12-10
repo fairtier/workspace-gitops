@@ -268,10 +268,54 @@ spec:
                 else
                   echo "WARNING: no admin session to converge org languages/email" >&2
                 fi
+
+                # --- 7. converge redirect URIs -----------------------------
+                # For the applications people sign in through (web,
+                # lakekeeper). init_data reaches Casdoor only when an
+                # application is created, so a workspace whose baseDomain
+                # changes would keep the callbacks of the old one and refuse
+                # every sign-in. ADD, never replace: the previous callbacks and
+                # any the owner registered stay. `columns` confines the write
+                # to this field; "***" leaves the client secret alone.
+                #
+                # Retried with a fresh session, because the change that needs
+                # this also re-rendered init_data and so restarted Casdoor in
+                # step 3: the session above may belong to the pod going away.
+                jq -c '.applications[]
+                       | select(.grantTypes | index("authorization_code"))
+                       | {name, want: .redirectUris}' "$rendered.final" > /tmp/redirects
+                add_redirects() {   # add_redirects <{name, want}>; fails if not registered afterwards
+                  app="admin/$(echo "$1" | jq -r '.name')"
+                  live=$(curl -sf -b /tmp/casjar "$CAS/api/get-application?id=$app" | jq -ce '.data') || return 1
+                  add=$(echo "$live" | jq -c --argjson l "$1" '$l.want - (.redirectUris // [])') || return 1
+                  if [ "$add" = "[]" ]; then
+                    echo "application $app: redirects registered"
+                    return 0
+                  fi
+                  body=$(echo "$live" | jq -c --argjson add "$add" \
+                    '{owner, name, organization, clientId, clientSecret: "***",
+                      redirectUris: ((.redirectUris // []) + $add)}') || return 1
+                  resp=$(curl -sf -b /tmp/casjar -X POST "$CAS/api/update-application?id=$app&columns=redirectUris" \
+                    -H 'Content-Type: application/json' -d "$body") || return 1
+                  echo "application $app: adding $add: $(echo "$resp" | jq -r '.status + " " + .msg')"
+                  return 1   # read it back on the next round
+                }
+                while read -r entry; do
+                  i=0
+                  until add_redirects "$entry"; do
+                    i=$((i + 1))
+                    if [ "$i" -ge 24 ]; then
+                      echo "WARNING: redirects not registered: $entry" >&2
+                      break
+                    fi
+                    if [ "$i" -gt 1 ]; then sleep 5; fi
+                    cas_login "$builtin_pw" >/dev/null
+                  done
+                done < /tmp/redirects
                 rm -f /tmp/casjar
               fi
 
-              # --- 7. federation client: mint here, deposit to central ---
+              # --- 8. federation client: mint here, deposit to central ---
               # The OAuth client this box's Casdoor federates through ("sign
               # in with FairTier") is minted HERE and deposited, so the
               # secret that ends up in this box's database is the box's own
