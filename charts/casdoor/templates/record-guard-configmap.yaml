@@ -1,0 +1,135 @@
+# Keeps passwords, client secrets and tokens out of Casdoor's audit table.
+#
+# Casdoor writes the body of every request that changes something into `record`,
+# and into `webhook_event` when a webhook wants it. Which fields it masks there
+# depends on its version, and no version has a setting for it. The triggers below
+# mask before a row is written, whatever the version: the fields Casdoor 4.29.0
+# masks itself, plus `confirm`, the second password field of a form. The last step
+# applies the same to rows written before the triggers existed.
+#
+# The SQL is here and not in the Job (record-guard-job.yaml) because ArgoCD does
+# not diff hooks: a change to this ConfigMap triggers the sync that re-runs it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: casdoor-record-guard
+  labels:
+    app: casdoor-record-guard
+data:
+  record-guard.sql: |
+    -- An error must not show the row it stopped at.
+    \set ON_ERROR_STOP on
+    \set VERBOSITY terse
+    \set SHOW_CONTEXT never
+    \set QUIET on
+
+    BEGIN;
+    SET LOCAL lock_timeout = '30s';
+
+    -- Reads the three shapes a body has: JSON, a multipart form, a URL-encoded
+    -- form. On anything unexpected it returns an empty text: losing one audit
+    -- detail is better than keeping a secret or failing the insert.
+    CREATE OR REPLACE FUNCTION mask_recorded_secrets(body text) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE AS $$
+    DECLARE
+      keys CONSTANT text := 'confirm|password|oldPassword|newPassword|masterPassword|defaultPassword'
+        '|passwordSalt|passwordObfuscatorKey|clientSecret|client_secret|clientSecret2|accessSecret'
+        '|secret|secretKey|privateKey|sslKey|kerberosKeytab|token|accessToken|access_token'
+        '|refreshToken|refresh_token|idToken|id_token|registrationAccessToken|originalToken'
+        '|originalRefreshToken|totpSecret|masterVerificationCode|code_verifier|passcode'
+        '|recoveryCode|recoveryCodes|oauth_[^"&=]*_(?:accessToken|refreshToken)';
+      str CONSTANT text := '"(?:[^"\\]|\\.)*"';
+      cut int;
+    BEGIN
+      IF body IS NULL OR body = '' THEN
+        RETURN body;
+      END IF;
+
+      IF body ~ '^\s*[{[]' THEN
+        -- Masked before, but only up to a quotation mark inside the password:
+        -- that is no longer JSON, and where the password ends can't be told, so
+        -- everything after "***" goes.
+        cut := strpos(body, '"password":"***"');
+        IF cut > 0 AND NOT pg_input_is_valid(body, 'jsonb') THEN
+          body := left(body, cut + length('"password":"***"') - 1);
+        END IF;
+        RETURN regexp_replace(body,
+          '"(' || keys || ')"(\s*:\s*)(?:' || str || '|\[(?:' || str || '|[^]"])*\])',
+          '"\1"\2"***"', 'gi');
+      END IF;
+
+      IF body ~* 'content-disposition: form-data' THEN
+        RETURN regexp_replace(body,
+          '(name="(?:' || keys || ')"\r?\n\r?\n)[^\r\n]+', '\1***', 'gi');
+      END IF;
+
+      RETURN regexp_replace(body, '((?:^|&)(?:' || keys || ')=)[^&]+', '\1***', 'gi');
+    EXCEPTION WHEN OTHERS THEN
+      RETURN '';
+    END $$;
+
+    -- A webhook event is the whole record as JSON, the body being its "object".
+    CREATE OR REPLACE FUNCTION mask_recorded_payload(payload text) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE AS $$
+    DECLARE
+      body text;
+      masked text;
+    BEGIN
+      IF payload IS NULL OR payload = '' THEN
+        RETURN payload;
+      END IF;
+      body := payload::jsonb->>'object';
+      masked := mask_recorded_secrets(body);
+      IF masked IS NOT DISTINCT FROM body THEN
+        RETURN payload;
+      END IF;
+      RETURN jsonb_set(payload::jsonb, '{object}', to_jsonb(masked))::text;
+    EXCEPTION WHEN OTHERS THEN
+      RETURN '{}';
+    END $$;
+
+    CREATE OR REPLACE FUNCTION guard_record() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      NEW.object := mask_recorded_secrets(NEW.object);
+      RETURN NEW;
+    END $$;
+
+    CREATE OR REPLACE FUNCTION guard_webhook_event() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      NEW.payload := mask_recorded_payload(NEW.payload);
+      RETURN NEW;
+    END $$;
+
+    CREATE OR REPLACE TRIGGER mask_secrets BEFORE INSERT OR UPDATE ON record
+      FOR EACH ROW EXECUTE FUNCTION guard_record();
+    CREATE OR REPLACE TRIGGER mask_secrets BEFORE INSERT OR UPDATE ON webhook_event
+      FOR EACH ROW EXECUTE FUNCTION guard_webhook_event();
+
+    -- Rows from before the triggers. ALTER ... USING and not UPDATE: it writes the
+    -- table anew, while an UPDATE leaves the old values in the table's file. The
+    -- comment on the trigger says which version of the function the rows went
+    -- through, so later syncs skip this. A table without the trigger, as after the
+    -- restore of an older backup, has no comment and is done again.
+    DO $$
+    DECLARE
+      done CONSTANT text := (SELECT 'rows masked by ' || md5(string_agg(prosrc, '' ORDER BY proname))
+        FROM pg_proc WHERE oid IN ('mask_recorded_secrets(text)'::regprocedure, 'mask_recorded_payload(text)'::regprocedure));
+      was text;
+    BEGIN
+      SELECT obj_description(oid, 'pg_trigger') INTO was
+        FROM pg_trigger WHERE tgrelid = 'record'::regclass AND tgname = 'mask_secrets';
+      IF was IS DISTINCT FROM done THEN
+        ALTER TABLE record ALTER COLUMN object TYPE text USING mask_recorded_secrets(object);
+        EXECUTE format('COMMENT ON TRIGGER mask_secrets ON record IS %L', done);
+      END IF;
+
+      SELECT obj_description(oid, 'pg_trigger') INTO was
+        FROM pg_trigger WHERE tgrelid = 'webhook_event'::regclass AND tgname = 'mask_secrets';
+      IF was IS DISTINCT FROM done THEN
+        ALTER TABLE webhook_event ALTER COLUMN payload TYPE text USING mask_recorded_payload(payload);
+        EXECUTE format('COMMENT ON TRIGGER mask_secrets ON webhook_event IS %L', done);
+      END IF;
+    END $$;
+
+    COMMIT;
+    \echo 'record guard in place'
