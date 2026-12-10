@@ -86,7 +86,7 @@ k3sVersion: "v1.36.4+k3s1"
 #
 # The cap is a duration budget as much as a blast radius: R2 DELETEs go one at
 # a time and the observed rate is 1.8-3.6/s, so 5000 is a ~23-47 min delete
-# pass — which has to stay clear of the 03:30 backup window on a box with no
+# pass — which has to stay clear of the 02:41 backup on a box with no
 # headroom.
 orphanSweepMaxDeletes: 0
 

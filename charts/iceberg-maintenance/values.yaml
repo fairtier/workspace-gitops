@@ -120,7 +120,7 @@ schedule: "17 1 * * *"
 # pinned pod would silently eat the following nights too, and a box that
 # cannot reach its own catalog for 10 minutes at 01:17 is a real fault that
 # should fail visibly (the run stamps no heartbeat, so the stale alert fires
-# ~26h later). It also stays clear of the 03:30 backup window.
+# ~26h later). It also stays clear of the 02:41 backup.
 waitTimeoutSeconds: 600
 
 compaction:
@@ -261,11 +261,10 @@ orphanSweep:
   #     time, and the rate is NOT stable: the first armed run managed 3.6/s
   #     (1000 files), the second 1.8/s (5000 files in 46m40s). So a 5000-file
   #     pass is ~23-47 min — from a 01:17 start that ends by ~02:20, still
-  #     clear of the 03:30 backup window, but the margin is an hour and not
-  #     two. A whole multi-thousand-file backlog in one pass would be a
-  #     several-hour job on a box with no headroom, under concurrencyPolicy
-  #     Forbid. If the observed rate falls
-  #     further, lower the cap rather than letting a pass run into the backup.
+  #     clear of the 02:41 backup, but the margin is about 20 minutes. A whole
+  #     multi-thousand-file backlog in one pass would be a several-hour job on
+  #     a box with no headroom, under concurrencyPolicy Forbid. If the
+  #     observed rate falls further, lower the cap rather than letting a pass run into the backup.
   #   - It still bounds the damage a wrong reference set could do to one
   #     table-night, which is the whole point of having a cap at all.
   #
