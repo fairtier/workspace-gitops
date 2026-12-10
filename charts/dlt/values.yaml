@@ -185,7 +185,13 @@ baseDomain: "fairtier.com"
 # 0.20.0 is deps only: dlt 1.32 -> 1.33, cryptography 51, semver
 # (GHSA-3qgw-g8j9-rcg4). Same DuckDB (1.5.6), dbt engine and driver. 0.19.0
 # is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.20.0
+#
+# 0.20.1 fixes two merge bugs. A merge into a repartitioned table could bring
+# back rows deleted in the SQL editor; now the run fails and says how to
+# rebuild the table, and the pending data loads afterwards. And merges no
+# longer fail for good once the source gains a column. No new setting. 0.20.0
+# is the rollback, minus the fixes.
+image: ghcr.io/fairtier/dlt-worker:0.20.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container

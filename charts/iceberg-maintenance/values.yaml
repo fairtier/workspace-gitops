@@ -93,7 +93,12 @@ baseDomain: "fairtier.com"
 # race, which could bring deleted rows back, is off for the swap.
 # Python 3.13 -> 3.14 (pyiceberg 0.12.0 has the wheels); no new setting.
 # 0.11.0 is a clean rollback for the data, but do it with the sweep disarmed.
-image: ghcr.io/fairtier/iceberg-maintenance:0.12.0
+#
+# 0.12.1 can compact tables partitioned by year, month, day, hour, bucket or
+# truncate; before, one such table failed the whole run. A table that a rewrite
+# can't improve is left alone instead of being rewritten every night. No new
+# setting. 0.12.0 is the rollback, minus the fixes.
+image: ghcr.io/fairtier/iceberg-maintenance:0.12.1
 
 # Lakekeeper warehouse to compact — box convention, same as dlt/DuckFlight/
 # Rill (charts/dlt/values.yaml warehouse).
