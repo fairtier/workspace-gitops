@@ -1,0 +1,76 @@
+{{- if eq (toString (.Values.mcp).enabled) "true" }}
+# Waits for DuckFlight's agent token before the API is rolled.
+#
+# The token is made by another Application (charts/duckflight/agent-token),
+# and ArgoCD starts both at about the same time when mcpEnabled is switched
+# on. The API reads the token only when it starts, so without this it could
+# come up first and refuse agent SQL until someone restarted it. The old pod
+# keeps serving while this waits, which an initContainer would not allow: the
+# Deployment is Recreate.
+#
+# Giving up is not a failure. The API then starts without the token: it
+# refuses agent SQL and everything else works.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: workspace-api-agent-token-wait
+  labels:
+    app: workspace-api-seed
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: workspace-api-seed
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wait
+          image: {{ .Values.seedImage }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - /bin/sh
+            - -c
+            - |
+              # The kubelet adds the file within about a minute of the Secret
+              # getting its key.
+              i=0
+              while [ ! -s /token/token ]; do
+                i=$((i + 1))
+                if [ "$i" -gt 60 ]; then
+                  echo "no agent token after 5 minutes; agent SQL stays refused until workspace-api restarts with one"
+                  exit 0
+                fi
+                sleep 5
+              done
+              echo "agent token is there"
+          volumeMounts:
+            - name: token
+              mountPath: /token
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      volumes:
+        - name: token
+          secret:
+            secretName: duckflight-agent-token
+            optional: true
+{{- end }}
