@@ -6,9 +6,15 @@ metadata:
   name: openfga-grpc
   labels:
     app: openfga
+  annotations:
+    # With the Deployment, not before: the selector below matches its pods.
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   selector:
     app: openfga
+    # Only pods that ask for the key. When an older OpenFGA is replaced, new
+    # connections skip it at once while the one in use carries on.
+    authn: preshared
   ports:
     - port: 8081
       targetPort: 8081
