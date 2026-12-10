@@ -191,7 +191,14 @@ baseDomain: "fairtier.com"
 # rebuild the table, and the pending data loads afterwards. And merges no
 # longer fail for good once the source gains a column. No new setting. 0.20.0
 # is the rollback, minus the fixes.
-image: ghcr.io/fairtier/dlt-worker:0.20.1
+#
+# 0.20.2 moves dbt's DuckDB driver 1.5.4 -> 1.5.6 and dbt 2.0.5 -> 2.0.15, so
+# the Iceberg deletes a model writes are readable by strict readers too. And a
+# pipeline whose data has lists inside rows can no longer be switched to merge
+# after append or replace: that failed for good or duplicated the list entries,
+# now the run is refused before anything is written. No new setting. 0.20.1 is
+# the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.20.2
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
