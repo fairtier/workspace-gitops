@@ -59,6 +59,10 @@ spec:
       {{- if .Values.dbtContainer.catalogIdentity.enabled }}
       # For the token of the dbt container below. An account without any rights.
       serviceAccountName: dlt-dbt
+      {{- else }}
+      # Written out, because leaving the field out doesn't reset it: after
+      # switching off, the pod would ask for an account that is gone.
+      serviceAccountName: default
       {{- end }}
       # uid 1000 = the dlt user in ghcr.io/fairtier/dlt-worker (shared-path
       # parity); fsGroup makes the PVC writable.

@@ -824,6 +824,11 @@ one fails every dbt run. Bump the image first or in the same commit. The same ho
 reverse: before going back to an older image, switch it off. That restores the OAuth
 client and needs no clean-up; the grant left behind belongs to a deleted account.
 
+Switch it on in a later release than the one that brings this section. Rolling back to
+a version from before it leaves the pod asking for `dlt-dbt`, which Argo CD has just
+deleted: Kubernetes keeps the account when a manifest merely stops naming one. The
+worker then doesn't start. Versions since then name `default` and roll back fine.
+
 ## Fleet telemetry (Alloy → central)
 
 The fleet-ops observability floor:
