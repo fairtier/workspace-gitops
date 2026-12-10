@@ -1,0 +1,31 @@
+# OpenFGA answers Lakekeeper and nobody else. It has one client: the catalog,
+# and the catalog's migration Job, which creates the store. Both carry the two
+# labels below, set by the lakekeeper chart from its name and release name.
+# Nothing uses the HTTP port except the kubelet's probes, and a NetworkPolicy
+# lets the node through. openfga-migrate only talks to PostgreSQL.
+#
+# A new client has to be added here, or its connections are refused.
+# Rolling back: ARCHITECTURE.md#who-may-call-openfga.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openfga
+  labels:
+    app: openfga
+  annotations:
+    # Before the Deployment (wave 1).
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app: openfga
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: lakekeeper
+              app.kubernetes.io/instance: lakekeeper
+      ports:
+        - port: 8081
+          protocol: TCP

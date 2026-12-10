@@ -316,6 +316,24 @@ To roll back:
 
 Deleting the policy by hand helps only until Argo CD restores it.
 
+<a id="who-may-call-openfga"></a>
+#### Who may call OpenFGA
+
+Only Lakekeeper: the catalog and its migration Job, on the gRPC port
+([network-policy.yaml](./charts/openfga/network-policy.yaml)). The kubelet's
+probes still work, because a NetworkPolicy lets the node through. Permissions are
+read and changed through Lakekeeper's API, never in OpenFGA directly.
+
+The policy finds Lakekeeper by the labels its chart sets from the release name,
+so a renamed release has to be renamed here too. If Lakekeeper is refused, the
+catalog restarts in a loop with `OpenFGA client error` in its log, and whatever
+uses tables stops with it. Casdoor doesn't use OpenFGA, so sign-in and the deploy
+agent don't depend on this policy and a rollback arrives.
+
+To roll back, pin the previous commit; Argo CD removes the policy. Deleted by
+hand, it comes back with the next sync. As with the egress policy, the first
+moment of a new pod isn't covered.
+
 ### Resource requests: sizing rule
 
 **A request on a box is a QoS decision, not a capacity plan.** The box is one
