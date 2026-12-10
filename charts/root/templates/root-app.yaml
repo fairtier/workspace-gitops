@@ -67,6 +67,11 @@ spec:
         # and arming that box is an edit of this one parameter.
         - name: orphanSweepMaxDeletes
           value: "{{ .Values.orphanSweepMaxDeletes | default 0 }}"
+        # Per-box opt-in (values.yaml), carried only once turned on.
+        {{- if include "root.switchOn" .Values.r2SignerEnabled }}
+        - name: r2SignerEnabled
+          value: "true"
+        {{- end }}
         # Per-box opt-outs (values.yaml), carried only once turned off.
         # Without these lines an opt-out lasts until this Application's next
         # sync: the render drops the parameter, and self-heal brings the
