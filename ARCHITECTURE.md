@@ -932,6 +932,10 @@ and traces to a real destination instead of the blackhole. Nothing above
 changes: the central push is untouched whether the flag is on or off, which is
 the point of running the two side by side before deciding anything.
 
+Alloy's own log goes to the central Loki only. Sent to Better Stack too, every
+refused export caused another one: with the quota used up, that made 180 log
+lines a second and used Alloy's whole CPU limit.
+
 Two properties are worth the duplication. **Direct** means the one path that
 still reports when central is down — today every box signal dies with
 `ingest.<baseDomain>`, which is precisely the moment we want to see the fleet.
