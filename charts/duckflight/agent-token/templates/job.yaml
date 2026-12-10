@@ -1,0 +1,73 @@
+# Makes the token once. An existing one is never replaced, and no value is
+# printed.
+#
+# Wave -1, in the same Application as DuckFlight (wave 0): the token is there
+# before the DuckFlight pod that reads it starts. If this Job fails, the sync
+# stops here and the running DuckFlight stays as it is.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: duckflight-agent-token
+  labels:
+    app: duckflight-agent-token
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: duckflight-agent-token
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: duckflight-agent-token
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: {{ .Values.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: HOME
+              value: /tmp
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              NAME={{ .Values.secretName | quote }}
+
+              # Length and version only, never the value.
+              read -r rv len < <(kubectl get secret "$NAME" -o json \
+                | jq -r '[.metadata.resourceVersion, (.data.token // "" | length)] | @tsv')
+              if [ -z "${rv:-}" ]; then
+                echo "could not read secret $NAME" >&2
+                exit 1
+              fi
+              if [ "$len" -gt 0 ]; then
+                echo "$NAME already has a token; left as it is"
+                exit 0
+              fi
+
+              # The resourceVersion makes the write fail, not overwrite, if
+              # someone set a token since the read above. The value goes
+              # through a pipe, so it is in no argument list.
+              dd if=/dev/urandom bs=32 count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n' \
+                | jq -Rc --arg rv "$rv" '{metadata: {resourceVersion: $rv}, stringData: {token: .}}' \
+                | kubectl patch secret "$NAME" --type merge --patch-file /dev/stdin >/dev/null
+              echo "$NAME: token created"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi

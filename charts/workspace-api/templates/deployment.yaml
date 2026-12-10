@@ -211,6 +211,24 @@ spec:
             # which is the Ingress host, so WORKSPACE_API_URL is not set.
             - name: MCP_ENABLED
               value: "true"
+            # Agent SQL runs only on DuckFlight's read-only engine, and is
+            # refused when there is none.
+            - name: MCP_REQUIRE_READONLY_ENGINE
+              value: "true"
+            # Made on the machine (charts/duckflight/agent-token). Optional, so
+            # a missing token cannot stop this API. Then Kubernetes leaves
+            # $(AGENT_SQL_TOKEN) below as it is, DuckFlight does not know that
+            # "token", and agent SQL is refused. Leaving the second variable
+            # unset instead would make the API use its normal DuckFlight token
+            # for agents, restricted by a header only.
+            - name: AGENT_SQL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: duckflight-agent-token
+                  key: token
+                  optional: true
+            - name: WORKSPACE_DUCKFLIGHT_READONLY_AUTH_TOKEN
+              value: "$(AGENT_SQL_TOKEN)"
             {{- end }}
 
             # --- Box Postgres ------------------------------------------

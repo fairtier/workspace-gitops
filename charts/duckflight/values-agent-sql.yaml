@@ -1,0 +1,33 @@
+# Read-only DuckFlight for an agent's SQL (workspace-api's MCP endpoint).
+# Applied on top of values.yaml only while charts/root `mcpEnabled` is true
+# (charts/root/templates/duckflight.yaml). Off, DuckFlight gets none of this
+# and runs one engine, as before.
+#
+# With the token, DuckFlight starts a second, locked-down DuckDB instance
+# beside the normal one: the lake attached read-only, no files or network
+# outside the list below, SELECT only. The token decides who gets it; the
+# normal credentials keep the normal engine, with a smaller memory share.
+#
+# Needs chart 0.0.9 (charts/root/values.yaml duckflightChartVersion): 0.0.8
+# knows neither Secret reference and would ignore both.
+
+auth:
+  # Made on the machine by agent-token/. Without it DuckFlight still starts,
+  # with no read-only engine, and workspace-api then refuses agent SQL.
+  readOnlyTokensSecret:
+    name: duckflight-agent-token
+    key: token
+
+readOnly:
+  # No memoryLimit here: the agents' engine then gets a quarter of
+  # resources.memoryLimit and of tempDir.maxMiB, taken out of them and not
+  # added, so the pod stays as far below its limit as before. At 1536Mi that
+  # is 691MiB for the normal engine (921MiB while this is off) and 230MiB for
+  # agents. With resources.limits.memory at 2Gi the normal engine keeps 921MiB;
+  # worth it on a machine that has the memory to spare.
+  poolSize: 2
+  # s3://<this machine's bucket>/ and nothing else; the default is every
+  # bucket the key reaches.
+  warehouseBucketSecret:
+    name: fairtier-storage
+    key: s3Bucket

@@ -10,13 +10,11 @@
 #   duckflight-auth-secrets:    auth-tokens, auth-users, basic-username,
 #                               basic-password (cloud-init — the token is
 #                               centrally known, shown in the Console).
-#                               No `auth-readonly-tokens` key: chart 0.0.8
-#                               maps it (optional) to AUTH_READONLY_TOKENS,
-#                               and adding it is what turns read-only
-#                               sessions on — see readOnly below.
 #   duckflight-iceberg-secrets: client-id, client-secret (Casdoor app for
 #                               DuckFlight — generated ON THE BOX by the
 #                               casdoor-seed Job)
+#   duckflight-agent-token:     token (only while charts/root mcpEnabled is
+#                               true; generated ON THE BOX by agent-token/)
 #
 # No s3 block: the box default is credential vending (R2) — Lakekeeper vends
 # temporary credentials via the Iceberg REST protocol.
@@ -188,18 +186,7 @@ otel:
   endpoint: alloy.observability.svc.cluster.local:4317
   insecure: true
 
-# Read-only sessions (chart 0.0.8 / image 0.3.0) stay OFF: readOnly is left at
-# the chart defaults and duckflight-auth-secrets carries no
-# `auth-readonly-tokens`. They exist for workspace-api's MCP agent SQL, which
-# is off too (charts/root mcpEnabled). Turning them on is not a values-only
-# change on a box, because that Secret is written by cloud-init, not by this
-# tree. What it takes:
-#   - a random token under `auth-readonly-tokens` in duckflight-auth-secrets,
-#     and the same value to workspace-api as
-#     WORKSPACE_DUCKFLIGHT_READONLY_AUTH_TOKEN (secretKeyRef, optional);
-#   - memory: the read-only instance has its own buffer pool, so the pod
-#     needs resources.memoryLimit + readOnly.memoryLimit inside the 1536Mi
-#     limit above — e.g. memoryLimit 640MiB + readOnly.memoryLimit 256MiB,
-#     or a higher limit;
-#   - readOnly.allowedDirectories narrowed to the warehouse bucket;
-#   - then MCP_REQUIRE_READONLY_ENGINE=true on workspace-api.
+# Read-only sessions are off here. They serve the SQL of a person's agent
+# (workspace-api's MCP endpoint) and come on with charts/root `mcpEnabled`,
+# which adds values-agent-sql.yaml on top of this file and the token Secret
+# from agent-token/.

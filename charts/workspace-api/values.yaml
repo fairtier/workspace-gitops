@@ -422,11 +422,12 @@ alertRelay: true
 #   - The image above (0.39.0) is the first that reads MCP_ENABLED; while
 #     this is false it serves none of the above, and the bootstrap document
 #     tells the Console so (the AI agents page then explains it is off).
-#   - Its `run_query` tool is guarded lexically only on a box: no read-only
-#     DuckFlight credential is wired here, so agent SQL runs on the
-#     read-write engine with full access (writes, local files, network) —
-#     workspace-api's `guard_only` mode. Read workspace-api's docs/mcp.md
-#     "Threat model" before turning it on for anyone but yourself.
+#   - Agent SQL runs only on DuckFlight's read-only engine, with a token made
+#     on this machine (charts/duckflight/agent-token): no writes, and no files
+#     or network outside the warehouse bucket. Without that engine or token,
+#     agents get no SQL at all (MCP_REQUIRE_READONLY_ENGINE). Other tools do
+#     write. Read workspace-api's docs/mcp.md "Threat model" before turning it
+#     on for anyone but yourself.
 # The root chart passes this per fleet (charts/root/values.yaml mcpEnabled);
 # false — or removing the parameter — is the rollback and changes nothing
 # else.
