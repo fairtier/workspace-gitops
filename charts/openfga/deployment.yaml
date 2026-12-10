@@ -19,8 +19,8 @@ spec:
     spec:
       containers:
         - name: openfga
-          # Pin mirrors the central OpenFGA.
-          image: openfga/openfga:v1.20.0
+          # Same tag as migrate-job.yaml, always.
+          image: openfga/openfga:v1.23.0
           args: ["run"]
           env:
             - name: OPENFGA_DATASTORE_ENGINE

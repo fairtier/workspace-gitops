@@ -1,4 +1,4 @@
-# Per-box OpenFGA (image pin mirrors the central OpenFGA).
+# Per-box OpenFGA (image pinned in charts/openfga).
 # Cluster-internal only — no ingress.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
