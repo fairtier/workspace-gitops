@@ -7,6 +7,7 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/manifest-generate-paths: /charts/postgres
   labels:
     app.kubernetes.io/name: postgres
     fairtier.com/customer: "{{ .Values.slug }}"

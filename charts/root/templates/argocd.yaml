@@ -8,6 +8,7 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/manifest-generate-paths: /charts/argocd
   labels:
     app.kubernetes.io/name: argocd
     fairtier.com/customer: "{{ .Values.slug }}"
