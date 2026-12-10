@@ -60,3 +60,51 @@ keep the env contract uniform with dlt.gitEnv.
       name: pipelines-git
       key: token
 {{- end }}
+
+{{/*
+The pod that grants dbt's ServiceAccount the warehouse, for the Sync hook and the
+CronJob. Only an administrator of the catalog can grant, and Secret
+lakekeeper-oidc is the one there is. It is mounted here and nowhere near dbt.
+*/}}
+{{- define "dlt.dbtCatalogAccessPod" -}}
+restartPolicy: Never
+serviceAccountName: dbt-catalog-access
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+containers:
+  - name: grant
+    image: {{ .root.Values.seedImage }}
+    command: ["/bin/bash", "-c", {{ .command | quote }}]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    volumeMounts:
+      - name: config
+        mountPath: /config
+        readOnly: true
+      - name: admin
+        mountPath: /admin
+        readOnly: true
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+volumes:
+  - name: config
+    configMap:
+      name: dbt-catalog-access
+  - name: admin
+    secret:
+      secretName: lakekeeper-oidc
+      # Casdoor's seed Job creates it. A pod that waits for it would hold the sync.
+      optional: true
+      defaultMode: 0440
+{{- end }}

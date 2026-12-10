@@ -396,6 +396,21 @@ dbtContainer:
     limits:
       cpu: "1"
       memory: 576Mi
+  # dbt's own way into the catalog: the token of a ServiceAccount that may do
+  # nothing else, in place of the worker's OAuth client (templates/
+  # dbt-identity.yaml). Off until `image` has DBT_CATALOG_TOKEN_FILE: an older
+  # one doesn't read it and every dbt run fails. With it on there is no
+  # fallback; a run without a grant fails and says so.
+  catalogIdentity:
+    enabled: false
+    # Must equal auth.k8s.audience in charts/lakekeeper/values.yaml. k3s's own
+    # API doesn't accept this audience.
+    audience: https://kubernetes.default.svc
+    # A run keeps the token it started with. The kubelet renews at 80%, so a run
+    # gets at least a fifth of this: 2 h 24 min, less a minute or two, against
+    # the worker's limit of 2 hours per run. Don't go below 12 hours.
+    tokenSeconds: 43200
+    schedule: "*/5 * * * *"
 
 # git operations on state.json + schemas are cheap; rill sidecar parity.
 sidecarResources:
