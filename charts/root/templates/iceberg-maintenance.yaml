@@ -10,6 +10,7 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/manifest-generate-paths: /charts/iceberg-maintenance
   labels:
     app.kubernetes.io/name: iceberg-maintenance
     fairtier.com/customer: "{{ .Values.slug }}"
