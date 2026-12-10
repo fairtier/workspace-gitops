@@ -254,6 +254,10 @@ components (wait-for-postgres init containers, migration jobs, ArgoCD
 retries) — ArgoCD 3.x does not health-gate `Application` resources by
 default.
 
+The [openfga-seed Job](./charts/openfga/seed-job.yaml) (wave 1) depends on that: it
+waits for Lakekeeper (wave 2), so whoever adds such a health check has to change
+the Job first, or every first upgrade to the key stops there.
+
 That stays deliberate, even though gating would be the direct cure for a
 whole-stack release rolling every component at once. Turning it on (a Lua
 `resource.customizations.health.argoproj.io_Application` check) collides with
