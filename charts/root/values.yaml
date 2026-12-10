@@ -138,11 +138,16 @@ pipelineRun:
   retryBaseDelaySeconds: 30
 
 # The workspace-api MCP endpoint (charts/workspace-api values `mcp.enabled`,
-# which says what it serves and why it is off). Passed down as a helm
-# parameter rather than gating an Application, because it is one env var on
-# a deployment that is on anyway. Fleet-wide like the gates above: per-BOX
-# rollout is the revision each box pins. A per-box opt-in would be the
-# box-root fixed-point parameter orphanSweepMaxDeletes uses, and is not built
+# which says what it serves and why it is off). true also gives DuckFlight a
+# second, read-only engine for agent SQL (charts/duckflight/values-agent-sql.yaml)
+# and has a Job make its token on the machine (charts/duckflight/agent-token).
+# The engine takes a quarter of DuckFlight's memory share. Going back to false
+# removes the engine and deletes the token; true again makes a new one. Until
+# the token exists, agents get no SQL and everything else works.
+# Passed down as a helm parameter rather than gating an Application, because the
+# deployments are on anyway. Fleet-wide like the gates above: per-BOX rollout
+# is the revision each box pins. A per-box opt-in would be the box-root
+# fixed-point parameter orphanSweepMaxDeletes uses, and is not built
 # because no box needs one yet.
 mcpEnabled: false
 

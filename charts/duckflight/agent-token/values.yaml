@@ -1,0 +1,3 @@
+# kubectl + bash, the same image the other seed Jobs use.
+image: alpine/k8s:1.36.4
+secretName: duckflight-agent-token
