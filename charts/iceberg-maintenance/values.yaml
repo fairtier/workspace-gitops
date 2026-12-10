@@ -82,7 +82,18 @@ baseDomain: "fairtier.com"
 # the read-only `scripts/detect_delete_exposure.py` from the image repo on that
 # box and keep its JSON (README "Rollout — known limits"). Rollback to 0.10.1
 # is safe for the data already written but brings the bug back.
-image: ghcr.io/fairtier/iceberg-maintenance:0.11.0
+#
+# 0.12.0 makes an armed orphan sweep ask the catalog again just before it
+# deletes. 0.11.0 judged reachability on the metadata loaded at the start of
+# the table, so a catalog that went away halfway through went unnoticed, and a
+# file older than the age floor that another writer committed meanwhile could
+# be deleted while live. Now: no answer, nothing is deleted and the run fails.
+# Two more fixes: a table whose manifests PyIceberg cannot parse counts as
+# unsupported instead of failing the run, and PyIceberg's own retry of a lost
+# race, which could bring deleted rows back, is off for the swap.
+# Python 3.13 -> 3.14 (pyiceberg 0.12.0 has the wheels); no new setting.
+# 0.11.0 is a clean rollback for the data, but do it with the sweep disarmed.
+image: ghcr.io/fairtier/iceberg-maintenance:0.12.0
 
 # Lakekeeper warehouse to compact — box convention, same as dlt/DuckFlight/
 # Rill (charts/dlt/values.yaml warehouse).
