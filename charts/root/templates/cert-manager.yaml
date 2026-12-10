@@ -1,4 +1,4 @@
-# cert-manager (chart pin mirrors the central cluster) + the
+# cert-manager (chart pin in charts/root/values.yaml) + the
 # letsencrypt-prod ClusterIssuer (in-repo mini chart, HTTP-01 via Traefik).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
