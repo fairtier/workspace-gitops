@@ -288,7 +288,11 @@ baseDomain: "fairtier.com"
 #
 # 0.39.1 is deps only: Go 1.27.5, x/net 0.65.0, golang-jwt 5.4.0 and the MCP
 # and Casdoor SDKs. No migration, so rollback to 0.39.0 is clean.
-image: ghcr.io/fairtier/workspace-api:0.39.1
+#
+# 0.39.2 lists every table and column: the catalog tree, the MCP tools and the
+# SQL assistant silently stopped at 1000. First image for arm64 as well as
+# amd64. No migration, so rollback to 0.39.0 is clean.
+image: ghcr.io/fairtier/workspace-api:0.39.2
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 
