@@ -181,7 +181,11 @@ baseDomain: "fairtier.com"
 # that Run now keeps answering with. dlt 1.31 -> 1.32; same dbt engine and
 # DuckDB, no new configuration. 0.18.1 is a clean rollback (no state format
 # change), minus the fixes.
-image: ghcr.io/fairtier/dlt-worker:0.19.0
+#
+# 0.20.0 is deps only: dlt 1.32 -> 1.33, cryptography 51, semver
+# (GHSA-3qgw-g8j9-rcg4). Same DuckDB (1.5.6), dbt engine and driver. 0.19.0
+# is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.20.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
@@ -197,7 +201,10 @@ seedImage: alpine/k8s:1.36.4
 # 0.3.4 rebuilds on Go 1.27.4 (GO-2026-6859) with batched dependabot
 # updates, 0.3.5 moves x/net to 0.62.0 and x/crypto to 0.59.0 (govulncheck
 # binary-mode clean). No behaviour change; 0.3.3 is a clean rollback.
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.3.5
+#
+# 0.3.6 is deps only: Go 1.27.5, aws-sdk-go-v2, OTel 1.48 and go-git
+# 6.0.0-beta.2. 0.3.5 is a clean rollback.
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.3.6
 
 # Lakekeeper warehouse dlt writes to — box convention, same as DuckFlight and
 # Rill (charts/duckflight/values.yaml iceberg.warehouse).

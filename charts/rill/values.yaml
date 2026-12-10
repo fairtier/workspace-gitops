@@ -64,9 +64,11 @@ oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
 # CI changes behind it; 0.0.3 is a clean rollback.
 # 0.0.5 is the next one, on Go 1.27.4 (GO-2026-6859); 0.0.4 is a clean
 # rollback.
+# 0.0.6 rebuilds on Go 1.27.5 and is the first multi-arch image; 0.0.5 is a
+# clean rollback.
 deployShim:
   enabled: true
-  image: ghcr.io/fairtier/rill-deploy-shim:0.0.5
+  image: ghcr.io/fairtier/rill-deploy-shim:0.0.6
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed project persistence (SNAPSHOT_BACKEND=git): restore init
@@ -80,7 +82,10 @@ seedImage: alpine/k8s:1.36.4
 # 0.3.4 rebuilds on Go 1.27.4 (GO-2026-6859) with batched dependabot
 # updates, 0.3.5 moves x/net to 0.62.0 and x/crypto to 0.59.0 (govulncheck
 # binary-mode clean). No behaviour change; 0.3.3 is a clean rollback.
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.3.5
+#
+# 0.3.6 is deps only: Go 1.27.5, aws-sdk-go-v2, OTel 1.48 and go-git
+# 6.0.0-beta.2. 0.3.5 is a clean rollback.
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.3.6
 
 # Lakekeeper warehouse to ATTACH — box convention, same as DuckFlight
 # (charts/duckflight/values.yaml iceberg.warehouse).
