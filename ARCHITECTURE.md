@@ -254,6 +254,10 @@ components (wait-for-postgres init containers, migration jobs, ArgoCD
 retries) — ArgoCD 3.x does not health-gate `Application` resources by
 default.
 
+The [openfga-seed Job](./charts/openfga/seed-job.yaml) (wave 1) depends on that: it
+waits for Lakekeeper (wave 2), so whoever adds such a health check has to change
+the Job first, or every first upgrade to the key stops there.
+
 That stays deliberate, even though gating would be the direct cure for a
 whole-stack release rolling every component at once. Turning it on (a Lua
 `resource.customizations.health.argoproj.io_Application` check) collides with
@@ -330,9 +334,31 @@ catalog restarts in a loop with `OpenFGA client error` in its log, and whatever
 uses tables stops with it. Casdoor doesn't use OpenFGA, so sign-in and the deploy
 agent don't depend on this policy and a rollback arrives.
 
-To roll back, pin the previous commit; Argo CD removes the policy. Deleted by
-hand, it comes back with the next sync. As with the egress policy, the first
-moment of a new pod isn't covered.
+Every call also needs a key. The [openfga-seed Job](./charts/openfga/seed-job.yaml)
+generates it on the machine into Secret `openfga-auth`, and only Lakekeeper and
+OpenFGA read it. OpenFGA's health endpoint is exempt.
+
+To roll back, pin the previous commit. Argo CD removes the policy and OpenFGA
+stops asking for the key; the Secret stays for the next upgrade. Deleted by hand,
+the policy comes back with the next sync. As with the egress policy, the first
+moment of a new pod isn't covered by it; the key is.
+
+**First upgrade to the key.** The catalog goes first: an OpenFGA without a key
+ignores the one it is sent. The seed Job waits for that, then OpenFGA changes. If
+the catalog can't start, OpenFGA stays as it was and the Job keeps waiting, which
+holds the `openfga` app at that commit. It finishes by itself once the catalog
+runs with the key. After a rollback in that state `openfga` shows `OutOfSync`
+until the next release; the workspace works.
+
+**New key:** delete Secret `openfga-auth`, sync `openfga`, then restart the
+`openfga` and `lakekeeper` Deployments. The catalog fails between the two
+restarts. Don't delete the Secret without restarting both: whichever restarts
+first would no longer match the other.
+
+**Replacing the OpenFGA pod.** Lakekeeper reconnects the moment its connection
+closes and has no connect timeout. If that attempt reaches a pod that is already
+gone, the catalog hangs until the kernel gives up, up to 136 s in a test. So the
+old pod keeps serving for 15 s (`preStop`) until the next one has taken over.
 
 ### Resource requests: sizing rule
 
@@ -602,6 +628,8 @@ Jobs and never passes through Terraform:
   the well-known `123` default over the public admin UI), `web-oidc`,
   `duckflight-iceberg-secrets`, `rill-iceberg-secrets`, `dlt-oidc`,
   `lakekeeper-audiences`
+- [openfga seed](./charts/openfga/seed-job.yaml) — `openfga-auth` (the key
+  Lakekeeper presents to OpenFGA)
 - [gitea seed](./charts/gitea/templates/seed-job.yaml) — `gitea-secrets`
 - [rill seed](./charts/rill/templates/seed-job.yaml) — `rill-oidc`, `rill-git`
   (Gitea access token for the snapshot sidecar), `rill-snapshot-auth`,
@@ -1208,7 +1236,8 @@ so its `restore` command works too: `S3_PATH_PREFIX=backups/postgres/<db>`)
 → untar `gitea_data`/`gitea_config` into the recreated PVCs (uid/gid 1000)
 → scale back up. For a **box rebuild**, restore Postgres + Gitea the same
 way after first boot; Rill and dlt then re-clone their repos from Gitea via
-their `git-restore` inits.
+their `git-restore` inits. The key between Lakekeeper and OpenFGA isn't in the
+dumps and needn't be carried over: a new machine makes its own.
 
 ## Hand-validation checklist
 
