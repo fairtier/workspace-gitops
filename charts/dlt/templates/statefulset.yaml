@@ -156,6 +156,8 @@ spec:
               value: {{ .Values.pipelineRun.maxRetries | quote }}
             - name: PIPELINE_RETRY_BASE_DELAY
               value: {{ .Values.pipelineRun.retryBaseDelaySeconds | quote }}
+            - name: TRANSFORMATION_RUN_TIMEOUT_SECONDS
+              value: {{ .Values.transformationRunTimeoutSeconds | quote }}
             # Drop a load package's staged parquet once the package is fully
             # loaded. dlt's default is to KEEP it, forever, under
             # load/loaded/<load_id>/completed_jobs — so the PVC grows by one

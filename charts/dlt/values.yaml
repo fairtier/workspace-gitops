@@ -378,6 +378,10 @@ resources:
 # run before trusting the 605MB projection.
 dbtDuckdbMemoryLimit: 192MB
 
+# Longest time one dbt run may take. The same as the worker's own default; set
+# here because dbt's catalog token has to outlast it (dbtContainer.catalogIdentity).
+transformationRunTimeoutSeconds: 7200
+
 # The container dbt runs in, apart from the worker's secrets. Needs dlt-worker
 # with dlt_worker.dbt_runner. `false` runs dbt inside the worker container
 # again, where a project can read the age key and the source credentials.
@@ -407,8 +411,8 @@ dbtContainer:
     # API doesn't accept this audience.
     audience: https://kubernetes.default.svc
     # A run keeps the token it started with. The kubelet renews at 80%, so a run
-    # gets at least a fifth of this: 2 h 24 min, less a minute or two, against
-    # the worker's limit of 2 hours per run. Don't go below 12 hours.
+    # gets at least a fifth of this: 2 h 24 min, less a minute or two. Rendering
+    # fails if that doesn't cover transformationRunTimeoutSeconds.
     tokenSeconds: 43200
     schedule: "*/5 * * * *"
 

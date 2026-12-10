@@ -2,6 +2,11 @@
 {{- if not .Values.dbtContainer.enabled }}
 {{- fail "dbtContainer.catalogIdentity needs dbtContainer.enabled: the token is mounted in that container only" }}
 {{- end }}
+{{- $limit := int .Values.transformationRunTimeoutSeconds }}
+{{- $shortest := sub (div (int .Values.dbtContainer.catalogIdentity.tokenSeconds) 5) 600 }}
+{{- if or (le $limit 0) (gt $limit (int $shortest)) }}
+{{- fail (printf "a dbt run may take transformationRunTimeoutSeconds=%d (0 = no limit), but its catalog token is only sure to last %d: raise dbtContainer.catalogIdentity.tokenSeconds to 5 * (limit + 600)" $limit (int $shortest)) }}
+{{- end }}
 # dbt's own identity for the catalog: a ServiceAccount whose short-lived token
 # only Lakekeeper accepts (statefulset.yaml mounts it in the dbt container), and
 # the job that gives it the warehouse.
@@ -20,6 +25,11 @@ metadata:
     app: dbt-catalog-access
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
+    # Stays when the chart no longer has it, without showing as OutOfSync. A pod
+    # spec keeps naming an account after a manifest stops doing so, so a rollback
+    # to a version without this file needs it, or the worker pod can't be created.
+    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
 # No Role and no RoleBinding, on purpose: this account may do nothing in
 # Kubernetes.
 automountServiceAccountToken: false

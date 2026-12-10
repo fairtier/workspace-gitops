@@ -819,15 +819,48 @@ on the machine. Only the job's pod mounts it.
 client. `kubectl -n fairtier-system logs job/<last dbt-catalog-access job>` says what
 Lakekeeper answered.
 
-**Switching it on** needs a worker image that reads `DBT_CATALOG_TOKEN_FILE`; an older
-one fails every dbt run. Bump the image first or in the same commit. The same holds in
-reverse: before going back to an older image, switch it off. That restores the OAuth
-client and needs no clean-up; the grant left behind belongs to a deleted account.
+**Switching it on.** It needs dlt-worker newer than 0.20.2; an older image fails every
+dbt run.
 
-Switch it on in a later release than the one that brings this section. Rolling back to
-a version from before it leaves the pod asking for `dlt-dbt`, which Argo CD has just
-deleted: Kubernetes keeps the account when a manifest merely stops naming one. The
-worker then doesn't start. Versions since then name `default` and roll back fine.
+1. Work in a tree you control: a fork of this repository. `box-root` has to point at it,
+   `repoURL` and `targetRevision`, each in `spec.source` and in the matching helm
+   parameter ([Fleet rollout](#fleet-rollout)).
+2. In [dlt/values.yaml](./charts/dlt/values.yaml) set `image` to such a worker and
+   `dbtContainer.catalogIdentity.enabled: true`. Commit, and move the pin there.
+3. Lakekeeper has to accept Kubernetes tokens. This tree does that already
+   (`auth.k8s.enabled` in [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml)). With
+   a Lakekeeper of your own, set `LAKEKEEPER__ENABLE_KUBERNETES_AUTHENTICATION=true` and
+   `LAKEKEEPER__KUBERNETES_AUTHENTICATION_AUDIENCE` to the chart's `audience`, and give
+   its service account the cluster role `system:auth-delegator`.
+4. The grant happens by itself if Secret `lakekeeper-oidc` holds an administrator of the
+   catalog and the warehouse in `warehouse` exists. To run it now and see the result:
+
+   ```bash
+   kubectl -n fairtier-system create job --from=cronjob/dbt-catalog-access grant-now
+   kubectl -n fairtier-system wait --for=condition=complete job/grant-now --timeout=3m
+   kubectl -n fairtier-system logs job/grant-now    # "granted: ..." or "unchanged: ..."
+   kubectl -n fairtier-system delete job grant-now
+   ```
+
+5. Check that dbt uses it: run any transformation, then
+
+   ```bash
+   kubectl -n fairtier-system logs dlt-worker-0 -c dlt-worker | grep 'access to the catalog until'
+   ```
+
+A run can take `transformationRunTimeoutSeconds`, 2 hours. The token always lasts longer;
+rendering fails if the two values stop fitting.
+
+**Switching it off or rolling back** restores the OAuth client. Before going back to an
+older worker image, switch it off. The ServiceAccount `dlt-dbt` and its grant stay
+behind, on purpose: Kubernetes keeps naming the account in the pod after a manifest
+stops doing so, and without the account the worker pod couldn't be created. It is
+harmless. The account has no rights in Kubernetes, no pod gets a token of it, and
+switching on again uses the same account and grant. The finished Job
+`dbt-catalog-access-initial` stays as well and does nothing more. To remove the account for good,
+switch off with a version that has this section, wait until the pod runs as `default`, and then run
+`kubectl -n fairtier-system delete serviceaccount dlt-dbt`. The grant then belongs to an
+account that no longer exists.
 
 ## Fleet telemetry (Alloy → central)
 
