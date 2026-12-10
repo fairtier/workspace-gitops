@@ -16,7 +16,8 @@ rcloneImage: ghcr.io/rclone/rclone:1.75.1
 schedule: "41 2 * * *"
 
 # Nightly backups older than this are pruned from the bucket (rclone
-# delete --min-age on upload mtime — covers dumps and tars uniformly).
+# delete --min-age on upload mtime — covers dumps and tars uniformly). Only
+# files with the names this job gives them; from 1 day, or the job fails.
 # Matches the platform postgres-backup retention and the 7-day Iceberg
 # time-travel window.
 retentionDays: 7

@@ -1144,7 +1144,13 @@ credentials and dbt git credentials in the dump are unreadable (everything
 else restores normally). There is no central copy — that is the point.
 
 Retention 7 days ([values.yaml](./charts/backup/values.yaml)), matching the
-platform postgres-backup and the Iceberg time-travel window. Iceberg data
+platform postgres-backup and the Iceberg time-travel window. The clean-up
+deletes only files with exactly the names above and leaves everything else in
+`backups/` alone. That matters because dlt writes each dataset to
+`s3://<bucket>/<dataset>/<table>/`: a dataset called `backups` shares this
+folder, and an Iceberg table loses data as soon as its older files are deleted.
+A `retentionDays` that is not a whole number from 1 up fails the job after the
+upload, with nothing deleted. Iceberg data
 is deliberately **not** copied — it already lives in the bucket; snapshot
 expiry (7 days) is its oops-window, and bucket-level disaster recovery
 remains the documented RPO gap.
