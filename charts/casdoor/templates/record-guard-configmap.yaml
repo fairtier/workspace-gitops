@@ -28,7 +28,7 @@ data:
 
     -- Reads the three shapes a body has: JSON, a multipart form, a URL-encoded
     -- form. On anything unexpected it returns an empty text: losing one audit
-    -- detail is better than keeping a secret or failing the insert.
+    -- detail is better than keeping a secret or failing the insert. Empty fields stay empty.
     CREATE OR REPLACE FUNCTION mask_recorded_secrets(body text) RETURNS text
     LANGUAGE plpgsql IMMUTABLE AS $$
     DECLARE
@@ -54,7 +54,7 @@ data:
           body := left(body, cut + length('"password":"***"') - 1);
         END IF;
         RETURN regexp_replace(body,
-          '"(' || keys || ')"(\s*:\s*)(?:' || str || '|\[(?:' || str || '|[^]"])*\])',
+          '"(' || keys || ')"(\s*:\s*)(?:(?!"")' || str || '|\[(?:' || str || '|[^]"])+\])',
           '"\1"\2"***"', 'gi');
       END IF;
 
