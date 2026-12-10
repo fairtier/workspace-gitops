@@ -1,7 +1,7 @@
 # DuckFlight chart values for a dedicated-VM box.
 #
 # Chart: OCI ghcr.io/fairtier/charts/duckflight, pinned in
-# charts/root/values.yaml (0.0.8). Values shape mirrors the frozen
+# charts/root/values.yaml (0.0.9). Values shape mirrors the frozen
 # shared-cluster Application.
 # Hostname/slug-dependent values (tenant, iceberg.oauth2URI,
 # otel.serviceName) are injected as Application helm parameters.
@@ -84,7 +84,29 @@ image:
   # 0.0.8 (charts/root/values.yaml), whose default image.tag is `latest` —
   # this pin is what keeps it off a moving tag; move the two together.
   # 0.2.5 + chart 0.0.7 is a clean rollback.
-  tag: "0.3.0"
+  #
+  # 0.4.0 fixes a hang. After any query had spilled to tempDir, each ended
+  # session took its connection out of the pool, so about poolSize queries
+  # later every query waited forever with the pod still Ready. In since 0.2.0;
+  # a restart cleared it. Failed replacements are now retried too.
+  #
+  # It also stops large queries from taking the whole server down: DuckDB gives
+  # freed memory back (before, the process grew until the container was
+  # killed), and spilling has a limit (tempDir.maxMiB below). A query that
+  # needs more gets an error. A client that logs in with a token and does not
+  # return cookies no longer has a session: temp tables, SET and USE last for
+  # one call, and a separate BEGIN is refused. ADBC needs
+  # adbc.flight.sql.rpc.with_cookie_middleware=true; JDBC does it by itself.
+  # workspace-api never relied on sessions.
+  #
+  # With chart 0.0.9 a stall of the machine no longer restarts the server:
+  # health checks allow 10 seconds, and 5 minutes without an answer. At start
+  # it waits for the catalog and Casdoor instead of exiting.
+  # Also dependency updates (arrow-go 18.9.0, jwt 5.4.0); same DuckDB.
+  #
+  # Rollback to 0.3.0 goes with memoryLimit 998MiB below: it does not accept a
+  # percentage and would not start.
+  tag: "0.4.0"
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
@@ -104,7 +126,13 @@ rejectClientExtensions: true
 # the pod at the cap — bounded blast radius on the shared box disk).
 tempDir:
   path: /tmp/duckdb
-  sizeLimit: 2Gi
+  # 3Gi fits the smallest machine (40 GB disk, about 7 GB free). k3s evicts
+  # pods when less than 5% of the disk is left.
+  sizeLimit: 3Gi
+  # All queries together. Below sizeLimit on purpose: here a query fails with
+  # an error, at sizeLimit Kubernetes evicts the pod. Joining and sorting two
+  # 8-million-row tables spills about 900.
+  maxMiB: 2560
 
 auth:
   existingSecret: duckflight-auth-secrets
@@ -121,9 +149,11 @@ iceberg:
   oauth2URI: http://casdoor:8000/api/login/oauth/access_token
 
 resources:
-  # DuckDB engine settings — memoryLimit ~65% of the container limit,
-  # matching the shared path's derivation (1536Mi * 0.65 = 998MiB).
-  memoryLimit: 998MiB
+  # Share of limits.memory below that DuckDB may use, worked out by the server
+  # (921MiB of 1536Mi), so a larger limit is enough on a larger machine. It was
+  # 65%. The process needs 350 to 400MiB on top under full load, and at 65%
+  # that came within 10% of the limit.
+  memoryLimit: "60%"
   maxThreads: 2
   queryTimeout: 60s
   poolSize: 4
