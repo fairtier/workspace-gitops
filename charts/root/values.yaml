@@ -91,6 +91,11 @@ k3sVersion: "v1.36.4+k3s1"
 orphanSweepMaxDeletes: 0
 
 # --- Feature gates ------------------------------------------------------------
+# releaseAgentEnabled and boxSecretSyncEnabled below are also per-box opt-outs:
+# box-root writes a false one into its own parameters (templates/root-app.yaml).
+# So setting either to false HERE is remembered by every box that syncs it, and
+# setting it back to true does not undo that. Do not use them as fleet levers.
+
 # The box-local workspace plane (charts/workspace-api, Phase 3B of the
 # control-plane/workspace-plane split). Ships shadow — nothing is
 # pointed at it yet — so this gate is the fleet lever: false removes the
@@ -190,12 +195,24 @@ betterstackCollectorEnabled: false
 # the older commit, so the agent's first act is dragging the box backwards to
 # where it does not exist — pruning itself.
 #
-# Setting it back to false is a supported state, not a broken one — it is what
-# a self-hosted or severed box runs, and it is the severance lever: deleting
-# this Application removes every path by which anyone but the box's own
-# operator deploys to it. The pin then moves the way it does for any owner:
-# edit targetRevision and its matching helm parameter on box-root.
+# Off is a supported state, not a broken one — it is what a self-hosted or
+# severed box runs, and it is the severance lever: without this Application
+# nobody but the box's own operator can deploy to it. One box turns it off with
+# `kubectl -n argocd delete application box-release`, which records
+# releaseAgentEnabled=false on that box's box-root (charts/box-release/
+# templates/on-delete.yaml), where it outlives syncs, reboots and upgrades. The
+# pin then moves the way it does for any owner: edit targetRevision and its
+# matching helm parameter on box-root. See ARCHITECTURE.md, "Turning off
+# managed updates".
 releaseAgentEnabled: true
+
+# Credential delivery (charts/box-secrets): fetches what the control plane
+# holds for this box — today the monitoring tokens — into Kubernetes Secrets.
+# Its own switch, because stopping deploys and stopping credential delivery are
+# separate decisions. Off, the Secrets already delivered stay where they are;
+# nothing rotates them any more. Per box: the parameter of the same name on
+# box-root, same section of ARCHITECTURE.md.
+boxSecretSyncEnabled: true
 
 # --- Fixed layout -------------------------------------------------------------
 # Namespace holding the whole FairTier stack + the cloud-init-written

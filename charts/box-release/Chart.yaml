@@ -19,7 +19,8 @@ description: >-
   keeps running.
 
   This chart is therefore the ENTIRETY of the hosting provider's ability to
-  deploy to this box. Delete it and no write path remains — the box goes on
+  deploy to this box. Delete its Application — the deletion lasts, see
+  templates/on-delete.yaml — and no write path remains: the box goes on
   running at its pin indefinitely, and upgrading becomes what it already is for
   a self-hosted operator: set targetRevision (and repoURL, to run your own
   fork) on the root Application. Same two fields, same object, nothing new to

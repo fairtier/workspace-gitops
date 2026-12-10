@@ -15,6 +15,11 @@
 # every later sync because the render reads it back — which is what makes both
 # a deploy (targetRevision) and arming the orphan sweep stick.
 #
+# The same mechanism is what makes turning something OFF stick, with one
+# difference: releaseAgentEnabled and boxSecretSyncEnabled are rendered only
+# while they are off. A box that never touched them carries neither, so it keeps
+# following the chart default — and so does one that turned a switch back on.
+#
 # Prune=false: if this template is ever removed, ArgoCD must NOT prune
 # box-root — with the resources finalizer that would cascade-delete every
 # app on the box.
@@ -62,13 +67,38 @@ spec:
         # and arming that box is an edit of this one parameter.
         - name: orphanSweepMaxDeletes
           value: "{{ .Values.orphanSweepMaxDeletes | default 0 }}"
+        # Per-box opt-outs (values.yaml), carried only once turned off.
+        # Without these lines an opt-out lasts until this Application's next
+        # sync: the render drops the parameter, and self-heal brings the
+        # component back.
+        {{- if not (include "root.switchOn" .Values.releaseAgentEnabled) }}
+        - name: releaseAgentEnabled
+          value: "false"
+        {{- end }}
+        {{- if not (include "root.switchOn" .Values.boxSecretSyncEnabled) }}
+        - name: boxSecretSyncEnabled
+          value: "false"
+        {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
+  # ArgoCD itself adds finalizers to box-release, for the PostDelete hook that
+  # makes deleting it last (charts/box-release/templates/on-delete.yaml).
+  # Without this box-root would count them as drift and strip them on its next
+  # sync — and the hook would then never run.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      name: box-release
+      jsonPointers:
+        - /metadata/finalizers
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      # Applies the rule above when syncing too, not only when comparing.
+      - RespectIgnoreDifferences=true
     retry:
       limit: -1
       backoff:

@@ -61,22 +61,82 @@ than a branch topology: move the canary channel, verify, then move stable.
 If the control plane is unreachable, the box keeps its pin and keeps running.
 
 The property that matters for anyone leaving: **the managed path is one
-component you can delete.** Remove the agent and no write path exists, because
-none ever pointed inward. The box keeps running at its pin indefinitely, and
-what remains is the self-hosted path above — the same fields, the same object,
-nothing new to learn.
+component you can delete** — see [Turning off managed
+updates](#turning-off-managed-updates). Remove the agent and no write path
+exists, because none ever pointed inward. The box keeps running at its pin
+indefinitely, and what remains is the self-hosted path above — the same fields,
+the same object, nothing new to learn.
 
-> **Status:** the pin is live and the agent ships in this tree
-> ([box-release/](./charts/box-release/)), gated **off** by `releaseAgentEnabled`
-> until the control plane on the other end of it answers. With the gate off a
-> box is exactly a self-hosted one: the pin moves by hand, by whoever operates
-> the box.
+> **Status:** live. The agent ([box-release/](./charts/box-release/)) is on by
+> default (`releaseAgentEnabled` in [charts/root/values.yaml](./charts/root/values.yaml))
+> and the control plane on the other end of it answers. With it off, a box is
+> exactly a self-hosted one: the pin moves by hand, by whoever operates the box.
 
 **Rollback is the same write with an earlier commit** — nothing is destroyed,
 git is the history. The caveat is not git but the payload: components that run
 schema migrations are not safe to move backwards across a migration boundary,
 so a release states whether it is downgrade-safe, and past that boundary the
 honest lever is restore-from-backup, not a pin move.
+
+### Turning off managed updates
+
+```bash
+kubectl -n argocd delete application box-release
+```
+
+That is the whole operation, and it lasts: through self-heal, later syncs, an
+ArgoCD restart, a reboot, and upgrades you make yourself — by moving the pin or
+by pointing `repoURL` at a fork. Give it two minutes, then check:
+
+```bash
+kubectl -n argocd get application box-release        # NotFound
+kubectl -n argocd get application box-root \
+  -o jsonpath='{.spec.source.targetRevision}{"\n"}{.spec.source.helm.parameters}{"\n"}'
+                                                     # lists releaseAgentEnabled, "false"
+```
+
+**How it lasts.** `box-root` renders `box-release` and self-heals, so a bare
+deletion would be undone in seconds. The agent's chart therefore carries a
+[PostDelete hook](./charts/box-release/templates/on-delete.yaml) that records
+the decision on `box-root` as the helm parameter `releaseAgentEnabled=false`,
+and the self-managed root app reproduces that parameter from then on, the way it
+does the pin. The agent can reappear for some seconds before that has settled
+(ArgoCD releases before 3.4.18 may let go of the deletion early); the hook keeps
+running regardless, and `box-root` then removes the agent itself.
+
+What can undo it:
+
+- **Moving the pin to a commit older than this feature.** Its `box-root` does
+  not know the parameter and drops it, and the agent returns. Delete it again
+  after moving forward. The same goes for a box still *running* such a commit:
+  there, deleting the Application does not last.
+- **Stripping the finalizers off `box-release`** to force a stuck deletion: that
+  skips the hook. Fix what blocks the hook instead —
+  `kubectl -n fairtier-system describe job box-release-on-delete`.
+- **A reboot before [bootstrap-retire](#cloud-init-drift) has run**, which
+  restores all of `box-root` to its provisioning-day copy, pin included. It runs
+  on the first sync; check for `fairtier-root-app.yaml.skip`.
+
+**Credential delivery is a separate switch**, because it is a separate decision:
+a box in transition may want to stop taking our deploys and keep the credentials
+coming. [box-secrets/](./charts/box-secrets/) delivers the monitoring tokens the
+control plane holds for the box, and deleting its Application does *not* last.
+Turn it off with the parameter:
+
+```bash
+kubectl -n argocd patch application box-root --type json -p \
+  '[{"op":"add","path":"/spec/source/helm/parameters/-",
+     "value":{"name":"boxSecretSyncEnabled","value":"false"}}]'
+```
+
+`box-secrets` disappears on the next sync; if it is still there after five
+minutes a sync was in flight, so run the command again. Secrets already
+delivered stay, and nothing rotates them any more.
+
+**Turning either back on** is the reverse: `kubectl -n argocd edit application
+box-root` and set the parameter to `"true"`. The entry then disappears by
+itself — only an opt-out is stored, so a box that never made one carries neither
+parameter and follows the chart default.
 
 **Stuck sync runbook** (hit live 2026-07-09): a crashlooping Sync-hook Job
 pins its sync operation to the operation's original revision — retries
@@ -173,8 +233,8 @@ injection path; nothing reads config from the cluster at render time.
 | `rill` (2)                | [rill/](./charts/rill/) (mini chart, image `rilldata/rill:v0.91.3` + oauth2-proxy `v7.15.4` + snapshot-sidecar `0.3.5` in git mode + `rill-deploy-shim` `0.0.5`, enabled — it fronts Rill and turns the Deploy button into a `TriggerSnapshot`) — the box BI tool; **two instances of the same project**: the editor (`rill.`) and a read-only `--preview` viewer (`dashboards.`), each with its own PVC + oauth2-proxy; project content synced with the on-box Gitea repo (see [Rill project git sync](#rill-project-git-sync))                                             | `fairtier-system` |
 | `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker:0.19.0` + snapshot-sidecar `0.3.5` in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
 | `iceberg-maintenance` (2) | [iceberg-maintenance/](./charts/iceberg-maintenance/) (mini chart, image `ghcr.io/fairtier/iceberg-maintenance:0.11.0`, which bakes pyiceberg `0.12.0`) — nightly CronJob: small-file compaction, snapshot expiry (7-day time-travel window) and an orphan-file sweep (Lakekeeper's maintenance task queues are enterprise-only, so the sweep is ours). The sweep runs in `dry-run` on every box whose `orphanSweepMaxDeletes` is 0 — a per-box helm parameter on that box's own `box-root` Application, and [charts/root/values.yaml](./charts/root/values.yaml) records why it is deliberately not a slug-keyed value in this repo — so arming is **per box** and needs that box's own live-set proof first, which the `iceberg_maintenance.verify` module produces; auths as the `dlt-oidc` client                                                                                                       | `fairtier-system` |
-| `box-secrets` (2)         | [box-secrets/](./charts/box-secrets/) (mini chart, `alpine/k8s` Sync-hook Job + 15-minute CronJob) — the central→box credential channel: mints a box Casdoor token, calls `BoxCredentialService.FetchBoxSecrets`, and reconciles the answer into Kubernetes Secrets (into other namespaces too, where the consumer lives — the mapping in [box-secrets/values.yaml](./charts/box-secrets/values.yaml) names one). **Wave 2 is a floor, not a preference**: it authenticates with the `dlt-oidc` client that casdoor seeds at wave 1, so nothing earlier can work and no consumer before wave 3 can read a box secret. A failed or 501 fetch leaves existing Secrets untouched — a central rollback must never blank a live credential | `fairtier-system` |
-| `box-release` (2)         | [box-release/](./charts/box-release/) (mini chart, `alpine/k8s` Sync-hook Job + CronJob) — **the deploy agent, and the whole of it**: mints a box Casdoor token, asks the control plane `release.v1.ReleaseService/GetBoxRevision`, and patches `box-root`'s `targetRevision` and its mirroring helm parameter when the answer differs. RBAC is `get`+`patch` on **one Application by name**, nothing else, and there is no `list`. A non-commit answer is refused rather than applied; an unreachable or silent control plane leaves the pin untouched. Gated off by `releaseAgentEnabled`. Deleting this Application removes every path by which anyone but the box's own operator can deploy to it — nothing else depends on it | `fairtier-system` |
+| `box-secrets` (2)         | [box-secrets/](./charts/box-secrets/) (mini chart, `alpine/k8s` Sync-hook Job + 15-minute CronJob) — the central→box credential channel: mints a box Casdoor token, calls `BoxCredentialService.FetchBoxSecrets`, and reconciles the answer into Kubernetes Secrets (into other namespaces too, where the consumer lives — the mapping in [box-secrets/values.yaml](./charts/box-secrets/values.yaml) names one). **Wave 2 is a floor, not a preference**: it authenticates with the `dlt-oidc` client that casdoor seeds at wave 1, so nothing earlier can work and no consumer before wave 3 can read a box secret. A failed or 501 fetch leaves existing Secrets untouched — a central rollback must never blank a live credential. Off with `boxSecretSyncEnabled`, separately from deploys ([how](#turning-off-managed-updates)) | `fairtier-system` |
+| `box-release` (2)         | [box-release/](./charts/box-release/) (mini chart, `alpine/k8s` Sync-hook Job + CronJob) — **the deploy agent, and the whole of it**: mints a box Casdoor token, asks the control plane `release.v1.ReleaseService/GetBoxRevision`, and patches `box-root`'s `targetRevision` and its mirroring helm parameter when the answer differs. RBAC is `get`+`patch` on **one Application by name**, nothing else, and there is no `list`. A non-commit answer is refused rather than applied; an unreachable or silent control plane leaves the pin untouched. On by default (`releaseAgentEnabled`). Deleting this Application removes every path by which anyone but the box's own operator can deploy to it, and [the deletion lasts](#turning-off-managed-updates) — nothing else depends on it | `fairtier-system` |
 | `workspace-api` (3)       | [workspace-api/](./charts/workspace-api/) (mini chart, image `ghcr.io/fairtier/workspace-api:0.39.0` — the public [workspace plane](https://github.com/fairtier/workspace-api) the central FairTier API also imports as a Go module) — the product RPCs served **from the box**: box Postgres (`workspace_api` database, migrated by the binary) + box Gitea as source of truth, box Casdoor as the only trusted issuer, adopt + stuck-run sweeps in-process (the stuck-run sweep waits out the dlt-worker's own run limits — every attempt plus backoff plus 1h — which both Applications take from one place, `pipelineRun` in [charts/root/values.yaml](./charts/root/values.yaml); never override them per chart). The database starts empty and the adopt sweep **hydrates it from the box repos** (0.4.0+, `importFromRepo` lever): untracked `pipelines/*.yaml` / `transformations/*.yaml` are imported as rows keeping the ids the files carry, read-only toward the repos. Public mux published at `api.customer-<slug>.<baseDomain>`; the internal `:8081` (worker poll) is Service-only. **0.6.0 (Phase 3C)** is what lets a browser reach it: `GET /.well-known/fairtier-workspace` (unauthenticated — the Console cannot present a token before it learns which Casdoor to ask) advertises the box's issuer, org and `console` client id, and the seed Job mints that Casdoor app + Secret `console-oidc`; `AUTH_EXPECTED_AUDIENCES` then binds sessions to it so tokens minted for `rill`/`duckflight`/`dlt-worker` cannot reach the product RPCs (lever `enforceConsoleAudience`). Ships **shadow** until the per-customer cutover marker is set (split Phase 3C/3D); fleet lever `workspaceApiEnabled` in [charts/root/values.yaml](./charts/root/values.yaml). The **MCP endpoint** (`/mcp` + `access_token.v1`, a person's own agent operating the workspace with a workspace access token) is **off**: fleet value `mcpEnabled` in the same file → chart value `mcp.enabled` → `MCP_ENABLED`; 0.39.0 is the first image that reads it, agent SQL would run guard-only (no read-only DuckFlight credential is wired), and its threat model is in workspace-api's `docs/mcp.md`. 0.39.0 also brings workflows (migrations 000006–000008; rolling back below it needs their down migrations first)                                                                                            | `fairtier-system` |
 | `backup` (3)              | [backup/](./charts/backup/) (mini chart, `postgres:17-alpine` + `ghcr.io/rclone/rclone:1.75.1`) — nightly CronJob: pg_dump of every box database + tar of the Gitea PVCs → the customer's own bucket under `backups/`, 7-day retention (see [Backups](#backups))                                                                                                                                                                                                                                                                         | `fairtier-system` |
 | `observability` (3)       | chart `grafana/alloy` **1.12.1** + [observability/values.yaml](./charts/observability/values.yaml) + [observability/config/](./charts/observability/config/) (mini chart: per-box River config + kubelet-metrics RBAC) — ships pod logs → central Loki (tenant = slug) and node/ArgoCD/cert-manager/cadvisor metrics → central Prometheus, outbound-only through `ingest.<baseDomain>` (see [Fleet telemetry](#fleet-telemetry-alloy--central)); local OTLP `:4317` receiver keeps DuckFlight's exporter target resolvable (traces dropped, v1). Behind `betterstack.enabled` (on since 2026-08-15) the same three signals also go **direct** to this box's own Better Stack source — a second remote_write endpoint, an `otelcol.receiver.loki` bridge for logs, and a real destination for traces instead of the blackhole; credentials arrive through `box-secrets`, never cloud-init. Additive only: the central push is untouched either way | `observability`   |
