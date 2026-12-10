@@ -1,6 +1,7 @@
-# Per-box OpenFGA — mirrors the central OpenFGA (image openfga/openfga
-# v1.20.0, migrate job + deployment + http/grpc services), sized down to a
-# single replica for a one-customer box. Cluster-internal only.
+# Per-box OpenFGA — same shape as the central OpenFGA (migrate job +
+# deployment + http/grpc services), sized down to a single replica for a
+# one-customer box. Cluster-internal only. The version is pinned here on its
+# own and need not match the central one.
 #
 # The migrate Job and the Deployment MUST carry the same tag — they are the
 # same schema version, and the central guide says so about its own pair.
@@ -10,6 +11,10 @@
 # security one. v1.19.0 IS behaviourally breaking, and in the direction you
 # want: an authorization model with a known defect now fails a cache-miss
 # resolve with ErrInvalidModel instead of silently resolving degraded.
+#
+# v1.20.0 -> v1.23.0 adds no Postgres migration (the six files are the same),
+# so v1.20.0 is a clean rollback. v1.23.0's HTTP gateway stops forwarding
+# `Grpc-Metadata-*` request headers; nothing on the box sends them.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
