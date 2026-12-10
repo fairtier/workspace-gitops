@@ -1,0 +1,7 @@
+apiVersion: v2
+name: box-duckflight-agent-token
+description: >-
+  The credential for DuckFlight's read-only engine, made on the machine.
+  Rendered only while charts/root mcpEnabled is true.
+type: application
+version: 0.1.0
