@@ -677,6 +677,14 @@ every sync by the idempotent
 move); the DSNs above may use the `postgres` superuser (MVP) or
 per-service users — that choice lives in cloud-init, not here.
 
+Casdoor keeps an audit record of every request that changes something, request
+body included. Triggers in its database mask passwords, client secrets and tokens
+before such a record is written, whatever the Casdoor version masks itself, and
+records from before the triggers are masked once:
+[casdoor/templates/record-guard-configmap.yaml](./charts/casdoor/templates/record-guard-configmap.yaml),
+applied on every sync. After restoring the `casdoor` database, sync the `casdoor`
+app again: an older dump brings unmasked records back.
+
 ## Day-2 changes (what converges, and what is frozen)
 
 A box's cloud-init runs **exactly once** (`user_data` is immutable,
