@@ -214,6 +214,10 @@ releaseAgentEnabled: true
 # box-root, same section of ARCHITECTURE.md.
 boxSecretSyncEnabled: true
 
+# Keep the stack's pods off link-local addresses (templates/egress-policy.yaml).
+# False removes the policy from every box that syncs this.
+blockLinkLocalEgress: true
+
 # --- Fixed layout -------------------------------------------------------------
 # Namespace holding the whole FairTier stack + the cloud-init-written
 # per-customer Secrets/ConfigMaps. Do not change without changing cloud-init.
