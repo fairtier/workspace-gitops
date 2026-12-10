@@ -150,21 +150,25 @@ spec:
                 echo "Casdoor application rill created"
               fi
 
-              # Ensure-redirect: the create path above only ever runs once,
-              # so a box provisioned before the viewer existed needs the
-              # dashboards. callback appended to its live application.
+              # Ensure-redirects: the create path above only ever runs once, so
+              # a box provisioned before the viewer existed needs the
+              # dashboards. callback, and a box whose baseDomain changed needs
+              # both. Appended, never replaced: the callbacks of the previous
+              # domain and any the owner registered stay.
               # clientSecret is re-stamped from rill-oidc on purpose —
               # Casdoor masks secrets ("***") on reads, and writing the
               # mask back would break the client.
               app=$(curl -sf -u "$API_ID:$API_SECRET" \
                 "$CASDOOR/api/get-application?id=admin/rill" | jq -r '.data')
-              if [ "$(echo "$app" | jq --arg u "$VIEWER_REDIRECT" '.redirectUris | index($u)')" != "null" ]; then
-                echo "viewer redirect URI already registered"
+              add=$(echo "$app" | jq -c --arg e "$EDIT_REDIRECT" --arg v "$VIEWER_REDIRECT" \
+                '[$e, $v] - (.redirectUris // [])')
+              if [ "$add" = "[]" ]; then
+                echo "rill redirect URIs already registered"
               else
                 body=$(echo "$app" | jq \
-                  --arg u "$VIEWER_REDIRECT" \
+                  --argjson add "$add" \
                   --arg clientSecret "$CLIENT_SECRET" \
-                  '.redirectUris += [$u] | .clientSecret = $clientSecret')
+                  '.redirectUris = ((.redirectUris // []) + $add) | .clientSecret = $clientSecret')
                 resp=$(curl -sf -u "$API_ID:$API_SECRET" \
                   -H "Content-Type: application/json" \
                   -d "$body" \
@@ -174,7 +178,7 @@ spec:
                   echo "update-application failed: $resp" >&2
                   exit 1
                 fi
-                echo "viewer redirect URI registered"
+                echo "rill redirect URIs registered: $add"
               fi
 
               # Ensure-tokenFormat: Casdoor's "JWT" format embeds the whole
