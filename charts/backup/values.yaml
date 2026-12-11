@@ -22,6 +22,12 @@ schedule: "41 2 * * *"
 # time-travel window.
 retentionDays: 7
 
+# A machine rebuilt on an existing bucket finds the backups of the one before
+# it. They stay until the new machine (its Postgres) is this many days old, then
+# they are pruned like any other. They hold personal data, so not for ever.
+# From 1 day, or the job fails.
+earlierMachineDays: 90
+
 rclone:
   # S3 provider quirks profile. The box default storage is Cloudflare R2;
   # BYOS boxes override this per their provider (`rclone help backend s3`

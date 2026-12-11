@@ -1208,7 +1208,33 @@ deletes only files with exactly the names above and leaves everything else in
 `s3://<bucket>/<dataset>/<table>/`: a dataset called `backups` shares this
 folder, and an Iceberg table loses data as soon as its older files are deleted.
 A `retentionDays` that is not a whole number from 1 up fails the job after the
-upload, with nothing deleted. Iceberg data
+upload, with nothing deleted.
+
+**A machine rebuilt on an existing bucket doesn't delete the backups of the one
+before it.** They may be the only copy of what you want to restore. They stay
+for 90 days (`earlierMachineDays`), counted from the day the new machine's
+Postgres was created. Then the next nightly run deletes them.
+
+- A backup belongs to an earlier machine if the file is older than this
+  machine's Postgres. Postgres records when it was created. A stack
+  upgrade, a reboot or loading a dump doesn't change that, so there is no marker
+  to lose and nothing is moved. An empty Postgres volume on the same machine, as
+  after a major Postgres upgrade by dump and load, counts as a new machine, so
+  the backups from before are kept too.
+- If the job can't read that date, it uploads the new backup, deletes nothing
+  and fails.
+- Each rebuild starts the 90 days again for everything older than it.
+- The date to compare is the file's modification time as rclone reports it. If
+  you copy old backups into the bucket yourself, use a tool that keeps it, such
+  as rclone. Otherwise they count as new and go after 7 days.
+- Moving the pin to a commit without this rule brings back 7 days for everything.
+
+The kept files hold personal data, like every backup. The job's log names the
+day until which they stay. Once you have restored and checked the data, you can
+delete them earlier, by name. They are in `backups/` with the others, so
+whoever deletes the bucket deletes them too.
+
+Iceberg data
 is deliberately **not** copied — it already lives in the bucket; snapshot
 expiry (7 days) is its oops-window, and bucket-level disaster recovery
 remains the documented RPO gap.
@@ -1247,7 +1273,10 @@ filename shape matches the central platform's backup tool,
 so its `restore` command works too: `S3_PATH_PREFIX=backups/postgres/<db>`)
 → untar `gitea_data`/`gitea_config` into the recreated PVCs (uid/gid 1000)
 → scale back up. For a **box rebuild**, restore Postgres + Gitea the same
-way after first boot; Rill and dlt then re-clone their repos from Gitea via
+way after first boot, **from files older than the new machine**: its own nightly
+backups are in the same folders, so the newest file can be a backup of the empty
+machine. Name the file, don't take the latest. The log of `box-backup` says when
+this machine's Postgres was created. Rill and dlt then re-clone their repos from Gitea via
 their `git-restore` inits. The key between Lakekeeper and OpenFGA isn't in the
 dumps and needn't be carried over: a new machine makes its own.
 

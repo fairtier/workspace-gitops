@@ -2,7 +2,8 @@
 #   1. dump (initContainer): pg_dump of every non-template database on the
 #      box Postgres + tar of the Gitea data/config PVCs, into an emptyDir.
 #   2. upload: rclone copies the staging dir to the customer's bucket under
-#      backups/ and prunes ITS OWN files older than retentionDays.
+#      backups/ and prunes ITS OWN files older than retentionDays. Those of an
+#      earlier machine on the same bucket stay for earlierMachineDays.
 # Credentials are the cloud-init-staged fairtier-storage Secret (static,
 # bucket-scoped RW — vended Lakekeeper credentials are warehouse-scoped and
 # unusable for the backups/ prefix) and the postgres superuser password.
@@ -87,6 +88,15 @@ spec:
                   tar -C /var/lib/gitea -czf "/work/gitea/gitea_data_${ts}.tar.gz" .
                   tar -C /etc/gitea -czf "/work/gitea/gitea_config_${ts}.tar.gz" .
                   du -sh /work/postgres /work/gitea
+                  # When this machine's Postgres was created, for the clean-up in
+                  # the upload container. The upper half of the cluster's system
+                  # identifier is that moment in Unix seconds. A new image, a
+                  # reboot or loading a dump doesn't change it; a new machine, or
+                  # an empty volume, gets a new one. A failure here must not cost
+                  # the backup: the clean-up then refuses to delete.
+                  psql -d postgres -t -A -c \
+                    "SELECT system_identifier >> 32 FROM pg_control_system()" > /work/postgres-created \
+                    || echo "can't read when Postgres was created" >&2
               env:
                 - name: PGHOST
                   value: postgresql
@@ -120,7 +130,7 @@ spec:
                 - |
                   set -eu
                   dest="dest:${S3_BUCKET:?is empty}/backups"
-                  rclone copy /work "$dest" --transfers 4
+                  rclone copy /work "$dest" --transfers 4 --exclude /postgres-created
 
                   # Only files this job writes, by their full path and name.
                   # backups/ is not ours alone: a dlt dataset called `backups`
@@ -136,12 +146,38 @@ spec:
                     --include "/gitea/gitea_config_$ts.tar.gz"
                   # After the copy on purpose: a bad value must not cost a backup.
                   # 0 or nothing would mean "older than now", so everything.
-                  case "$RETENTION_DAYS" in
-                    "" | 0* | *[!0-9]*)
-                      echo "retentionDays must be a whole number of days from 1, got '$RETENTION_DAYS'; nothing deleted" >&2
-                      exit 1 ;;
+                  for days in "$RETENTION_DAYS" "$EARLIER_MACHINE_DAYS"; do
+                    case "$days" in
+                      "" | 0* | *[!0-9]*)
+                        echo "retentionDays and earlierMachineDays must be whole numbers of days from 1, got '$days'; nothing deleted" >&2
+                        exit 1 ;;
+                    esac
+                  done
+                  now=$(date -u +%s)
+                  created=$(cat /work/postgres-created)
+                  case "$created" in
+                    "" | 0* | *[!0-9]*) created=$((now + 1)) ;;
                   esac
-                  rclone delete "$dest" --min-age "${RETENTION_DAYS}d" "$@"
+                  if [ "$created" -gt "$now" ]; then
+                    echo "don't know when this machine's Postgres was created; nothing deleted" >&2
+                    exit 1
+                  fi
+                  # A file older than this machine's Postgres is a backup of an
+                  # earlier machine on this bucket, perhaps the only copy of its
+                  # data. It stays until this machine is EARLIER_MACHINE_DAYS old.
+                  age=$((now - created))
+                  if [ "$age" -lt $((EARLIER_MACHINE_DAYS * 86400)) ]; then
+                    echo "Postgres here was created $(date -u -d "@$created" '+%Y-%m-%d %H:%M:%S') UTC;" \
+                      "older backups are from an earlier machine and stay until" \
+                      "$(date -u -d "@$((created + EARLIER_MACHINE_DAYS * 86400))" +%Y-%m-%d)"
+                    # Nothing of its own is old enough yet, and rclone refuses a
+                    # --min-age above the --max-age.
+                    if [ "$age" -gt $((RETENTION_DAYS * 86400)) ]; then
+                      rclone delete "$dest" --min-age "${RETENTION_DAYS}d" --max-age "${age}s" "$@"
+                    fi
+                  else
+                    rclone delete "$dest" --min-age "${RETENTION_DAYS}d" "$@"
+                  fi
                   rclone lsl "$dest" "$@"
                   # Freshness heartbeat for the BoxBackupStale alert: only
                   # reached because set -eu aborted on any dump/upload failure
@@ -191,6 +227,8 @@ spec:
                       key: s3Bucket
                 - name: RETENTION_DAYS
                   value: {{ .Values.retentionDays | int64 | quote }}
+                - name: EARLIER_MACHINE_DAYS
+                  value: {{ .Values.earlierMachineDays | int64 | quote }}
               resources:
                 {{- toYaml .Values.resources | nindent 16 }}
               volumeMounts:
