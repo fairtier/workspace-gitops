@@ -42,7 +42,21 @@ Service accounts that people made in the console keep their secrets.
 ```bash
 set -uo pipefail
 kf() { kubectl -n fairtier-system "$@"; }
+
+echo "This machine: $(hostname)"
+root() { kubectl -n argocd get application box-root -o jsonpath="{.spec.source.helm.parameters[?(@.name=='$1')].value}"; }
+echo "Its workspace: https://console.customer-$(root slug).$(root baseDomain)"
 ```
+
+**Compare both lines with the machine and the workspace you want to restore.**
+From here on you stop services and replace data. Don't go on if one of them is
+wrong or missing.
+
+To give up before step 3, when no data has changed yet, run
+`kf delete pod restore --ignore-not-found` and then the first block of step 7.
+
+In a new shell, set these again: the first two lines above, `bucket` and `pg`
+from step 2 (the two lines that start with these names), and `BACKUP`.
 
 ## 1. Stop everything except PostgreSQL
 
@@ -131,9 +145,9 @@ BACKUP=20260131_024105        # <- the time you chose
 ```
 
 ```bash
-bucket "cd /work && rclone copy --include '/postgres/*/*_$BACKUP.sql.gz' --include '/gitea/*_$BACKUP.tar.gz' \"src:\$S3_BUCKET/backups\" ."
+bucket "rm -rf /work/postgres /work/gitea; cd /work && rclone copy --include '/postgres/*/*_$BACKUP.sql.gz' --include '/gitea/*_$BACKUP.tar.gz' \"src:\$S3_BUCKET/backups\" ."
 pg "cd /work && for f in postgres/*/*.sql.gz; do gunzip -c \$f > \${f%.gz}; tail -n 5 \${f%.gz} | grep -q 'PostgreSQL database dump complete' || { echo \"\$f is incomplete\"; exit 1; }; done
-    for f in gitea/*.tar.gz; do tar -tzf \$f > /dev/null; done
+    for f in data config; do tar -tzf gitea/gitea_\${f}_$BACKUP.tar.gz > /dev/null; done
     for d in casdoor openfga lakekeeper gitea workspace workspace_api; do ls -l postgres/\$d/*_$BACKUP.sql; done; ls -l gitea; echo complete"
 ```
 
@@ -168,6 +182,10 @@ echo loaded'
 
 It must end with `loaded`. If it stops before that, the databases still have their
 old names and nothing is lost: remove the cause and run the block again.
+
+One message means the opposite: `database "casdoor_new" already exists`. Step 3
+has **already worked**, and you ran it a second time. Nothing was changed. Go on
+with step 4. Never drop a `_new` database here: step 4 needs them.
 
 ## 4. Make the services' own passwords fit again
 
@@ -214,8 +232,16 @@ Passwords of data sources are stored encrypted. The key is in Secret
 `workspace-api-crypto`, only on the machine, and never in a backup.
 
 **If you kept the old machine's key**, give it to the new one as well. Everything
-then works without entering passwords again. Put the old Secret's `key` value
-into the file `old-key` first:
+then works without entering passwords again. Put the **decoded** value of `key`
+from the old Secret into the file `old-key`: 44 characters that end with `=`.
+Check it first. This must print `32`:
+
+```sh
+base64 -d < old-key | wc -c
+```
+
+Any other number means that the value is still encoded or incomplete. Don't go on
+with it. With `32`:
 
 ```sh
 kf patch secret workspace-api-crypto --type merge \
@@ -249,7 +275,8 @@ The files and Gitea's database must be from the same night. Gitea also has a key
 of its own, in its configuration file, for two-factor sign-in and mirrors.
 
 ```bash
-pg "find /var/lib/gitea /etc/gitea -mindepth 1 -delete
+pg "for f in data config; do tar -tzf /work/gitea/gitea_\${f}_$BACKUP.tar.gz > /dev/null; done
+    find /var/lib/gitea /etc/gitea -mindepth 1 -delete
     tar -C /var/lib/gitea -xzf /work/gitea/gitea_data_$BACKUP.tar.gz
     tar -C /etc/gitea -xzf /work/gitea/gitea_config_$BACKUP.tar.gz
     ls /var/lib/gitea/git/repositories/fairtier-admin"
@@ -257,7 +284,8 @@ KEY=$(pg "sed -n 's/^SECRET_KEY *= *//p' /etc/gitea/app.ini" | tr -d '\r\n' | ba
 [ -n "$KEY" ] && kf patch secret gitea-secrets --type merge -p "{\"data\":{\"secret-key\":\"$KEY\"}}"; unset KEY
 ```
 
-It must list `dlt.git`, `pipelines.git`, `rill.git` and `transformations.git`.
+It must list `dlt.git`, `pipelines.git`, `rill.git` and `transformations.git`. If
+a backup file is missing, it stops before it removes anything.
 
 Rill and the pipeline worker keep copies of these repositories on disks of their
 own. The new machine's copies have another history, so they are removed. Both
@@ -304,7 +332,9 @@ kf exec -i catalog-key -- bash <<'EOF'
 set -euo pipefail
 token=$(curl -sf http://casdoor:8000/api/login/oauth/access_token -d grant_type=client_credentials -d "client_id=$ID" -d "client_secret=$SECRET" | jq -r .access_token)
 api() { curl -sS --fail-with-body -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$@"; }
-for w in $(api http://lakekeeper:8181/management/v1/warehouse | jq -c '.warehouses[]'); do
+warehouses=$(api http://lakekeeper:8181/management/v1/warehouse | jq -ec '.warehouses[]') ||
+  { echo "STOP: can't read the list of warehouses, nothing was changed" >&2; exit 1; }
+while read -r w; do
   id=$(jq -r '.id // .["warehouse-id"]' <<< "$w")
   # Cloudflare R2 hands out temporary keys through its own API, other storage through STS
   if [[ $s3Endpoint == *.r2.cloudflarestorage.com* ]]; then
@@ -314,12 +344,14 @@ for w in $(api http://lakekeeper:8181/management/v1/warehouse | jq -c '.warehous
   fi
   jq -n --argjson c "$cred" '{"new-storage-credential":$c}' | api "http://lakekeeper:8181/management/v1/warehouse/$id/storage-credential" -d @- > /dev/null
   echo "warehouse $(jq -r .name <<< "$w"): new bucket key accepted"
-done
+done <<< "$warehouses"
 EOF
 kf delete pod catalog-key
 ```
 
-It must say `new bucket key accepted` for every warehouse.
+It must say `new bucket key accepted` for every warehouse. If it says `STOP`
+or the line is missing for one, the catalog can't read the bucket yet. Look at
+`kf logs deployment/lakekeeper` and run the block again.
 
 Catalogs and DuckFlight keep answers for a while, so restart DuckFlight:
 
@@ -341,9 +373,13 @@ kf rollout status deployment duckflight --timeout=300s
 ### If something is wrong
 
 The backup in the bucket is still there, so you can do it again. Run step 1, put
-the new machine's databases back, and go on with step 2:
+the new machine's databases back, and go on with step 2. The first command
+removes what an unfinished step 3 left behind:
 
 ```sh
+for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
+  kf exec postgresql-0 -c postgresql -- psql -U postgres -c "DROP DATABASE IF EXISTS ${d}_restore"
+done
 for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
   echo "ALTER DATABASE $d RENAME TO ${d}_restore; ALTER DATABASE ${d}_new RENAME TO $d;"
 done | kf exec -i postgresql-0 -c postgresql -- psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -f -
@@ -355,6 +391,6 @@ Remove the empty databases the machine made for itself:
 
 ```sh
 for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
-  kf exec postgresql-0 -c postgresql -- psql -U postgres -c "DROP DATABASE ${d}_new"
+  kf exec postgresql-0 -c postgresql -- psql -U postgres -c "DROP DATABASE ${d}_new" -c "DROP DATABASE IF EXISTS ${d}_restore"
 done
 ```
