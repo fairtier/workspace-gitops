@@ -20,4 +20,11 @@ betterstack:
   # s2682195…, matching the source Terraform had just minted) with no
   # reprovision, no cloud-init edit and no SSH. Keep that order for any box that
   # is behind: a flip ahead of the Secret leaves Alloy reading two absent files.
-  enabled: true
+  #
+  # OFF since 2026-12-11. Boxes no longer send to Better Stack: their logs and
+  # metrics go to the central Loki and Prometheus only, and new boxes get no
+  # source and no Secret at all, so `true` here would point a new box's Alloy
+  # at two files that will never exist. A box that still has an old
+  # `betterstack-telemetry` Secret keeps it (box-secrets never deletes), but
+  # nothing reads it while this is false. See ARCHITECTURE.md.
+  enabled: false
