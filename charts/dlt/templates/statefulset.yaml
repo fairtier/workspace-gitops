@@ -178,6 +178,12 @@ spec:
             # derivation of the number in values.yaml (dbtDuckdbMemoryLimit).
             - name: DBT_DUCKDB_MEMORY_LIMIT
               value: {{ .Values.dbtDuckdbMemoryLimit | quote }}
+            {{- if .Values.dbtContainer.enabled }}
+            # Send dbt runs to the `dbt` container below instead of running
+            # them here, where a project could read this container's secrets.
+            - name: DBT_RUNNER_ADDR
+              value: "127.0.0.1:8090"
+            {{- end }}
             # Definitions + local scheduling from the checkout; the poll
             # carries only triggers, the last-run watermark and the
             # credentials no .age file covers (pipelines-as-files Phase 2).
@@ -324,6 +330,51 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 30
             failureThreshold: 3
+        {{- if .Values.dbtContainer.enabled }}
+        # Runs dbt, which is foreign code: a project's SQL, macros and packages
+        # can read every file and every environment variable in here. So it
+        # mounts NOTHING and gets only the catalog's address and client. Don't
+        # add a volume or a secret to it, and don't turn on
+        # shareProcessNamespace for this pod: /proc would show dbt the worker's
+        # environment. Its own uid is the second lock behind that.
+        # The worker sends it the checkout over the pod's loopback
+        # (dlt_worker/dbt_runner.py). No probe: an exec probe would start a
+        # Python every time, and the kubelet can't reach loopback. If the
+        # process dies the container restarts.
+        - name: dbt
+          image: {{ .Values.image }}
+          command: ["python", "-m", "dlt_worker.dbt_runner"]
+          securityContext:
+            runAsUser: 1001
+            runAsGroup: 1001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DBT_RUNNER_ADDR
+              value: "127.0.0.1:8090"
+            - name: LAKEKEEPER_URL
+              value: "http://lakekeeper:8181"
+            - name: LAKEKEEPER_WAREHOUSE
+              value: {{ .Values.warehouse | quote }}
+            - name: DBT_DUCKDB_MEMORY_LIMIT
+              value: {{ .Values.dbtDuckdbMemoryLimit | quote }}
+            # The same client as the worker's, for now.
+            - name: OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: dlt-oidc
+                  key: client-id
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: dlt-oidc
+                  key: client-secret
+            - name: OIDC_TOKEN_URL
+              value: "https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/api/login/oauth/access_token"
+          resources:
+            {{- toYaml .Values.dbtContainer.resources | nindent 12 }}
+        {{- end }}
         # save/sync sidecar: the worker triggers a save after every
         # successful run (SNAPSHOT_URL above); autosave and the SIGTERM save
         # are the backstop. The sync loop fast-forwards remote edits

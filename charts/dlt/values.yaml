@@ -345,10 +345,13 @@ workspaceDb:
 # 640Mi keeps burst (640-224 = 416Mi) inside the 470Mi the node has spare.
 # Raising it means freeing requests elsewhere first — check
 # `kubectl describe node` Allocated-resources, do not just edit this number.
+#
+# The request went from 224Mi to 208Mi when dbt got its own container: the
+# 16Mi pay for that container's request, so the pod asks for what it did.
 resources:
   requests:
     cpu: 100m
-    memory: 224Mi
+    memory: 208Mi
   limits:
     cpu: "1"
     memory: 640Mi
@@ -374,6 +377,25 @@ resources:
 # dbt + pyarrow in Python; re-derive the margin from the Phase 2 end-to-end
 # run before trusting the 605MB projection.
 dbtDuckdbMemoryLimit: 192MB
+
+# The container dbt runs in, apart from the worker's secrets. Needs dlt-worker
+# with dlt_worker.dbt_runner. `false` runs dbt inside the worker container
+# again, where a project can read the age key and the source credentials.
+dbtContainer:
+  enabled: true
+  # Idle it is one small Python process, so the request is small. The limit is
+  # what one build may take. Pipelines and dbt runs never run at the same time,
+  # so only one of the two containers ever grows: 576Mi - 16Mi = 560Mi of burst
+  # here against the node's 470Mi spare plus about 100Mi of the worker's
+  # request that an idle worker leaves unused. The largest build measured with
+  # the 192MB DuckDB limit took 515Mi of anonymous memory.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: "1"
+      memory: 576Mi
 
 # git operations on state.json + schemas are cheap; rill sidecar parity.
 sidecarResources:
