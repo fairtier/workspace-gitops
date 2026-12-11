@@ -906,8 +906,8 @@ Grafana Alloy ([observability/](./charts/observability/), chart `grafana/alloy`
   see [Backups](#backups)), scraped by node_exporter's textfile collector.
 - **Traces**: dropped (v1) on this path — there is no central trace route.
   The local OTLP `:4317` receiver exists only so DuckFlight's exporter
-  endpoint (`alloy.observability.svc:4317`) resolves. They do have a
-  destination once the Better Stack flag below is on.
+  endpoint (`alloy.observability.svc:4317`) resolves. They had a
+  destination while the Better Stack flag below was on.
 
 Credential chain: cloud-init stages Secret `alloy-ingest-auth`
 (ns `observability`, username = slug); the same credential is aggregated —
@@ -921,7 +921,19 @@ Known v1 limit: the metrics `customer` label rides inside the
 remote-write payload, which the gateway does not parse — forging it needs
 the per-tenant enforcing proxy (follow-up).
 
-### Better Stack, in parallel (evaluation, on since 2026-08-15)
+### Better Stack, in parallel (evaluation, 2026-08-15 to 2026-12-11, now off)
+
+**Off since 2026-12-11.** `betterstack.enabled` is `false` and the central
+side mints no source for a box any more: a box's logs and metrics go to the
+central Loki and Prometheus only, both in the EU. Two things ended it. The
+vendor stopped offering an EU data region for new sources on our account, so
+every new box failed while its source was being created, and the account was
+over its plan's quota and dropping data anyway. A box provisioned earlier may
+still hold an old `betterstack-telemetry` Secret in `observability`;
+box-secrets never deletes a Secret, and with the flag off nothing reads it, so
+it is inert. Deleting it by hand is safe.
+
+What follows is the evaluation as it was built, kept for the reasoning.
 
 Behind `betterstack.enabled` in
 [observability/config/values.yaml](./charts/observability/config/values.yaml), the
