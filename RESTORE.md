@@ -184,8 +184,11 @@ It must end with `loaded`. If it stops before that, the databases still have the
 old names and nothing is lost: remove the cause and run the block again.
 
 One message means the opposite: `database "casdoor_new" already exists`. Step 3
-has **already worked**, and you ran it a second time. Nothing was changed. Go on
-with step 4. Never drop a `_new` database here: step 4 needs them.
+has **already worked**, and you ran it a second time. Nothing was changed. If it
+was the same night, go on with step 4. If you wanted to load another night, use
+the block under [If something is wrong](#if-something-is-wrong) first. Otherwise
+the databases are from one night and Gitea's files from another, and nothing
+reports it. Never drop a `_new` database here: step 4 needs them.
 
 ## 4. Make the services' own passwords fit again
 
@@ -279,13 +282,14 @@ pg "for f in data config; do tar -tzf /work/gitea/gitea_\${f}_$BACKUP.tar.gz > /
     find /var/lib/gitea /etc/gitea -mindepth 1 -delete
     tar -C /var/lib/gitea -xzf /work/gitea/gitea_data_$BACKUP.tar.gz
     tar -C /etc/gitea -xzf /work/gitea/gitea_config_$BACKUP.tar.gz
-    ls /var/lib/gitea/git/repositories/fairtier-admin"
-KEY=$(pg "sed -n 's/^SECRET_KEY *= *//p' /etc/gitea/app.ini" | tr -d '\r\n' | base64 -w0)
+    ls /var/lib/gitea/git/repositories/fairtier-admin" &&
+KEY=$(pg "sed -n 's/^SECRET_KEY *= *//p' /etc/gitea/app.ini" | tr -d '\r\n' | base64 -w0) &&
 [ -n "$KEY" ] && kf patch secret gitea-secrets --type merge -p "{\"data\":{\"secret-key\":\"$KEY\"}}"; unset KEY
 ```
 
-It must list `dlt.git`, `pipelines.git`, `rill.git` and `transformations.git`. If
-a backup file is missing, it stops before it removes anything.
+It must list `dlt.git`, `pipelines.git`, `rill.git` and `transformations.git`, and
+end with `patched`. If no night is chosen or a backup file is missing, it stops
+before it changes anything.
 
 Rill and the pipeline worker keep copies of these repositories on disks of their
 own. The new machine's copies have another history, so they are removed. Both
@@ -384,6 +388,9 @@ for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
   echo "ALTER DATABASE $d RENAME TO ${d}_restore; ALTER DATABASE ${d}_new RENAME TO $d;"
 done | kf exec -i postgresql-0 -c postgresql -- psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -f -
 ```
+
+Run it once. Changes made after the restore are lost when you go on. If it says
+`database "casdoor_new" does not exist`, step 3 never finished: go on with step 2.
 
 ### When all is well
 
