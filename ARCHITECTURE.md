@@ -1198,8 +1198,9 @@ credential columns are encrypted with the box-only key in Secret
 `workspace-api-crypto` ([workspace-api seed
 Job](./charts/workspace-api/templates/seed-job.yaml)). A restore onto a *fresh*
 box therefore needs that Secret carried over too, or the pipeline source
-credentials and dbt git credentials in the dump are unreadable (everything
-else restores normally). There is no central copy — that is the point.
+credentials and dbt git credentials in the dump are unreadable
+([RESTORE.md, step 5](./RESTORE.md#5-the-encryption-key)). There is no central
+copy — that is the point.
 
 Retention 7 days ([values.yaml](./charts/backup/values.yaml)), matching the
 platform postgres-backup and the Iceberg time-travel window. The clean-up
@@ -1224,9 +1225,12 @@ Postgres was created. Then the next nightly run deletes them.
 - If the job can't read that date, it uploads the new backup, deletes nothing
   and fails.
 - Each rebuild starts the 90 days again for everything older than it.
-- The date to compare is the file's modification time as rclone reports it. If
-  you copy old backups into the bucket yourself, use a tool that keeps it, such
-  as rclone. Otherwise they count as new and go after 7 days.
+- The date of a file is the older of its modification time and the time in its
+  name, so a backup you copied into the bucket yourself doesn't count as new.
+- If the machine's clock was wrong when Postgres was created, the line between
+  the two machines is wrong as well. Check it in the job's first log.
+- A new Gitea volume beside a Postgres that stayed doesn't count as a new
+  machine, so the old Gitea files go after 7 days. Copy them away first.
 - Moving the pin to a commit without this rule brings back 7 days for everything.
 
 The kept files hold personal data, like every backup. The job's log names the
@@ -1266,19 +1270,10 @@ DB dump for existing tokens to survive a restore. Dumps are per-database
 transaction-consistent; the Gitea tar is taken live (nightly, refs update
 atomically — an in-flight push at 02:41 is the accepted worst case).
 
-**Restore** (fresh PVCs, same box): scale down the consumers
-(`gitea`, then whichever of casdoor/openfga/lakekeeper is affected) →
-`gunzip -c postgres_<db>_<ts>.sql.gz | psql -d <db>` per database (the
-filename shape matches the central platform's backup tool,
-so its `restore` command works too: `S3_PATH_PREFIX=backups/postgres/<db>`)
-→ untar `gitea_data`/`gitea_config` into the recreated PVCs (uid/gid 1000)
-→ scale back up. For a **box rebuild**, restore Postgres + Gitea the same
-way after first boot, **from files older than the new machine**: its own nightly
-backups are in the same folders, so the newest file can be a backup of the empty
-machine. Name the file, don't take the latest. The log of `box-backup` says when
-this machine's Postgres was created. Rill and dlt then re-clone their repos from Gitea via
-their `git-restore` inits. The key between Lakekeeper and OpenFGA isn't in the
-dumps and needn't be carried over: a new machine makes its own.
+**Restore**: [RESTORE.md](./RESTORE.md) has every step for a machine that is
+gone, from choosing the night to entering the passwords again. Don't load a dump
+with a plain `gunzip | psql` into a database that a service has already used. The
+tables exist, the rows are refused, and `psql` still exits with 0.
 
 ## Hand-validation checklist
 
@@ -1643,7 +1638,7 @@ still needs an explicit check.
   read-only restore drill (download a dump + `gunzip -t`, `tar -tzf` both
   gitea tars) was covered by the 2026-07-19 restorability drill.
   **Residual:** after 8+ nights, confirm retention pruned night 1
-  (`--min-age` uses upload mtime).
+  (by the older of the file's time and the time in its name).
 
 ### At next provision (first-boot-only behavior — no box gets created for this)
 
