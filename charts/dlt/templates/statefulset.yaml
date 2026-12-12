@@ -56,6 +56,14 @@ spec:
       terminationGracePeriodSeconds: 300
       # No container in this pod talks to the K8s API.
       automountServiceAccountToken: false
+      {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+      # For the token of the dbt container below. An account without any rights.
+      serviceAccountName: dlt-dbt
+      {{- else }}
+      # Written out, because leaving the field out doesn't reset it: after
+      # switching off, the pod would ask for an account that is gone.
+      serviceAccountName: default
+      {{- end }}
       # uid 1000 = the dlt user in ghcr.io/fairtier/dlt-worker (shared-path
       # parity); fsGroup makes the PVC writable.
       securityContext:
@@ -148,6 +156,8 @@ spec:
               value: {{ .Values.pipelineRun.maxRetries | quote }}
             - name: PIPELINE_RETRY_BASE_DELAY
               value: {{ .Values.pipelineRun.retryBaseDelaySeconds | quote }}
+            - name: TRANSFORMATION_RUN_TIMEOUT_SECONDS
+              value: {{ .Values.transformationRunTimeoutSeconds | quote }}
             # Drop a load package's staged parquet once the package is fully
             # loaded. dlt's default is to KEEP it, forever, under
             # load/loaded/<load_id>/completed_jobs — so the PVC grows by one
@@ -333,8 +343,8 @@ spec:
         {{- if .Values.dbtContainer.enabled }}
         # Runs dbt, which is foreign code: a project's SQL, macros and packages
         # can read every file and every environment variable in here. So it
-        # mounts NOTHING and gets only the catalog's address and client. Don't
-        # add a volume or a secret to it, and don't turn on
+        # gets only the catalog's address and a way in, and mounts nothing but its
+        # own token for that. Don't add a volume or a secret to it, and don't turn on
         # shareProcessNamespace for this pod: /proc would show dbt the worker's
         # environment. Its own uid is the second lock behind that.
         # The worker sends it the checkout over the pod's loopback
@@ -359,6 +369,10 @@ spec:
               value: {{ .Values.warehouse | quote }}
             - name: DBT_DUCKDB_MEMORY_LIMIT
               value: {{ .Values.dbtDuckdbMemoryLimit | quote }}
+            {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+            - name: DBT_CATALOG_TOKEN_FILE
+              value: /var/run/catalog/token
+            {{- else }}
             # The same client as the worker's, for now.
             - name: OIDC_CLIENT_ID
               valueFrom:
@@ -372,6 +386,13 @@ spec:
                   key: client-secret
             - name: OIDC_TOKEN_URL
               value: "https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/api/login/oauth/access_token"
+            {{- end }}
+          {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+          volumeMounts:
+            - name: dbt-catalog-token
+              mountPath: /var/run/catalog
+              readOnly: true
+          {{- end }}
           resources:
             {{- toYaml .Values.dbtContainer.resources | nindent 12 }}
         {{- end }}
@@ -445,6 +466,15 @@ spec:
         # carries no machine-owned truth, so no PVC.
         - name: pipelines
           emptyDir: {}
+        {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+        - name: dbt-catalog-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ .Values.dbtContainer.catalogIdentity.audience | quote }}
+                  expirationSeconds: {{ .Values.dbtContainer.catalogIdentity.tokenSeconds }}
+        {{- end }}
         {{- if .Values.ageCredentials.enabled }}
         # The box age identity (dlt-seed step 4). optional: the pod must
         # schedule on a fresh box before the seed has ever run — the worker

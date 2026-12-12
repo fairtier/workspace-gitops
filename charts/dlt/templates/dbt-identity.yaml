@@ -1,0 +1,219 @@
+{{- if .Values.dbtContainer.catalogIdentity.enabled }}
+{{- if not .Values.dbtContainer.enabled }}
+{{- fail "dbtContainer.catalogIdentity needs dbtContainer.enabled: the token is mounted in that container only" }}
+{{- end }}
+{{- $limit := int .Values.transformationRunTimeoutSeconds }}
+{{- $shortest := sub (div (int .Values.dbtContainer.catalogIdentity.tokenSeconds) 5) 600 }}
+{{- if or (le $limit 0) (gt $limit (int $shortest)) }}
+{{- fail (printf "a dbt run may take transformationRunTimeoutSeconds=%d (0 = no limit), but its catalog token is only sure to last %d: raise dbtContainer.catalogIdentity.tokenSeconds to 5 * (limit + 600)" $limit (int $shortest)) }}
+{{- end }}
+# dbt's own identity for the catalog: a ServiceAccount whose short-lived token
+# only Lakekeeper accepts (statefulset.yaml mounts it in the dbt container), and
+# the job that gives it the warehouse.
+#
+# Lakekeeper knows a ServiceAccount by its UID. The UID is new on a rebuilt
+# machine while the catalog's database may come from a backup, so the grant has
+# to follow: hence a job that looks the UID up, not a list of grants in git.
+#
+# ServiceAccounts, RBAC and script at wave -2, before the Sync hook that uses
+# them.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dlt-dbt
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    # Stays when the chart no longer has it, without showing as OutOfSync. A pod
+    # spec keeps naming an account after a manifest stops doing so, so a rollback
+    # to a version without this file needs it, or the worker pod can't be created.
+    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+# No Role and no RoleBinding, on purpose: this account may do nothing in
+# Kubernetes.
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["dlt-dbt"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dbt-catalog-access
+subjects:
+  - kind: ServiceAccount
+    name: dbt-catalog-access
+---
+# An ordinary resource, not inline in the hook: Argo CD doesn't compare hooks,
+# so a change to the script alone would never start a sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  grant.sh: |
+    #!/bin/bash
+    # Give dbt's ServiceAccount the warehouse and take it from an earlier one of
+    # the same name. Changes nothing when the grants are already right.
+    set -euo pipefail
+    umask 077
+    LK=http://lakekeeper:8181
+    WAREHOUSE={{ .Values.warehouse | quote }}
+    NAME="system:serviceaccount:{{ .Release.Namespace }}:dlt-dbt"
+    # What the platform's "writer" role is made of.
+    RELATIONS='["describe","select","create","modify"]'
+
+    uid=$(kubectl get serviceaccount dlt-dbt -o jsonpath='{.metadata.uid}')
+    id="kubernetes~$uid"
+
+    if ! [ -s /admin/client-id ] || ! [ -s /admin/client-secret ]; then
+      echo "Secret lakekeeper-oidc doesn't exist yet" >&2
+      exit 1
+    fi
+
+    # Credentials go from file to file, never into an argument. In-cluster
+    # Casdoor: it stamps the public issuer whatever name it is called by.
+    curl -sSf --max-time 20 -X POST http://casdoor:8000/api/login/oauth/access_token \
+      -d grant_type=client_credentials \
+      --data-urlencode client_id@/admin/client-id \
+      --data-urlencode client_secret@/admin/client-secret > /tmp/login
+    jq -je '"Authorization: Bearer " + (.access_token // error("no access token"))' \
+      /tmp/login > /tmp/auth
+
+    # call <what for> <curl arguments>: the answer is in /tmp/answer.
+    call() {
+      what=$1; shift
+      status=$(curl -sS --max-time 20 -o /tmp/answer -w '%{http_code}' \
+        -H @/tmp/auth -H 'Content-Type: application/json' "$@") || status=none
+      case "$status" in
+        2*) ;;
+        *) echo "$what: Lakekeeper answered $status: $(head -c 300 /tmp/answer 2>/dev/null || :)" >&2
+           return 1 ;;
+      esac
+    }
+
+    call "list warehouses" "$LK/management/v1/warehouse"
+    warehouse=$(jq -r --arg n "$WAREHOUSE" '.warehouses[] | select(.name == $n) | .id' /tmp/answer)
+    if [ -z "$warehouse" ]; then
+      echo "warehouse $WAREHOUSE doesn't exist yet" >&2
+      exit 1
+    fi
+    grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
+
+    # Registered under its name, so that this job recognises it after a rebuild.
+    jq -n --arg id "$id" --arg name "$NAME" \
+      '{id: $id, name: $name, "user-type": "application", "update-if-exists": true}' > /tmp/user
+    call "register dbt's account" -X POST "$LK/management/v1/user" -d @/tmp/user
+
+    call "read grants" "$grants"
+    cp /tmp/answer /tmp/grants
+
+    # Earlier accounts: other ServiceAccounts that hold a grant here and were
+    # registered under this name. Anybody else's grants are left alone.
+    echo '[]' > /tmp/earlier
+    for other in $(jq -r --arg id "$id" \
+        '[.assignments[].user // empty | select(startswith("kubernetes~") and . != $id)] | unique[]' /tmp/grants); do
+      call "look up $other" "$LK/management/v1/user/$other" || continue
+      if [ "$(jq -r .name /tmp/answer)" = "$NAME" ]; then
+        jq --arg u "$other" '. + [$u]' /tmp/earlier > /tmp/next && mv /tmp/next /tmp/earlier
+      fi
+    done
+
+    # Lakekeeper refuses a whole request (409) if one of its grants exists
+    # already, so send only what differs.
+    jq --arg id "$id" --argjson want "$RELATIONS" --slurpfile earlier /tmp/earlier '
+      [.assignments[] | select(.user == $id) | .type] as $have
+      | {writes: [($want - $have)[] | {type: ., user: $id}],
+         deletes: [.assignments[] | select(.user as $u | $earlier[0] | index($u)) | {type, user}]}' \
+      /tmp/grants > /tmp/change
+    if jq -e '.writes == [] and .deletes == []' /tmp/change >/dev/null; then
+      echo "unchanged: dbt ($id) has warehouse $WAREHOUSE"
+      exit 0
+    fi
+    call "change grants" -X POST "$grants" -d @/tmp/change
+    jq -r '"granted: \([.writes[].type] | join(" ")); taken from an earlier account: \([.deletes[].user] | unique | join(" "))"' /tmp/change
+---
+# Before the StatefulSet, so that the first run with the token finds its grant.
+# Never blocks the sync: on a new machine the warehouse is created later, and a
+# hook that can't finish would hold Argo CD at this commit. The CronJob goes on
+# trying, and until then a dbt run fails and says why.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dbt-catalog-access-initial
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 1
+  # The script itself gives up after 100 seconds at most; the rest is for
+  # pulling the image.
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: dbt-catalog-access
+    spec:
+      {{- include "dlt.dbtCatalogAccessPod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 30 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob goes on trying'") | nindent 6 }}
+---
+# A rebuilt ServiceAccount, a restored catalog or a new warehouse needs the grant
+# again without anything changing in git.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+spec:
+  schedule: {{ .Values.dbtContainer.catalogIdentity.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 180
+      template:
+        metadata:
+          labels:
+            app: dbt-catalog-access
+        spec:
+          {{- include "dlt.dbtCatalogAccessPod" (dict "root" . "command" "/bin/bash /config/grant.sh") | nindent 10 }}
+{{- end }}
