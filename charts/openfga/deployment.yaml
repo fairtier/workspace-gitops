@@ -16,6 +16,8 @@ spec:
     metadata:
       labels:
         app: openfga
+        # What the gRPC Service selects (service-grpc.yaml).
+        authn: preshared
     spec:
       containers:
         - name: openfga
@@ -36,6 +38,24 @@ spec:
               value: 0.0.0.0:8081
             - name: OPENFGA_PLAYGROUND_ENABLED
               value: "false"
+            # Every call needs the key from seed-job.yaml. The health endpoint
+            # the probes use is exempt.
+            - name: OPENFGA_AUTHN_METHOD
+              value: preshared
+            - name: OPENFGA_AUTHN_PRESHARED_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: openfga-auth
+                  key: LAKEKEEPER__OPENFGA__API_KEY
+          # Keep serving until the Service has stopped routing here and the next
+          # pod is ready (~10 s). Lakekeeper reconnects the moment its connection
+          # closes and has no connect timeout: if that attempt goes to a pod
+          # that is gone, the catalog hangs until the kernel gives up, up to two
+          # minutes later. Must stay under terminationGracePeriodSeconds (30).
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 15
           ports:
             - containerPort: 8080
               name: http

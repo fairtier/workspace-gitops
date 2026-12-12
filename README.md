@@ -5,7 +5,8 @@ single-node k3s with its own Argo CD, which syncs this repository.
 
 **Start here: [ARCHITECTURE.md](./ARCHITECTURE.md)** — the component
 inventory, the bootstrap chain, day-2 behaviour, and how a deploy actually
-happens.
+happens. **Lost a machine?** [RESTORE.md](./RESTORE.md) brings the workspace
+back from its nightly backup.
 
 ## Why this is public
 

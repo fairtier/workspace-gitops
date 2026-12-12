@@ -44,11 +44,16 @@ secrets:
   # and consumed by Alloy, which runs in `observability`
   # (charts/observability).
   #
+  # Central mints no source for a box since 2026-12-11, so on a new box this
+  # entry logs one `SKIP` line per run, like the collector entry below, and
+  # writes nothing. Kept so the switch can be turned back on without a chart
+  # change.
+  #
   # The host is not a secret and travels this channel anyway: it is per-source,
   # and the box's Helm values come from git, which cannot tell one box from
   # another. Alloy reads both as files.
   #
-  # Present here even though charts/observability ships with
+  # Present here even when charts/observability ships with
   # betterstack.enabled=false — the Secret has to exist BEFORE the flag is
   # flipped, or Alloy loads a config pointing at a file that is not there. That
   # ordering is the rollout: land the Secret, verify it, then flip the flag.

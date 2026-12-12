@@ -1,0 +1,90 @@
+# Box-local seeding (ARCHITECTURE.md, "Day-2 changes"): the key Lakekeeper
+# presents to OpenFGA is generated on the machine and lives only in Secret
+# openfga-auth. Create-if-absent, so a re-run never changes it.
+#
+# Then, only where OpenFGA is running without a key: wait until the catalog
+# sends one. OpenFGA without a key ignores what a client sends, so the catalog
+# can go first and nothing is refused in between. The Deployment is a later
+# wave, so it changes only after this Job has finished. If the catalog doesn't
+# get there, the Job fails and OpenFGA stays as it was; Argo CD tries again.
+#
+# The key is read from a file, never an argument, so it isn't in a process list.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openfga-seed
+  labels:
+    app: openfga-seed
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: openfga-seed
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: openfga-seed
+      containers:
+        - name: seed
+          image: alpine/k8s:1.36.4
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+
+              # absent <kind> <name>: only NotFound counts. Any other error
+              # must not take the create path.
+              absent() {
+                out=$(kubectl get "$1" "$2" 2>&1 >/dev/null) && return 1
+                echo "$out" | grep -qi "notfound" && return 0
+                echo "get $1 $2 failed (not NotFound): $out" >&2
+                exit 1
+              }
+
+              if absent secret openfga-auth; then
+                umask 077
+                # Finite read: an endless one dies with SIGPIPE under pipefail.
+                dd if=/dev/urandom bs=1024 count=1 2>/dev/null \
+                  | tr -dc 'A-Za-z0-9' | head -c 48 > /tmp/key
+                [ "$(wc -c < /tmp/key)" -eq 48 ]
+                kubectl create secret generic openfga-auth \
+                  --from-file=LAKEKEEPER__OPENFGA__API_KEY=/tmp/key
+                rm -f /tmp/key
+              fi
+
+              if absent deployment openfga || absent deployment lakekeeper; then
+                echo "new install: nothing to wait for"
+                exit 0
+              fi
+              if kubectl get deployment openfga -o json \
+                  | jq -e '[.spec.template.spec.containers[].env[]?.name] | index("OPENFGA_AUTHN_METHOD")' >/dev/null; then
+                echo "OpenFGA already asks for the key"
+                exit 0
+              fi
+              # Rolled out: every replica is of the current template and ready.
+              for _ in $(seq 1 90); do
+                if kubectl get deployment lakekeeper -o json | jq -e '
+                    ([.spec.template.spec.containers[].envFrom[]?.secretRef.name] | index("openfga-auth"))
+                    and .status.observedGeneration == .metadata.generation
+                    and .status.updatedReplicas == .spec.replicas
+                    and .status.replicas == .spec.replicas
+                    and .status.readyReplicas == .spec.replicas' >/dev/null; then
+                  echo "the catalog sends the key; OpenFGA can ask for it"
+                  exit 0
+                fi
+                sleep 2
+              done
+              echo "the catalog isn't ready with the key yet; OpenFGA stays as it is" >&2
+              exit 1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
