@@ -294,7 +294,7 @@ baseDomain: "fairtier.com"
 # amd64. No migration, so rollback to 0.39.0 is clean.
 #
 # 0.39.3 closes its DuckFlight session after every statement, so queries no
-# longer hold connections of the engine. Works with DuckFlight 0.3.0 and 0.4.0.
+# longer hold connections of the engine. Works with DuckFlight 0.3.0 to 0.5.0.
 # New pipelines can't use the dataset names backups, uploads and _dlt_*, which
 # are folders of the workspace itself; existing ones keep running.
 # No migration, so rollback to 0.39.2 is clean.
