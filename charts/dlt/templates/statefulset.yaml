@@ -226,6 +226,9 @@ spec:
               value: {{ .Values.dbtRun.memoryRequest | quote }}
             - name: DBT_RUN_TMP_SIZE
               value: {{ .Values.dbtRun.tmpSizeLimit | quote }}
+            # /tmp plus a gibibyte for logs and the writable layer.
+            - name: DBT_RUN_STORAGE_LIMIT
+              value: {{ include "dlt.dbtRunStorageLimit" . | quote }}
             - name: DBT_RUN_NETWORK_CHECK
               value: {{ include "dlt.dbtRunNetworkCheck" . | quote }}
             {{- else }}
@@ -551,7 +554,9 @@ spec:
             sources:
               - serviceAccountToken:
                   path: token
-                  expirationSeconds: 3607
+                  # 3600, not 3607: the API server stretches a 3607 s token to a
+                  # year for old clients that don't reread it.
+                  expirationSeconds: 3600
               - configMap:
                   name: kube-root-ca.crt
                   items:

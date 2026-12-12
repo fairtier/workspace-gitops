@@ -169,3 +169,11 @@ checks that it is refused before it takes the run.
 off
 {{- end -}}
 {{- end }}
+
+{{/*
+A run pod's ephemeral storage limit: its /tmp plus 1Gi for logs and the
+writable layer.
+*/}}
+{{- define "dlt.dbtRunStorageLimit" -}}
+{{- printf "%dMi" (add (int (include "dlt.mebibytes" (dict "name" "dbtRun.tmpSizeLimit" "value" .Values.dbtRun.tmpSizeLimit))) 1024) -}}
+{{- end }}

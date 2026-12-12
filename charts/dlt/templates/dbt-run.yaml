@@ -3,12 +3,18 @@
 {{- fail "dbtRun.mode pod needs transformationRunTimeoutSeconds > 0: a run pod's catalog token has to end" }}
 {{- end }}
 {{- $ns := "fairtier-transform" }}
+{{- $tag := regexReplaceAll "@.*$" (regexReplaceAll "^.*:" (regexReplaceAll "@sha256:.*$" .Values.image "") "") "" }}
+{{- if or (not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag)) (not (semverCompare ">=0.22.0-0" $tag)) }}
+{{- fail (printf "dbtRun.mode pod needs dlt-worker 0.22.0 or newer, and image has %q: an older worker ignores the mode and runs dbt in its own container, next to its secrets" $tag) }}
+{{- end }}
 {{- $limitMi := int (include "dlt.mebibytes" (dict "name" "dbtRun.memoryLimit" "value" .Values.dbtRun.memoryLimit)) }}
 {{- $requestMi := int (include "dlt.mebibytes" (dict "name" "dbtRun.memoryRequest" "value" .Values.dbtRun.memoryRequest)) }}
 # One Job per dbt run (dlt-worker's dbt_job.py), in a namespace that holds
 # nothing else: no Secret, no ServiceAccount with rights, Pod Security
 # `restricted`. A compromised worker can start pods here, as non-root, without
-# the host, inside the quota, with the dbt account's token, and nothing more.
+# the host, inside the quota (memory, CPU, ephemeral storage, no volume
+# claims), with the dbt account's token. It still picks the image and
+# command; a ValidatingAdmissionPolicy could pin those (not built).
 # ARCHITECTURE.md#dbt-run-pods.
 apiVersion: v1
 kind: Namespace
@@ -55,6 +61,15 @@ spec:
     pods: "2"
     limits.memory: {{ printf "%dMi" (mul $limitMi 2) }}
     requests.memory: {{ printf "%dMi" (mul $requestMi 2) }}
+    # The worker sets 1 CPU, 10m requested, per run pod.
+    limits.cpu: "2"
+    requests.cpu: 100m
+    # /tmp, logs and the writable layer, on the disk the database shares.
+    limits.ephemeral-storage: {{ printf "%dMi" (mul (int (include "dlt.mebibytes" (dict "name" "dbtRun.tmpSizeLimit" "value" .Values.dbtRun.tmpSizeLimit))) 2 | add 2048) }}
+    requests.ephemeral-storage: 128Mi
+    # No volume claims: local-path would put them on that disk unbounded.
+    persistentvolumeclaims: "0"
+    requests.storage: "0"
 ---
 # The worker's own account, for the Kubernetes API: its token is mounted in the
 # dlt-worker container only (statefulset.yaml).
@@ -173,7 +188,8 @@ spec:
         - {port: 8181, protocol: TCP}
 ---
 # The storage (R2), dbt packages and whatever a model fetches: HTTPS to public
-# addresses only. Not "everything but private ranges": a machine's own address
+# addresses only. The cluster's pod and service ranges have to be among the
+# excluded ones (k3s: 10.42/16, 10.43/16). Not "everything but private ranges": a machine's own address
 # is public, and that would open the API server, the kubelet, SSH and the
 # exporters on the node. On 443 the node has only Traefik, which the internet
 # reaches anyway. A model can still send what it reads out over this; an
@@ -207,6 +223,10 @@ spec:
               - fc00::/7
               - fe80::/10
               - ::1/128
+              - ::/128
+              # NAT64 to private IPv4 addresses. (IPv4-mapped ::ffff:0:0/96 is
+              # refused by the API in an ipBlock; pods don't route it.)
+              - 64:ff9b::/96
       ports:
         - {port: 443, protocol: TCP}
 {{- with .Values.dbtRun.extraEgress }}

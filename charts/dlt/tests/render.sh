@@ -21,7 +21,7 @@ refuse "container: no run pod mode" "$out" "DBT_RUN_MODE"
 expect "container: dbt container" "$out" 'name: dbt'
 expect "container: runner address" "$out" 'DBT_RUNNER_ADDR'
 
-out=$(render --set dbtRun.mode=pod)
+out=$(render --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0)
 expect "pod: namespace under restricted" "$out" "pod-security.kubernetes.io/enforce: restricted"
 for policy in deny-all egress-dns egress-catalog egress-public-https ingress-worker; do
   expect "pod: NetworkPolicy $policy" "$out" "name: $policy"
@@ -30,6 +30,12 @@ refuse "pod: no extra egress unless set" "$out" "name: egress-extra"
 expect "pod: quota on jobs" "$out" 'count/jobs.batch: "2"'
 expect "pod: quota on memory limits" "$out" "limits.memory: 1152Mi"
 expect "pod: quota on memory requests" "$out" "requests.memory: 64Mi"
+expect "pod: quota on CPU" "$out" 'limits.cpu: "2"'
+expect "pod: quota on ephemeral storage" "$out" "limits.ephemeral-storage: 14336Mi"
+expect "pod: no volume claims" "$out" 'persistentvolumeclaims: "0"'
+expect "pod: storage limit for the run pod" "$out" $'DBT_RUN_STORAGE_LIMIT\n              value: "7168Mi"'
+expect "pod: worker token for an hour" "$out" "expirationSeconds: 3600"
+refuse "pod: no 3607 token" "$out" "expirationSeconds: 3607"
 expect "pod: DuckDB limit derived" "$out" $'DBT_DUCKDB_MEMORY_LIMIT\n              value: "192MB"'
 expect "pod: network check on the database" "$out" 'value: "postgresql.fairtier-system.svc.cluster.local:5432"'
 expect "pod: worker account" "$out" "serviceAccountName: dlt-worker"
@@ -41,27 +47,31 @@ refuse "pod: no runner address" "$out" "DBT_RUNNER_ADDR"
 refuse "pod: worker gets no OIDC client for dbt" "$out" "dbt-catalog-token"
 mounts=$(grep -c "mountPath: /var/run/secrets/kubernetes.io/serviceaccount" <<<"$out")
 if [ "$mounts" = 1 ]; then ok "pod: API token in one container"; else bad "pod: API token mounted $mounts times"; fi
-https=$(helm template dlt "$chart" -n fairtier-system --set dbtRun.mode=pod --show-only templates/dbt-run.yaml | awk '/name: egress-public-https/,/^---/')
+https=$(helm template dlt "$chart" -n fairtier-system --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --show-only templates/dbt-run.yaml | awk '/name: egress-public-https/,/^---/')
 expect "pod: 443 only" "$https" "port: 443"
-for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 127.0.0.0/8 fc00::/7 fe80::/10; do
+for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 127.0.0.0/8 fc00::/7 fe80::/10 ::1/128 ::/128 64:ff9b::/96; do
   expect "pod: 443 not to $cidr" "$https" "- $cidr"
 done
-role=$(helm template dlt "$chart" -n fairtier-system --set dbtRun.mode=pod --show-only templates/dbt-run.yaml | awk '/kind: Role$/,/^---/')
+role=$(helm template dlt "$chart" -n fairtier-system --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --show-only templates/dbt-run.yaml | awk '/kind: Role$/,/^---/')
 expect "pod: worker's Role in the run namespace" "$role" "namespace: fairtier-transform"
 refuse "pod: worker's Role has no secrets" "$role" "secrets"
 refuse "pod: worker's Role has no pod create" "$role" $'resources: ["pods"]\n    verbs: ["create'
 
-out=$(render --set dbtRun.mode=pod --set dbtRun.requireNetworkPolicy=false)
+out=$(render --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtRun.requireNetworkPolicy=false)
 expect "pod: check off only when asked" "$out" $'DBT_RUN_NETWORK_CHECK\n              value: "off"'
-out=$(render --set dbtRun.mode=pod --set dbtRun.memoryLimit=2Gi)
+out=$(render --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtRun.memoryLimit=2Gi)
 expect "pod: 2Gi gives DuckDB 1664MB" "$out" 'value: "1664MB"'
-out=$(render --set dbtRun.mode=pod --set-json 'dbtRun.extraEgress=[{"to":[{"ipBlock":{"cidr":"10.1.2.3/32"}}],"ports":[{"port":9000}]}]')
+out=$(render --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set-json 'dbtRun.extraEgress=[{"to":[{"ipBlock":{"cidr":"10.1.2.3/32"}}],"ports":[{"port":9000}]}]')
 expect "pod: extra egress" "$out" "cidr: 10.1.2.3/32"
 
-fails "pod: limit below 448Mi" "at least 448Mi" --set dbtRun.mode=pod --set dbtRun.memoryLimit=400Mi
-fails "pod: limit in another unit" "write it in Mi or Gi" --set dbtRun.mode=pod --set dbtRun.memoryLimit=600M
-fails "pod: no run timeout" "transformationRunTimeoutSeconds > 0" --set dbtRun.mode=pod --set transformationRunTimeoutSeconds=0
+fails "pod: limit below 448Mi" "at least 448Mi" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtRun.memoryLimit=400Mi
+fails "pod: limit in another unit" "write it in Mi or Gi" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtRun.memoryLimit=600M
+fails "pod: no run timeout" "transformationRunTimeoutSeconds > 0" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set transformationRunTimeoutSeconds=0
+fails "pod: worker older than 0.22.0" "needs dlt-worker 0.22.0 or newer" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.21.0
+fails "pod: worker by digest only" "needs dlt-worker 0.22.0 or newer" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker@sha256:0000
+out=$(render --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.1@sha256:0000)
+expect "pod: tag with digest" "$out" "DBT_RUN_MODE"
 fails "unknown mode" "pod or container" --set dbtRun.mode=job
-fails "pod: audience of the API server" "the Kubernetes API accepts" --set dbtRun.mode=pod --set dbtContainer.catalogIdentity.audience=https://kubernetes.default.svc
+fails "pod: audience of the API server" "the Kubernetes API accepts" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtContainer.catalogIdentity.audience=https://kubernetes.default.svc
 
 exit $failed

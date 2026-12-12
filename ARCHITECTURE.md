@@ -1143,7 +1143,8 @@ how a run goes: dlt-worker's README, "A pod per run"). It needs dlt-worker 0.22.
 **The namespace** holds no Secret and no ServiceAccount with rights. Pod Security
 `restricted` is enforced: a pod there runs as non-root, without privileges or host
 access, and mounts only `emptyDir`, projected and similar volumes. A ResourceQuota allows
-two Jobs, two pods, and twice the run's memory limit. The run pods' account `dbt-run` has
+two Jobs, two pods, twice the run's memory limit, two CPUs, twice the run's ephemeral
+storage (`/tmp` plus 1Gi) and no volume claims. The run pods' account `dbt-run` has
 no Kubernetes rights; the grant job gives it its rights in the catalog, the same as
 `dlt-dbt` gets in container mode (and the ownership `dlt-dbt` had moves to it, and back
 on a switch to `container`).
@@ -1152,8 +1153,11 @@ on a switch to `container`).
 `dlt-worker` container only (the pod keeps `automountServiceAccountToken: false`). Its
 Role, in `fairtier-transform` only: `jobs` create, get, list, watch, delete; `pods` get,
 list, watch. It has no rights in `fairtier-system`. A compromised worker can start pods
-in the empty namespace, under `restricted` and the quota, with the run account's token,
-which has fewer rights than `dlt-oidc`, which it holds already.
+in the empty namespace, under `restricted` and the quota, with any image and command,
+and with the run account's token, which has fewer rights than `dlt-oidc`, which it holds
+already. A ValidatingAdmissionPolicy could pin the image and command; not built. Pod
+mode refuses to render with a worker image older than 0.22.0: such a worker ignores
+the mode and would run dbt in its own container, next to its secrets.
 
 **What a run pod reaches**, by five NetworkPolicies that add up:
 
@@ -1162,7 +1166,7 @@ which has fewer rights than `dlt-oidc`, which it holds already.
 | `deny-all` | nothing in or out (the base) |
 | `egress-dns` | CoreDNS in `kube-system`, UDP and TCP 53 |
 | `egress-catalog` | Lakekeeper in `fairtier-system`, TCP 8181 |
-| `egress-public-https` | TCP 443 to public addresses only: not `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16`, `127/8`, `fc00::/7`, `fe80::/10`, `::1` |
+| `egress-public-https` | TCP 443 to public addresses only: not `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16`, `127/8`, `fc00::/7`, `fe80::/10`, `::1`, `::`, `64:ff9b::/96` |
 | `ingress-worker` | the worker pod to TCP 8090 |
 
 So no Postgres, Gitea, Casdoor, workspace-api, Argo CD, the worker's loopback sidecars,
@@ -1172,7 +1176,9 @@ Hetzner machine's own address is public, and that rule would open the API server
 Traefik, which the internet reaches anyway.
 
 S3 that isn't on a public address on 443, such as MinIO in the cluster:
-`dbtRun.extraEgress`, raw NetworkPolicy egress rules, rendered as `egress-extra`.
+`dbtRun.extraEgress`, raw NetworkPolicy egress rules, rendered as `egress-extra`. The
+cluster's pod and service ranges have to lie in the excluded ones (k3s: `10.42/16`,
+`10.43/16`); a cluster on public ranges would open its pods' port 443 to run pods.
 
 **Not closed: data going out while a run goes on.** A model or package can read
 whatever `select` gives it and send it out over 443, e.g. with
@@ -1183,8 +1189,9 @@ built.
 
 **The first moment of a pod.** k3s adds a new pod's rules shortly after it starts: in a
 test of 50 pods, 3 got their very first connection (10 to 20 ms) through. So the runner
-connects to the workspace database (`workspaceDb.host`) until that is refused, and only
-then listens; if it still answers after 30 seconds, the run fails with "the network rules
+connects to the workspace database (`workspaceDb.host`) and to the kubelet on its own
+node (port 10250, always up while the pod runs) until both are refused, and only then
+listens; if it still answers after 30 seconds, the run fails with "the network rules
 are not in force". It then accepts one connection, the one that sends the value the
 worker put into the Job, and serves one run. A cluster without NetworkPolicy fails every
 run that way. `dbtRun.requireNetworkPolicy: false` turns the check off; dbt then reaches
@@ -1193,9 +1200,11 @@ everything a pod in the cluster reaches.
 **The token** is a projected token of `dbt-run` for the catalog's audience, lasting the
 run timeout plus 15 minutes. The catalog accepts it while the pod exists, also after it
 finished, and refuses it about 10 seconds after the pod is deleted (measured on k3s). So
-the worker deletes the Job when the run ends in any way, deletes Jobs left by an earlier
-worker when it starts, and the Job has `ttlSecondsAfterFinished: 0` and a deadline of the
-run timeout plus 5 minutes for a worker that is gone. The pod's other variables are the
+the worker deletes the Job when the run ends in any way, and before every run and when it
+starts deletes Jobs that are left over. For a worker that is gone, the Job has a deadline
+of the run timeout plus 5 minutes and `ttlSecondsAfterFinished: 30`: 30 seconds, not 0, so
+that the worker can still read why a pod ended (with 0 the TTL controller removed a pod
+that failed its network check before the worker saw it, on k3s). The pod's other variables are the
 catalog's address, the warehouse and the DuckDB settings.
 
 **Memory.** `dbtRun.memoryLimit` (576Mi) is the pod's limit; DuckDB gets that less
@@ -1209,7 +1218,9 @@ and move the pin. Then check: the grant job's log names `fairtier-transform:dbt-
 transformation run logs `dbt runs in pod of Job fairtier-transform/dbt-run-…`; and from a
 run pod, nothing but the catalog, DNS and public 443 answers. **Switching it off:**
 `mode: container`. With `catalogIdentity.enabled: false` the dbt container gets
-`dlt-oidc` again, so rotate it afterwards.
+`dlt-oidc` again, so rotate it afterwards. The namespace goes with its run pods; the
+catalog keeps the user of `dbt-run` and its grants (no token exists for it any more)
+until the grant job runs in `pod` mode or with the identity on again.
 
 **Self-hosting** needs Kubernetes 1.25 or newer (Pod Security Admission), a CNI that
 enforces NetworkPolicy (k3s does), Lakekeeper with Kubernetes authentication (above), and
