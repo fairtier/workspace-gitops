@@ -209,7 +209,10 @@ baseDomain: "fairtier.com"
 # container mode nothing changes. Rolling back to 0.21.0 needs
 # dbtRun.mode: container in the same commit (rendering refuses pod mode with
 # an older image).
-image: ghcr.io/fairtier/dlt-worker:0.22.0
+#
+# 0.22.1 names the missing schema when the catalog refuses dbt, and points at a
+# transformation's Schemas setting. No new setting; 0.22.0 is a clean rollback.
+image: ghcr.io/fairtier/dlt-worker:0.22.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
@@ -438,12 +441,11 @@ dbtContainer:
   # one doesn't read it and every dbt run fails. With it on there is no
   # fallback; a run without a grant fails and says so.
   #
-  # dbt then gets describe, select and create on the warehouse: it reads every
-  # table, makes namespaces and tables, and may change and drop what it made.
-  # It can't touch the warehouse, nor a table a pipeline made in a namespace
-  # dbt doesn't own. But it can make a namespace or table first that a
-  # pipeline writes into later, and then owns that
-  # (ARCHITECTURE.md#what-the-dbt-container-does-not-stop).
+  # dbt then gets describe and select on the warehouse, so it reads every
+  # table, and writes only through the Lakekeeper role `transformations`:
+  # create and modify on the schemas the transformations list, which
+  # workspace-api creates and grants. The grant job makes dbt's account the
+  # role's only member (ARCHITECTURE.md#dbts-access-to-the-catalog).
   catalogIdentity:
     enabled: false
     # Empty: lakekeeper.<namespace>.svc, which charts/root/templates/
@@ -451,12 +453,6 @@ dbtContainer:
     # never to an audience the Kubernetes API accepts (rendering refuses the
     # usual ones).
     audience: ""
-    # Namespaces dbt writes to that it didn't make itself, such as those it
-    # wrote while it still used the worker's client: dbt gets modify on each
-    # that exists. Top-level names only. Never a namespace a pipeline writes
-    # to: dbt could then change and drop the pipeline's tables. Removing a name
-    # takes the grant away at the next run of the job.
-    namespaces: []
     # A run keeps the token it started with. The kubelet renews at 80%, so a run
     # gets at least a fifth of this: 2 h 24 min, less a minute or two. Rendering
     # fails if that doesn't cover transformationRunTimeoutSeconds.

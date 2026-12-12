@@ -11,17 +11,15 @@
 {{- end }}
 {{- end }}
 {{- /* Whose token dbt uses: the run pods' account, or the dbt container's. The
-other one is an earlier account: its ownership moves over and it is deleted. */}}
+other one is an earlier account and is deleted. */}}
 {{- $account := ternary (dict "ns" "fairtier-transform" "name" "dbt-run") (dict "ns" .Release.Namespace "name" "dlt-dbt") $pod }}
 {{- $other := ternary (dict "ns" .Release.Namespace "name" "dlt-dbt") (dict "ns" "fairtier-transform" "name" "dbt-run") $pod }}
-{{- range .Values.dbtContainer.catalogIdentity.namespaces }}
-{{- if not (regexMatch "^[A-Za-z0-9_][A-Za-z0-9_-]*$" .) }}
-{{- fail (printf "dbtContainer.catalogIdentity.namespaces: %q is not a plain namespace name" .) }}
-{{- end }}
+{{- if hasKey .Values.dbtContainer.catalogIdentity "namespaces" }}
+{{- fail "dbtContainer.catalogIdentity.namespaces is gone: list the schemas in each transformation's Schemas setting (workspace-api docs/transformation-schemas.md)" }}
 {{- end }}
 # dbt's own identity for the catalog: a ServiceAccount whose short-lived token
-# only Lakekeeper accepts, and the job that gives it read and create rights in
-# the warehouse. With dbtRun.mode pod that is fairtier-transform/dbt-run, whose
+# only Lakekeeper accepts, and the job that lets it read the warehouse and makes
+# it the one member of the role `transformations`, which holds its writes. With dbtRun.mode pod that is fairtier-transform/dbt-run, whose
 # token each run pod gets (dbt-run.yaml); otherwise dlt-dbt, whose token
 # statefulset.yaml mounts in the dbt container.
 #
@@ -136,15 +134,19 @@ metadata:
 data:
   grant.sh: |
     #!/bin/bash
-    # Give dbt's ServiceAccount what a build needs in the catalog, and hand over
-    # what an earlier one of the same name had. Writes only what differs.
+    # Give dbt's ServiceAccount what a build needs in the catalog and delete
+    # earlier accounts. Writes only what differs.
     #
-    # On the warehouse: describe, select, create. dbt reads every table and makes
-    # namespaces and tables, and owns what it makes, so it may change and drop
-    # that. Not modify: in Lakekeeper that also deletes the warehouse, changes its
-    # storage and credentials, and reaches every namespace and table in it, the
-    # pipelines' too. A namespace dbt writes that something else made needs modify
-    # on that namespace: dbtContainer.catalogIdentity.namespaces.
+    # On the warehouse: describe and select, so dbt reads every table. Not
+    # create: it would let dbt make any namespace, one a pipeline loads into
+    # later included. Not modify: in Lakekeeper that also deletes the warehouse,
+    # changes its storage and credentials, and reaches every namespace and table
+    # in it, the pipelines' too.
+    #
+    # dbt writes through the role `transformations`: workspace-api creates the
+    # schemas the transformations list and gives the role create and modify on
+    # each (its docs/transformation-schemas.md). This job makes dbt's account the
+    # role's only member; the grants are not its business.
     set -euo pipefail
     umask 077
     cd /tmp
@@ -153,8 +155,8 @@ data:
     NAME="system:serviceaccount:{{ $account.ns }}:{{ $account.name }}"
     # The account of the other mode: what it owned moves to this one.
     OTHER="system:serviceaccount:{{ $other.ns }}:{{ $other.name }}"
-    WANT='["describe","select","create"]'
-    NAMESPACES={{ .Values.dbtContainer.catalogIdentity.namespaces | toJson | squote }}
+    WANT='["describe","select"]'
+    ROLE=transformations
 
     uid=$(kubectl -n {{ $account.ns }} get serviceaccount {{ $account.name }} -o jsonpath='{.metadata.uid}')
     id="kubernetes~$uid"
@@ -186,6 +188,8 @@ data:
     }
 
     # list <what for> <url with a query> <jq filter> <file>: every page's lines.
+    # Lakekeeper may send a next-page-token with the last page; an empty page
+    # ends the list too.
     list() {
       : > "$4"
       page=""
@@ -194,6 +198,8 @@ data:
         jq -r "$3" /tmp/answer >> "$4"
         page=$(jq -r '."next-page-token" // empty | @uri' /tmp/answer)
         [ -n "$page" ] || break
+        # Nothing on this page: the end, whatever the token says.
+        jq -e '[.[] | arrays | length] | add // 0 | . > 0' /tmp/answer >/dev/null || break
       done
     }
 
@@ -204,7 +210,7 @@ data:
         return 0
       fi
       call "$1" -X POST "$2" -d @"$3"
-      jq -r --arg what "$1" '"\($what): " + ([(.writes[] | "+\(.type) \(.user)"), (.deletes[] | "-\(.type) \(.user)")] | join(", "))' "$3"
+      jq -r --arg what "$1" '"\($what): " + ([(.writes[] | "+\(.type) \(.user // .role)"), (.deletes[] | "-\(.type) \(.user // .role)")] | join(", "))' "$3"
       changes=$((changes + 1))
     }
 
@@ -225,7 +231,7 @@ data:
 
     # Earlier accounts: ServiceAccounts of this name with another UID, from before
     # a rebuild or a switch off and on, and the account of the other mode
-    # (dbtRun.mode). Their ownership moves to this one.
+    # (dbtRun.mode). They are deleted right away.
     : > /tmp/users
     for n in "$NAME" "$OTHER"; do
       list "list users" "$LK/management/v1/user?pageSize=1000&name=$(jq -rn --arg n "$n" '$n | @uri')" \
@@ -236,74 +242,66 @@ data:
       '[.[] | select((.name == $name or .name == $other) and (.id | startswith("kubernetes~")) and .id != $id) | .id] | unique' \
       /tmp/users > /tmp/earlier
 
-    # The warehouse: exactly WANT, nothing more. An earlier version gave modify.
+    # They go first, with all that is still theirs: nothing of theirs is
+    # handed over, and a step below that fails mustn't leave them their rights.
+    # Tables they made stay; the role's modify on a schema covers them.
+    for other in $(jq -r '.[]' /tmp/earlier); do
+      call "delete the earlier account $other" -X DELETE "$LK/management/v1/user/$other"
+      echo "deleted the earlier account $other"
+      changes=$((changes + 1))
+    done
+
+    # An account from before the role (it has create or modify on the
+    # warehouse) still owns every namespace and table it made with them, and
+    # holds modify on namespaces listed by hand. Delete it once, which takes
+    # all of that, and register it again: what it writes now comes from the
+    # role alone.
     grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
     call "read the warehouse's grants" "$grants"
+    if jq -e --arg id "$id" 'any(.assignments[]; .user == $id and (.type == "create" or .type == "modify"))' /tmp/answer >/dev/null; then
+      call "delete dbt's account from before the role" -X DELETE "$LK/management/v1/user/$id"
+      call "register dbt's account again" -X POST "$LK/management/v1/user" -d @/tmp/user
+      echo "reset $id: it had rights from before the role"
+      changes=$((changes + 1))
+      call "read the warehouse's grants" "$grants"
+    fi
+
+    # The warehouse: exactly WANT, nothing more.
     jq --arg id "$id" --argjson want "$WANT" '
       [.assignments[] | select(.user == $id) | .type] as $have
       | {writes: [($want - $have)[] | {type: ., user: $id}],
          deletes: [($have - $want)[] | {type: ., user: $id}]}' /tmp/answer > /tmp/change
     change "warehouse $WAREHOUSE" "$grants" /tmp/change
 
-    # ownership_from_earlier <assignments url> <what for>: ownership an earlier
-    # account holds on one object goes to this one.
-    ownership_from_earlier() {
-      call "read the grants of $2" "$1"
-      jq --arg id "$id" --slurpfile earlier /tmp/earlier '
-        ([.assignments[] | select(.type == "ownership") | .user]) as $owners
-        | {writes: (if (($owners - $earlier[0]) | length) < ($owners | length)
-                       and ($owners | index($id) | not)
-                    then [{type: "ownership", user: $id}] else [] end),
-           deletes: []}' /tmp/answer > /tmp/change
-      change "$2" "$1" /tmp/change
+    # find_role: the role's id in /tmp/role, empty if there is none. Names are
+    # unique per project without regard to case.
+    find_role() {
+      list "list roles" "$LK/management/v1/role?pageSize=1000&name=$ROLE" \
+        '.roles[] | select(.name | ascii_downcase == env.ROLE) | .id' /tmp/roles
+      head -n1 /tmp/roles > /tmp/role
     }
-
-    # Every namespace, top down: modify where the list says so and nowhere else,
-    # and, if there are earlier accounts, their ownership of namespaces, tables
-    # and views.
-    list "list namespaces" "$LK/catalog/v1/$prefix/namespaces?returnUuids=true&pageSize=1000" \
-      '[.namespaces, ."namespace-uuids"] | transpose[] | "\(.[1]) \(.[0] | tojson)"' /tmp/queue
-    missing=$(jq -c '.' <<<"$NAMESPACES")
-    while [ -s /tmp/queue ]; do
-      read -r nsid ident < /tmp/queue
-      sed -i 1d /tmp/queue
-      path=$(jq -r '[.[] | @uri] | join("%1F")' <<<"$ident")
-      listed=$(jq --argjson ns "$NAMESPACES" 'length == 1 and (.[0] as $n | $ns | index($n) != null)' <<<"$ident")
-      missing=$(jq -c --argjson i "$ident" '. - [$i[0]]' <<<"$missing")
-      url="$LK/management/v1/permissions/namespace/$nsid/assignments"
-      call "read the grants of namespace $ident" "$url"
-      jq --arg id "$id" --argjson listed "$listed" --slurpfile earlier /tmp/earlier '
-        ([.assignments[] | select(.user == $id and .type == "modify")] | length > 0) as $has
-        | ([.assignments[] | select(.type == "ownership") | .user]) as $owners
-        | {writes: ((if $listed and ($has | not) then [{type: "modify", user: $id}] else [] end)
-                    + (if (($owners - $earlier[0]) | length) < ($owners | length)
-                          and ($owners | index($id) | not)
-                       then [{type: "ownership", user: $id}] else [] end)),
-           deletes: (if ($listed | not) and $has then [{type: "modify", user: $id}] else [] end)}' \
-        /tmp/answer > /tmp/change
-      change "namespace $ident" "$url" /tmp/change
-      if [ "$(jq length /tmp/earlier)" -gt 0 ]; then
-        for kind in table view; do
-          list "list the ${kind}s of $ident" "$LK/catalog/v1/$prefix/namespaces/$path/${kind}s?returnUuids=true&pageSize=1000" \
-            '."table-uuids"[]?' /tmp/objects
-          while read -r oid; do
-            ownership_from_earlier "$LK/management/v1/permissions/warehouse/$warehouse/$kind/$oid/assignments" "$kind $oid in $ident"
-          done < /tmp/objects
-        done
+    export ROLE
+    find_role
+    if ! [ -s /tmp/role ]; then
+      # workspace-api makes it too; whoever is second gets a 409 and reads it.
+      jq -n --arg n "$ROLE" '{name: $n, description: "Writes of dbt transformations: create and modify on the schemas they list. Managed by workspace-api; members are managed on the machine."}' > /tmp/newrole
+      if call "create role $ROLE" -X POST "$LK/management/v1/role" -d @/tmp/newrole; then
+        echo "created role $ROLE"
+        changes=$((changes + 1))
       fi
-      list "list the namespaces in $ident" "$LK/catalog/v1/$prefix/namespaces?returnUuids=true&pageSize=1000&parent=$path" \
-        '[.namespaces, ."namespace-uuids"] | transpose[] | "\(.[1]) \(.[0] | tojson)"' /tmp/children
-      cat /tmp/children >> /tmp/queue
-    done
-    jq -r '.[] | "namespace [\(tojson)] doesn'"'"'t exist yet: dbt owns it once it makes it"' <<<"$missing"
+      find_role
+      [ -s /tmp/role ] || { echo "role $ROLE doesn't exist and couldn't be made" >&2; exit 1; }
+    fi
 
-    # Only now that this account has everything: the earlier ones go, with all
-    # that is still theirs.
-    for other in $(jq -r '.[]' /tmp/earlier); do
-      call "delete the earlier account $other" -X DELETE "$LK/management/v1/user/$other"
-      echo "deleted the earlier account $other"
-      changes=$((changes + 1))
-    done
+    # Its members: exactly this account. Whoever else is a member writes where
+    # dbt writes, an earlier account included. Ownership is left alone.
+    members="$LK/management/v1/permissions/role/$(cat /tmp/role)/assignments"
+    call "read the members of role $ROLE" "$members"
+    jq --arg id "$id" '
+      [.assignments[] | select(.type == "assignee")] as $now
+      | {writes: (if any($now[]; .user == $id) then [] else [{type: "assignee", user: $id}] end),
+         deletes: [$now[] | select(.user != $id)]}' /tmp/answer > /tmp/change
+    change "role $ROLE" "$members" /tmp/change
 
     if [ "$changes" -eq 0 ]; then
       echo "unchanged: dbt ($id) has what it needs in warehouse $WAREHOUSE"

@@ -298,7 +298,18 @@ baseDomain: "fairtier.com"
 # New pipelines can't use the dataset names backups, uploads and _dlt_*, which
 # are folders of the workspace itself; existing ones keep running.
 # No migration, so rollback to 0.39.2 is clean.
-image: ghcr.io/fairtier/workspace-api:0.40.0
+#
+# 0.41.0 adds the schemas a transformation writes to (docs/transformation-schemas.md
+# in workspace-api): it creates them in the catalog as the catalog admin, grants
+# the role `transformations` create+modify on each, and checks them hourly and at
+# startup. The first pass also takes over namespaces dbt already wrote (the starter
+# project's marts and staging) into the transformations that build them, but only
+# while the role has no member yet, that is before dbt gets its own catalog
+# identity; after that the takeover stays off for good. Pipelines can no longer use
+# those names. Migration 000010 is additive (a column and two tables). Rolling back
+# to 0.40.0 needs its down migration first (golang-migrate `down 1`), which drops
+# the record of which schemas belong to transformations.
+image: ghcr.io/fairtier/workspace-api:0.41.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 
