@@ -136,8 +136,25 @@ spec:
               # /callback/workspace is actively REMOVED by the converge below:
               # that app no longer has a workspace login, and a registered
               # redirect nobody serves is a stale grant target.
+              #
+              # Registered as ANCHORED REGULAR EXPRESSIONS, not URLs. Casdoor
+              # (3.153.0 and 4.29.0 alike) matches a URL entry by scheme, port
+              # and path but accepts any SUBDOMAIN of its host and any query
+              # string, so `https://<anything>.console.customer-…/callback`
+              # would receive authorization codes too. An entry Casdoor cannot
+              # read as a URL is compiled as ^(?:entry)$ and must match the
+              # whole address: tried on both versions, nothing but the exact
+              # address passes. One list serves sign-in AND sign-out, so the
+              # Console's post_logout_redirect_uri, its bare origin, is a second
+              # exact entry; without it sign-out ends on Casdoor's "doesn't
+              # exist in the allowed Redirect URI list". The plain-URL callback
+              # earlier seeds registered is removed for the same reason as the
+              # stale one.
               STALE_HOSTED_REDIRECT="https://console.fairtier.com/callback/workspace"
               BOX_REDIRECT="https://console.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/callback"
+              {{- $host := printf "console.customer-%s.%s" .Values.slug .Values.baseDomain | replace "." "\\." }}
+              CALLBACK_RE='^https://{{ $host }}/callback$'
+              SIGNOUT_RE='^https://{{ $host }}$'
 
               existing=$(curl -sf -u "$API_ID:$API_SECRET" \
                 "$CASDOOR/api/get-application?id=admin/console" | jq -r '.data')
@@ -152,7 +169,8 @@ spec:
                   --arg name "$CUSTOMER_NAME" \
                   --arg clientId "$CLIENT_ID" \
                   --arg clientSecret "$CLIENT_SECRET" \
-                  --arg boxRedirect "$BOX_REDIRECT" \
+                  --arg callbackRe "$CALLBACK_RE" \
+                  --arg signoutRe "$SIGNOUT_RE" \
                   '{
                     owner: "admin",
                     name: "console",
@@ -173,7 +191,7 @@ spec:
                     enablePassword: false,
                     enableSignUp: false,
                     grantTypes: ["authorization_code"],
-                    redirectUris: [$boxRedirect],
+                    redirectUris: [$callbackRe, $signoutRe],
                     tokenFormat: "JWT-Standard",
                     expireInHours: 168,
                     refreshExpireInHours: 336
@@ -200,8 +218,10 @@ spec:
               desired=$(echo "$app" | jq \
                 --arg stale "$STALE_HOSTED_REDIRECT" \
                 --arg b "$BOX_REDIRECT" \
+                --arg callbackRe "$CALLBACK_RE" \
+                --arg signoutRe "$SIGNOUT_RE" \
                 --arg clientSecret "$CLIENT_SECRET" \
-                '.redirectUris = (((.redirectUris // []) - [$stale]) + [$b] | unique)
+                '.redirectUris = (((.redirectUris // []) - [$stale, $b]) + [$callbackRe, $signoutRe] | unique)
                  | .tokenFormat = "JWT-Standard"
                  | .clientSecret = $clientSecret')
               if [ "$(echo "$app" | jq -cS '{r: (.redirectUris // [] | sort), t: .tokenFormat}')" \
