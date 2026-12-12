@@ -23,6 +23,9 @@ spec:
         releaseName: lakekeeper
         valueFiles:
           - $values/charts/lakekeeper/values.yaml
+          {{- if include "root.switchOn" .Values.r2SignerEnabled }}
+          - $values/charts/lakekeeper/values-r2-signer.yaml
+          {{- end }}
         parameters:
           # Hostname-dependent: on-box Casdoor is the OIDC provider. The
           # catalog's start gate (charts/lakekeeper/values.yaml) polls this

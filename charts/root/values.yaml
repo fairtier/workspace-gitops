@@ -49,6 +49,20 @@ argocdChartVersion: "9.5.22"         # matches the bootstrap pin (platform infra
 k3sVersion: "v1.36.4+k3s1"
 
 # --- Per-box arming ----------------------------------------------------------
+# true adds a sidecar to Lakekeeper's pod that makes the temporary R2 keys there,
+# so that the warehouse needs no Cloudflare API token
+# (charts/lakekeeper/values-r2-signer.yaml). Only for a workspace on R2: the
+# sidecar refuses any other endpoint, and the new Lakekeeper pod then never
+# starts (the old one keeps running).
+#
+# Per workspace, set like orphanSweepMaxDeletes below: a parameter of its own
+# `box-root`.
+#
+# Adding it changes nothing by itself. A warehouse uses it once its `sts-endpoint`
+# points at it, and from then on it must stay: without it the warehouse hands out
+# no keys.
+r2SignerEnabled: false
+
 # How many orphaned Iceberg files this box may DELETE per table per run.
 # 0 (the default, and what every box provisions with) leaves
 # charts/iceberg-maintenance in its chart-default `dry-run`, which finds and

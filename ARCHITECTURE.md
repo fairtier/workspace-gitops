@@ -660,6 +660,13 @@ destination writes Iceberg data files straight to the bucket, the
 `backups/` — the static bucket-scoped credentials are the only ones that
 can write outside the warehouse prefix).
 
+With `r2SignerEnabled` on there is a fourth: a
+[sidecar in Lakekeeper's pod](./charts/lakekeeper/values-r2-signer.yaml) that signs
+the catalog's temporary keys from this pair, on localhost. Off by default, and only
+for R2. A warehouse uses it once its `sts-endpoint` is
+`http://127.0.0.1:8085/r2-sts`. Turn it off only after the warehouse stopped using
+it. After a change of this Secret restart Lakekeeper too.
+
 The `cloudflareApiToken` key is different and worth calling out: **nothing on
 the box reads it** (repo-wide it appears only in the cloud-init template), and
 it carries an **account-scoped** R2 policy on top of the bucket-scoped one,
