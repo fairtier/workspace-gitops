@@ -198,7 +198,13 @@ baseDomain: "fairtier.com"
 # after append or replace: that failed for good or duplicated the list entries,
 # now the run is refused before anything is written. No new setting. 0.20.1 is
 # the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.20.2
+#
+# 0.21.0 brings dlt_worker.dbt_runner, which the dbt container below runs, and
+# DBT_CATALOG_TOKEN_FILE for dbtContainer.catalogIdentity (still off). Runs no
+# longer let a process outlive them, and DuckDB's community extensions are off
+# for dbt. To roll back to 0.20.2, set dbtContainer.enabled: false in the same
+# commit: 0.20.2 has no runner, so the container would crash-loop.
+image: ghcr.io/fairtier/dlt-worker:0.21.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
