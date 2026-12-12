@@ -150,6 +150,11 @@ spec:
               # exist in the allowed Redirect URI list". The plain-URL callback
               # earlier seeds registered is removed for the same reason as the
               # stale one.
+              # Side effect: Casdoor builds its CORS allow-list from redirect
+              # URIs it can read as URLs, so the Console's origin leaves it.
+              # The Console fetches only the token endpoint, which Casdoor
+              # always lets through; its sign-out (console >= the release after
+              # 0.15.1) posts with Origin null for this reason.
               STALE_HOSTED_REDIRECT="https://console.fairtier.com/callback/workspace"
               BOX_REDIRECT="https://console.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/callback"
               {{- $host := printf "console.customer-%s.%s" .Values.slug .Values.baseDomain | replace "." "\\." }}
