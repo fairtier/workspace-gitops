@@ -8,6 +8,7 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/manifest-generate-paths: /charts/gitea
   labels:
     app.kubernetes.io/name: gitea
     fairtier.com/customer: "{{ .Values.slug }}"
