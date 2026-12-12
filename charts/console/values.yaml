@@ -127,8 +127,8 @@ baseDomain: "fairtier.com"
 # workflow.v1 and the AI agents page (/agents: connect an agent over MCP,
 # manage access tokens). Both settle into a calm explanatory state when the
 # API lacks them — Workflows on an API without WorkflowService, AI agents
-# whenever the bootstrap document says MCP is off, which it is here
-# (charts/root mcpEnabled). No new FT_* configuration. 0.14.3 is a clean
+# whenever the bootstrap document says MCP is off (charts/root mcpEnabled;
+# on since 2026-12). No new FT_* configuration. 0.14.3 is a clean
 # rollback; the pages simply disappear.
 #
 # 0.15.1 is deps only: vite 8 in place of the rolldown-vite alias, and

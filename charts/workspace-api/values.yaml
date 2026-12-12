@@ -434,9 +434,11 @@ alertRelay: true
 #     agents get no SQL at all (MCP_REQUIRE_READONLY_ENGINE). Other tools do
 #     write. Read workspace-api's docs/mcp.md "Threat model" before turning it
 #     on for anyone but yourself.
-# The root chart passes this per fleet (charts/root/values.yaml mcpEnabled);
-# false — or removing the parameter — is the rollback and changes nothing
-# else.
+# The root chart passes this per fleet (charts/root/values.yaml mcpEnabled,
+# on since 2026-12). false there is the rollback: it turns this off, removes
+# DuckFlight's read-only engine (its memory share goes back to 60%) and
+# deletes the agent token Secret; access tokens stay in the database. false
+# here alone would only turn this off.
 mcp:
   enabled: false
 
