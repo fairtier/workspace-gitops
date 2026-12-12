@@ -1,0 +1,42 @@
+{{- if eq (toString (.Values.mcp).enabled) "true" }}
+# The authorization server's metadata for /mcp's OAuth sign-in, at its RFC 8414
+# location on the identity host: auth.customer-<slug>.<baseDomain>
+# /.well-known/oauth-authorization-server, that one exact path, served by
+# workspace-api (mcpserver.AuthorizationServerMetadata) instead of Casdoor.
+#
+# Why not Casdoor's own document: it advertises client ID metadata documents
+# only while the organization's dynamic client registration is open, and that
+# stays closed (ARCHITECTURE.md, "OAuth sign-in to /mcp"). Seeing them
+# advertised, claude.ai identifies itself by its client ID metadata document
+# URL with nothing for the person to enter, and Casdoor resolves that URL to
+# the claude-ai application workspace-api's seed registers. Everything else on
+# the host, /.well-known/openid-configuration included, stays Casdoor's: the
+# casdoor chart's Ingress serves the host with a Prefix "/" rule, and Traefik
+# ranks this longer Exact rule first.
+#
+# TLS: the casdoor chart's certificate for the host (Secret casdoor-tls, same
+# namespace). No cert-manager annotation here, so no second Certificate.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: workspace-api-auth-metadata
+  labels:
+    app: workspace-api
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - "auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}"
+      secretName: casdoor-tls
+  rules:
+    - host: "auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}"
+      http:
+        paths:
+          - path: /.well-known/oauth-authorization-server
+            pathType: Exact
+            backend:
+              service:
+                name: workspace-api
+                port:
+                  number: 8080
+{{- end }}

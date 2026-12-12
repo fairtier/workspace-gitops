@@ -229,6 +229,44 @@ spec:
                   optional: true
             - name: WORKSPACE_DUCKFLIGHT_READONLY_AUTH_TOKEN
               value: "$(AGENT_SQL_TOKEN)"
+            # OAuth sign-in for claude.ai (workspace-api docs/mcp.md, "OAuth
+            # sign-in"). /mcp accepts a token only from the clients listed
+            # here: the claude-ai application the seed registers, whose
+            # client ID is claude.ai's client ID metadata document. Each
+            # token is confirmed with Casdoor by the mcp-introspection client
+            # (charts/casdoor values.yaml), from the in-cluster address as
+            # AUTH_JWKS_URL. The casdoor Application (root sync wave 1)
+            # creates its Secret before this one (wave 3) rolls; optional so
+            # that, missing, it costs OAuth sign-in only (/mcp then takes
+            # access tokens and names no authorization server).
+            # The image must have workspace-api#90 (the client allow-list and
+            # the authorization server metadata): one with #88 but not #90
+            # turns OAuth sign-in on from the introspection pair alone and
+            # accepts a /mcp token issued to ANY application on the Casdoor.
+            # So rendering fails rather than deploy that: mcp.oauthMinImage
+            # in values.yaml is the first release with #90.
+            {{- $tag := regexReplaceAll "^.*:" (toString .Values.image) "" }}
+            {{- if or (contains "@" (toString .Values.image)) (not (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag)) }}
+            {{- fail (printf "workspace-api: mcp.enabled needs an image tagged with a release version (to check it is >= %s), got %q" .Values.mcp.oauthMinImage .Values.image) }}
+            {{- else if not (semverCompare (printf ">=%s" .Values.mcp.oauthMinImage) $tag) }}
+            {{- fail (printf "workspace-api: mcp.enabled needs image >= %s (workspace-api#90: OAuth client allow-list); %s would accept /mcp tokens issued to any Casdoor application" .Values.mcp.oauthMinImage .Values.image) }}
+            {{- end }}
+            - name: MCP_OAUTH_ALLOWED_CLIENTS
+              value: "https://claude.ai/oauth/mcp-oauth-client-metadata"
+            - name: MCP_OAUTH_INTROSPECTION_URL
+              value: "http://casdoor:8000/api/login/oauth/introspect"
+            - name: MCP_OAUTH_INTROSPECTION_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-introspection-oidc
+                  key: client-id
+                  optional: true
+            - name: MCP_OAUTH_INTROSPECTION_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-introspection-oidc
+                  key: client-secret
+                  optional: true
             {{- end }}
 
             # --- Box Postgres ------------------------------------------

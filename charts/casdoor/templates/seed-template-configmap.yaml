@@ -39,7 +39,8 @@ data:
           "languages": ["en"],
           "initScore": 2000,
           "enableSoftDeletion": false,
-          "isProfilePublic": false
+          "isProfilePublic": false,
+          "dcrPolicy": "disabled"
         }
       ],
       "certs": [
@@ -70,7 +71,7 @@ data:
           "enableSignUp": false,
           "grantTypes": {{ toJson $app.grantTypes }},
           "tags": {{ toJson ($app.tags | default list) }},
-          "redirectUris": ["https://{{ $app.host }}.{{ $domain }}{{ $app.callbackPath }}"],
+          "redirectUris": {{ if $app.host }}["https://{{ $app.host }}.{{ $domain }}{{ $app.callbackPath }}"]{{ else }}[]{{ end }},
           "tokenFormat": "JWT",
           "expireInHours": 168,
           "refreshExpireInHours": 336

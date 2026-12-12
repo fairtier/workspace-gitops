@@ -298,7 +298,7 @@ baseDomain: "fairtier.com"
 # New pipelines can't use the dataset names backups, uploads and _dlt_*, which
 # are folders of the workspace itself; existing ones keep running.
 # No migration, so rollback to 0.39.2 is clean.
-image: ghcr.io/fairtier/workspace-api:0.39.3
+image: ghcr.io/fairtier/workspace-api:0.40.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 
@@ -441,6 +441,13 @@ alertRelay: true
 # here alone would only turn this off.
 mcp:
   enabled: false
+  # The first workspace-api release with workspace-api#90 (OAuth client
+  # allow-list, authorization server metadata). With enabled true, the chart
+  # refuses to render an `image` below it (templates/deployment.yaml): an image
+  # with OAuth sign-in (#88) but without #90 would accept a /mcp token issued
+  # to any application on the workspace's Casdoor. PLACEHOLDER until #90 is
+  # released: set it to that tag in the same change as `image`.
+  oauthMinImage: "0.40.0"
 
 # At-rest encryption of this box's stored credentials. The key is generated on
 # the box and never leaves it, so a rotation here is the box's own business:
