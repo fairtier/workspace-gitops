@@ -298,7 +298,7 @@ baseDomain: "fairtier.com"
 # New pipelines can't use the dataset names backups, uploads and _dlt_*, which
 # are folders of the workspace itself; existing ones keep running.
 # No migration, so rollback to 0.39.2 is clean.
-image: ghcr.io/fairtier/workspace-api:0.39.3
+image: ghcr.io/fairtier/workspace-api:0.40.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 
