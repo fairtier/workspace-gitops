@@ -42,6 +42,15 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   valuesContent: |-
+    global:
+      image:
+        # The chart (argocdChartVersion in charts/root/values.yaml) ships
+        # v3.4.4; this moves the application alone to the last patch of the
+        # 3.4 line: several critical advisories (3.4.10, 3.4.15) and a fix
+        # for a controller memory leak (3.4.14). CRDs are identical between
+        # the two tags. Drop this key when a chart bump brings a version at
+        # or past it, or it will hold ArgoCD back.
+        tag: v3.4.18
     configs:
       cm:
         # Pin tracking method — see the ArgoCD v3 label→annotation flip
