@@ -24,7 +24,7 @@ targetRevision: ""
 # Sources for the pins are recorded in ARCHITECTURE.md.
 certManagerChartVersion: "v1.20.5"   # pinned for the workspace stack only; the central cluster has its own pin, and the two can differ
 lakekeeperChartVersion: "0.11.0"     # exact, not the 0.11.x range it was — charts/lakekeeper/values.yaml says why
-duckflightChartVersion: "0.0.8"      # duckflight tag helm/v0.0.8 — optional read-only session values (readOnly.*, auth-readonly-tokens), inert unset; moves with image.tag in charts/duckflight/values.yaml (0.0.8 defaults the tag to `latest`). 0.0.7: extensions.image means EXTRAS (unset = no initContainer); 0.0.6 added reconcileSql mount + tempDir (box-only; shared path is ❄️ frozen at 0.0.4)
+duckflightChartVersion: "0.0.9"      # duckflight tag helm/v0.0.9 — tempDir.maxMiB, and optional Secret references for the read-only token and the warehouse bucket (unset here). 0.0.8: optional read-only session values (readOnly.*, auth-readonly-tokens), inert unset; moves with image.tag in charts/duckflight/values.yaml (0.0.8 defaults the tag to `latest`). 0.0.7: extensions.image means EXTRAS (unset = no initContainer); 0.0.6 added reconcileSql mount + tempDir (box-only; shared path is ❄️ frozen at 0.0.4)
 alloyChartVersion: "1.12.1"          # app v1.19.2; pinned here only — see charts/observability/values.yaml
 # Better Stack eBPF collector. Pinned but NOT deployed — see the gate below.
 betterstackCollectorChartVersion: "v0.1.44"
@@ -138,13 +138,30 @@ pipelineRun:
   retryBaseDelaySeconds: 30
 
 # The workspace-api MCP endpoint (charts/workspace-api values `mcp.enabled`,
-# which says what it serves and why it is off). Passed down as a helm
-# parameter rather than gating an Application, because it is one env var on
-# a deployment that is on anyway. Fleet-wide like the gates above: per-BOX
-# rollout is the revision each box pins. A per-box opt-in would be the
-# box-root fixed-point parameter orphanSweepMaxDeletes uses, and is not built
+# which says what it serves). true also gives DuckFlight a
+# second, read-only engine for agent SQL (charts/duckflight/values-agent-sql.yaml)
+# and has a Job make its token on the machine (charts/duckflight/agent-token).
+# The engine takes a quarter of DuckFlight's memory share. Going back to false
+# removes the engine and deletes the token; true again makes a new one. Until
+# the token exists, agents get no SQL and everything else works.
+# It also turns on OAuth sign-in to /mcp for claude.ai: workspace-api's seed
+# registers the claude-ai client on the workspace's Casdoor and /mcp accepts
+# that client's tokens only. Registration on Casdoor stays closed either way
+# (ARCHITECTURE.md, "OAuth sign-in to /mcp"). true needs a workspace-api image
+# of at least its mcp.oauthMinImage: the chart refuses to render otherwise.
+# false deletes the claude-ai client.
+# Passed down as a helm parameter rather than gating an Application, because the
+# deployments are on anyway. Fleet-wide like the gates above: per-BOX rollout
+# is the revision each box pins. A per-box opt-in would be the box-root
+# fixed-point parameter orphanSweepMaxDeletes uses, and is not built
 # because no box needs one yet.
-mcpEnabled: false
+#
+# ON since 2026-12, for the operator's own development and testing of the
+# endpoint on the demo workspace, which was then the whole fleet. Every box
+# provisioned from this tree gets it too, with agent SQL on the read-only
+# engine. false is the rollback; tokens stay in the database and work again
+# when it is turned back on.
+mcpEnabled: true
 
 # The box-hosted workspace Console (charts/console) — the split Console's
 # workspace half, served at
@@ -213,6 +230,10 @@ releaseAgentEnabled: true
 # nothing rotates them any more. Per box: the parameter of the same name on
 # box-root, same section of ARCHITECTURE.md.
 boxSecretSyncEnabled: true
+
+# Keep the stack's pods off link-local addresses (templates/egress-policy.yaml).
+# False removes the policy from every box that syncs this.
+blockLinkLocalEgress: true
 
 # --- Fixed layout -------------------------------------------------------------
 # Namespace holding the whole FairTier stack + the cloud-init-written

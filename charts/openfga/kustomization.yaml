@@ -21,6 +21,9 @@ kind: Kustomization
 namespace: fairtier-system
 
 resources:
+  - network-policy.yaml
+  - seed-rbac.yaml
+  - seed-job.yaml
   - migrate-job.yaml
   - deployment.yaml
   - service-http.yaml

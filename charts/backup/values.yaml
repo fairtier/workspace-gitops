@@ -16,10 +16,17 @@ rcloneImage: ghcr.io/rclone/rclone:1.75.1
 schedule: "41 2 * * *"
 
 # Nightly backups older than this are pruned from the bucket (rclone
-# delete --min-age on upload mtime — covers dumps and tars uniformly).
+# delete --min-age on upload mtime — covers dumps and tars uniformly). Only
+# files with the names this job gives them; from 1 day, or the job fails.
 # Matches the platform postgres-backup retention and the 7-day Iceberg
 # time-travel window.
 retentionDays: 7
+
+# A machine rebuilt on an existing bucket finds the backups of the one before
+# it. They stay until the new machine (its Postgres) is this many days old, then
+# they are pruned like any other. They hold personal data, so not for ever.
+# From 1 day, or the job fails.
+earlierMachineDays: 90
 
 rclone:
   # S3 provider quirks profile. The box default storage is Cloudflare R2;

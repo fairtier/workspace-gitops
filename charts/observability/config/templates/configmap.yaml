@@ -231,7 +231,7 @@ data:
         replace    = "REDACTED"
       }
 
-      forward_to = [loki.write.central.receiver{{ if .Values.betterstack.enabled }}, otelcol.receiver.loki.betterstack.receiver{{ end }}]
+      forward_to = [loki.write.central.receiver{{ if .Values.betterstack.enabled }}, loki.process.betterstack.receiver{{ end }}]
     }
 
     loki.write "central" {
@@ -683,6 +683,19 @@ data:
         auth        = otelcol.auth.bearer.betterstack.handler
         compression = "gzip"
       }
+    }
+
+    // Alloy's own log goes to the central Loki only. Alloy logs an error for
+    // every export that is refused; sent to the same place, that error is
+    // refused too, and so on. With the quota used up (HTTP 402) this made 180
+    // lines a second and used Alloy's whole CPU limit.
+    loki.process "betterstack" {
+      stage.drop {
+        source              = "container"
+        value               = "alloy"
+        drop_counter_reason = "own_log"
+      }
+      forward_to = [otelcol.receiver.loki.betterstack.receiver]
     }
 
     // Logs reach the same exporter by way of a converter: the pipeline above is

@@ -20,6 +20,8 @@
 #   lakekeeper-audiences: LAKEKEEPER__OPENID_AUDIENCE (comma-separated
 #                         client IDs of the seeded Casdoor applications —
 #                         computed ON THE BOX by the casdoor-seed Job)
+#   openfga-auth:         LAKEKEEPER__OPENFGA__API_KEY (generated ON THE BOX by
+#                         the openfga-seed Job)
 #
 # R2/S3 storage is NOT configured here: warehouses (incl. R2 credentials)
 # are created by the FairTier API's worker over the public Lakekeeper URL,
@@ -108,6 +110,10 @@ catalog:
   extraEnvFrom:
     - secretRef:
         name: lakekeeper-audiences
+    # The key for OpenFGA (LAKEKEEPER__OPENFGA__API_KEY), generated on the
+    # machine by charts/openfga/seed-job.yaml. Reaches the migration Job too.
+    - secretRef:
+        name: openfga-auth
 
   # Do not start Lakekeeper until Casdoor is serving a discovery document it
   # can actually parse — on EVERY container start, not just the pod's first.

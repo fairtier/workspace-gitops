@@ -40,6 +40,19 @@ spec:
                 secretKeyRef:
                   name: casdoor-conf
                   key: dataSourceName
+            # The password Casdoor gives built-in/admin when it creates that
+            # account, which it does once, on an empty database. Casdoor 4.x
+            # otherwise creates it with NO password and lets the first visitor
+            # of the public sign-in page set one (/api/init-admin-password).
+            # Ignored once the account exists, so it changes nothing on an
+            # upgraded workspace, and 3.153.0 ignores it entirely. Not
+            # optional: a fresh Casdoor must not start without it. The seed
+            # creates the Secret at wave -1, before this Deployment.
+            - name: initAdminPassword
+              valueFrom:
+                secretKeyRef:
+                  name: casdoor-builtin-admin
+                  key: password
           ports:
             - containerPort: 8000
               name: http

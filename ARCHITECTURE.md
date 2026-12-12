@@ -224,23 +224,23 @@ injection path; nothing reads config from the cluster at render time.
 | `box-root` (0)            | [charts/root/templates/root-app.yaml](./charts/root/templates/root-app.yaml) (self-managed root app, `Prune=false`)                                                                                                                                                                                                                                                                                                                                                                                                                             | `argocd`          |
 | `cert-manager` (0)        | chart `jetstack/cert-manager` **v1.20.5** + [cert-manager/values.yaml](./charts/cert-manager/values.yaml) + [cert-manager/issuers/](./charts/cert-manager/issuers/) (mini chart: `letsencrypt-prod` ClusterIssuer)                                                                                                                                                                                                                                                                                                                              | `cert-manager`    |
 | `postgres` (0)            | [postgres/](./charts/postgres/) (kustomize, `postgres:17-alpine` StatefulSet + `postgres_exporter` v0.20.1 metrics sidecar on `:9187`, see [PostgreSQL metrics](#postgresql-metrics))                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `fairtier-system` |
-| `casdoor` (1)             | [casdoor/](./charts/casdoor/) (mini chart, image `casbin/casdoor:3.153.0`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `fairtier-system` |
+| `casdoor` (1)             | [casdoor/](./charts/casdoor/) (mini chart, image `casbin/casdoor:4.29.0`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `fairtier-system` |
 | `workspace-db` (1)        | [workspace-db/](./charts/workspace-db/) (plain manifests, `migrate/migrate` Sync-hook Job) — schema of the box-local `workspace` database (created by the postgres ensure-databases Job): local-first run history for the dlt-worker on a box that has **not** been cut over, the box half of the control-plane/workspace-plane state inversion; migrations are additive-only and column-compatible with the central run tables. **Dead once `workspacePlaneLocal` is on** (Phase 3D): the worker then records runs straight into `workspace_api`, where the Console reads them, so this database stops being written and is kept only as the rollback target                                        | `fairtier-system` |
 | `openfga` (1)             | [openfga/](./charts/openfga/) (kustomize, image `openfga/openfga:v1.23.0`)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
 | `lakekeeper` (2)          | chart `lakekeeper` **0.11.0** (image `v0.12.4`) + [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml) + [lakekeeper/ingress/](./charts/lakekeeper/ingress/)                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
-| `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` **0.0.8** (image `0.3.0`; chart and image move together, since 0.0.8 defaults the tag to `latest`; 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — left unset here, so read-only sessions are off; 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/)                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
+| `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` **0.0.9** (image `0.4.0`; chart and image move together, since 0.0.8 defaults the tag to `latest`; 0.0.9 adds `tempDir.maxMiB`, probes that survive a stalled machine, and optional Secret references for the read-only token and the warehouse bucket, the latter two used only with `mcpEnabled`; 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — off here unless `mcpEnabled`, see [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml); 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/)                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
 | `gitea` (2)               | [gitea/](./charts/gitea/) (mini chart, image `docker.gitea.com/gitea:1.27.3-rootless`) — hosted git for transformation repos                                                                                                                                                                                                                                                                                                                                                                                                             | `fairtier-system` |
 | `rill` (2)                | [rill/](./charts/rill/) (mini chart, image `rilldata/rill:v0.92.2` + oauth2-proxy `v7.15.6` + snapshot-sidecar `0.3.6` in git mode + `rill-deploy-shim` `0.0.6`, enabled — it fronts Rill and turns the Deploy button into a `TriggerSnapshot`) — the box BI tool; **two instances of the same project**: the editor (`rill.`) and a read-only `--preview` viewer (`dashboards.`), each with its own PVC + oauth2-proxy; project content synced with the on-box Gitea repo (see [Rill project git sync](#rill-project-git-sync))                                             | `fairtier-system` |
-| `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker:0.20.1` + snapshot-sidecar `0.3.6` in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a second container of the pod (`dbt`), which has its own user, no volumes and no secret but the catalog's OAuth client, because a dbt project is foreign code; `dbtContainer.catalogIdentity` replaces that client with a short-lived token (off for now, see [dbt's access to the catalog](#dbts-access-to-the-catalog)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
+| `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker:0.20.2` + snapshot-sidecar `0.3.6` in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a second container of the pod (`dbt`), which has its own user, no volumes and no secret but the catalog's OAuth client, because a dbt project is foreign code; `dbtContainer.catalogIdentity` replaces that client with a short-lived token (off for now, see [dbt's access to the catalog](#dbts-access-to-the-catalog)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
 | `iceberg-maintenance` (2) | [iceberg-maintenance/](./charts/iceberg-maintenance/) (mini chart, image `ghcr.io/fairtier/iceberg-maintenance:0.12.1`, which bakes pyiceberg `0.12.0`) — nightly CronJob: small-file compaction, snapshot expiry (7-day time-travel window) and an orphan-file sweep (Lakekeeper's maintenance task queues are enterprise-only, so the sweep is ours). The sweep runs in `dry-run` on every box whose `orphanSweepMaxDeletes` is 0 — a per-box helm parameter on that box's own `box-root` Application, and [charts/root/values.yaml](./charts/root/values.yaml) records why it is deliberately not a slug-keyed value in this repo — so arming is **per box** and needs that box's own live-set proof first, which the `iceberg_maintenance.verify` module produces; auths as the `dlt-oidc` client                                                                                                       | `fairtier-system` |
 | `box-secrets` (2)         | [box-secrets/](./charts/box-secrets/) (mini chart, `alpine/k8s` Sync-hook Job + 15-minute CronJob) — the central→box credential channel: mints a box Casdoor token, calls `BoxCredentialService.FetchBoxSecrets`, and reconciles the answer into Kubernetes Secrets (into other namespaces too, where the consumer lives — the mapping in [box-secrets/values.yaml](./charts/box-secrets/values.yaml) names one). **Wave 2 is a floor, not a preference**: it authenticates with the `dlt-oidc` client that casdoor seeds at wave 1, so nothing earlier can work and no consumer before wave 3 can read a box secret. A failed or 501 fetch leaves existing Secrets untouched — a central rollback must never blank a live credential. Off with `boxSecretSyncEnabled`, separately from deploys ([how](#turning-off-managed-updates)) | `fairtier-system` |
 | `box-release` (2)         | [box-release/](./charts/box-release/) (mini chart, `alpine/k8s` Sync-hook Job + CronJob) — **the deploy agent, and the whole of it**: mints a box Casdoor token, asks the control plane `release.v1.ReleaseService/GetBoxRevision`, and patches `box-root`'s `targetRevision` and its mirroring helm parameter when the answer differs. RBAC is `get`+`patch` on **one Application by name**, nothing else, and there is no `list`. A non-commit answer is refused rather than applied; an unreachable or silent control plane leaves the pin untouched. On by default (`releaseAgentEnabled`). Deleting this Application removes every path by which anyone but the box's own operator can deploy to it, and [the deletion lasts](#turning-off-managed-updates) — nothing else depends on it | `fairtier-system` |
-| `workspace-api` (3)       | [workspace-api/](./charts/workspace-api/) (mini chart, image `ghcr.io/fairtier/workspace-api:0.39.2` — the public [workspace plane](https://github.com/fairtier/workspace-api) the central FairTier API also imports as a Go module) — the product RPCs served **from the box**: box Postgres (`workspace_api` database, migrated by the binary) + box Gitea as source of truth, box Casdoor as the only trusted issuer, adopt + stuck-run sweeps in-process (the stuck-run sweep waits out the dlt-worker's own run limits — every attempt plus backoff plus 1h — which both Applications take from one place, `pipelineRun` in [charts/root/values.yaml](./charts/root/values.yaml); never override them per chart). The database starts empty and the adopt sweep **hydrates it from the box repos** (0.4.0+, `importFromRepo` lever): untracked `pipelines/*.yaml` / `transformations/*.yaml` are imported as rows keeping the ids the files carry, read-only toward the repos. Public mux published at `api.customer-<slug>.<baseDomain>`; the internal `:8081` (worker poll) is Service-only. **0.6.0 (Phase 3C)** is what lets a browser reach it: `GET /.well-known/fairtier-workspace` (unauthenticated — the Console cannot present a token before it learns which Casdoor to ask) advertises the box's issuer, org and `console` client id, and the seed Job mints that Casdoor app + Secret `console-oidc`; `AUTH_EXPECTED_AUDIENCES` then binds sessions to it so tokens minted for `rill`/`duckflight`/`dlt-worker` cannot reach the product RPCs (lever `enforceConsoleAudience`). Ships **shadow** until the per-customer cutover marker is set (split Phase 3C/3D); fleet lever `workspaceApiEnabled` in [charts/root/values.yaml](./charts/root/values.yaml). The **MCP endpoint** (`/mcp` + `access_token.v1`, a person's own agent operating the workspace with a workspace access token) is **off**: fleet value `mcpEnabled` in the same file → chart value `mcp.enabled` → `MCP_ENABLED`; 0.39.0 is the first image that reads it, agent SQL would run guard-only (no read-only DuckFlight credential is wired), and its threat model is in workspace-api's `docs/mcp.md`. 0.39.0 also brings workflows (migrations 000006–000008; rolling back below it needs their down migrations first)                                                                                            | `fairtier-system` |
+| `workspace-api` (3)       | [workspace-api/](./charts/workspace-api/) (mini chart, image `ghcr.io/fairtier/workspace-api:0.40.0` — the public [workspace plane](https://github.com/fairtier/workspace-api) the central FairTier API also imports as a Go module) — the product RPCs served **from the box**: box Postgres (`workspace_api` database, migrated by the binary) + box Gitea as source of truth, box Casdoor as the only trusted issuer, adopt + stuck-run sweeps in-process (the stuck-run sweep waits out the dlt-worker's own run limits — every attempt plus backoff plus 1h — which both Applications take from one place, `pipelineRun` in [charts/root/values.yaml](./charts/root/values.yaml); never override them per chart). The database starts empty and the adopt sweep **hydrates it from the box repos** (0.4.0+, `importFromRepo` lever): untracked `pipelines/*.yaml` / `transformations/*.yaml` are imported as rows keeping the ids the files carry, read-only toward the repos. Public mux published at `api.customer-<slug>.<baseDomain>`; the internal `:8081` (worker poll) is Service-only. **0.6.0 (Phase 3C)** is what lets a browser reach it: `GET /.well-known/fairtier-workspace` (unauthenticated — the Console cannot present a token before it learns which Casdoor to ask) advertises the box's issuer, org and `console` client id, and the seed Job mints that Casdoor app + Secret `console-oidc`; `AUTH_EXPECTED_AUDIENCES` then binds sessions to it so tokens minted for `rill`/`duckflight`/`dlt-worker` cannot reach the product RPCs (lever `enforceConsoleAudience`). Ships **shadow** until the per-customer cutover marker is set (split Phase 3C/3D); fleet lever `workspaceApiEnabled` in [charts/root/values.yaml](./charts/root/values.yaml). The **MCP endpoint** (`/mcp` + `access_token.v1`, a person's own agent operating the workspace with a workspace access token, created on the Console's `/agents` page) is **on** since 2026-12, for the operator's own testing on the demo workspace, then the whole fleet: fleet value `mcpEnabled` in the same file → chart value `mcp.enabled` → `MCP_ENABLED`; 0.39.0 is the first image that reads it, agent SQL would run only on DuckFlight's read-only engine, and its threat model is in workspace-api's `docs/mcp.md`. The same value turns on [OAuth sign-in to `/mcp`](#oauth-sign-in-to-mcp) for claude.ai, which needs an image of at least `mcp.oauthMinImage` (workspace-api#90; the chart refuses to render an older one while `mcp.enabled`). 0.39.0 also brings workflows (migrations 000006–000008; rolling back below it needs their down migrations first); 0.40.0 adds the mass-deletion hold (migration 000009: roll back only with no hold open)                                                                                            | `fairtier-system` |
 | `backup` (3)              | [backup/](./charts/backup/) (mini chart, `postgres:17-alpine` + `ghcr.io/rclone/rclone:1.75.1`) — nightly CronJob: pg_dump of every box database + tar of the Gitea PVCs → the customer's own bucket under `backups/`, 7-day retention (see [Backups](#backups))                                                                                                                                                                                                                                                                         | `fairtier-system` |
 | `observability` (3)       | chart `grafana/alloy` **1.12.1** + [observability/values.yaml](./charts/observability/values.yaml) + [observability/config/](./charts/observability/config/) (mini chart: per-box River config + kubelet-metrics RBAC) — ships pod logs → central Loki (tenant = slug) and node/ArgoCD/cert-manager/cadvisor metrics → central Prometheus, outbound-only through `ingest.<baseDomain>` (see [Fleet telemetry](#fleet-telemetry-alloy--central)); local OTLP `:4317` receiver keeps DuckFlight's exporter target resolvable (traces dropped, v1). Behind `betterstack.enabled` (on since 2026-08-15) the same three signals also go **direct** to this box's own Better Stack source — a second remote_write endpoint, an `otelcol.receiver.loki` bridge for logs, and a real destination for traces instead of the blackhole; credentials arrive through `box-secrets`, never cloud-init. Additive only: the central push is untouched either way | `observability`   |
 | `system-upgrade` (3)      | [system-upgrade/](./charts/system-upgrade/) (vendored rancher/system-upgrade-controller **v0.20.1** manifests + the `k3s-server` Plan) — k3s day-2 upgrades: the Plan pins the fleet to `k3sVersion` in [charts/root/values.yaml](./charts/root/values.yaml); bumping the pin upgrades k3s through the normal GitOps rollout (cordon-only on the single node, no drain)                                                                                                                                                                                  | `system-upgrade`  |
 | `bootstrap-retire` (3)    | [bootstrap-retire/](./charts/bootstrap-retire/) (mini chart, `alpine/k8s` Sync-hook Job + daily CronJob) — writes a k3s `.skip` sentinel beside each cloud-init manifest whose GitOps twin exists, retiring the second writer that k3s's every-start re-apply creates ([cloud-init drift](#cloud-init-drift)); the only workload in the tree with a read-write hostPath                                                                                                                                                              | `kube-system`     |
-| `console` (4)             | [console/](./charts/console/) (mini chart, image `ghcr.io/fairtier/console:0.15.1` — the public [workspace Console](https://github.com/fairtier/console), split out of the hosted Console) — the browser UI over `workspace-api`, served at `console.customer-<slug>.<baseDomain>`: a Bun static server + `/config.json` from `FT_*` env (all per-box values at runtime, the image ships neutral), PKCE against the box Casdoor `console` app (client id from Secret `console-oidc`; the redirect URI was pre-registered by the workspace-api seed Job). Wave 4: needs that Secret (wave 3) and is useless without workspace-api anyway. Fleet lever `consoleEnabled` in [charts/root/values.yaml](./charts/root/values.yaml)                                                                                            | `fairtier-system` |
+| `console` (4)             | [console/](./charts/console/) (mini chart, image `ghcr.io/fairtier/console:0.16.1` — the public [workspace Console](https://github.com/fairtier/console), split out of the hosted Console) — the browser UI over `workspace-api`, served at `console.customer-<slug>.<baseDomain>`: a Bun static server + `/config.json` from `FT_*` env (all per-box values at runtime, the image ships neutral), PKCE against the box Casdoor `console` app (client id from Secret `console-oidc`; the redirect URI was pre-registered by the workspace-api seed Job). Wave 4: needs that Secret (wave 3) and is useless without workspace-api anyway. Fleet lever `consoleEnabled` in [charts/root/values.yaml](./charts/root/values.yaml)                                                                                            | `fairtier-system` |
 
 All apps sync `automated` + `prune` + `selfHeal` with **unbounded** retries
 (`limit: -1`, backoff capped at 5m). A bounded budget is a trap: ArgoCD never
@@ -253,6 +253,10 @@ order Application *creation*; real readiness ordering is handled inside the
 components (wait-for-postgres init containers, migration jobs, ArgoCD
 retries) — ArgoCD 3.x does not health-gate `Application` resources by
 default.
+
+The [openfga-seed Job](./charts/openfga/seed-job.yaml) (wave 1) depends on that: it
+waits for Lakekeeper (wave 2), so whoever adds such a health check has to change
+the Job first, or every first upgrade to the key stops there.
 
 That stays deliberate, even though gating would be the direct cure for a
 whole-stack release rolling every component at once. Turning it on (a Lua
@@ -287,6 +291,74 @@ A deliberate minimal set: the whole FairTier stack lives in
 workload reference the cloud-init-written Secrets directly (`existingSecret`
 never crosses namespaces). `argocd` (cloud-init), `cert-manager`, and
 `observability` are separate.
+
+<a id="egress-policy"></a>
+### Egress policy
+
+Pods don't need link-local addresses, so `fairtier-system` can't reach
+`169.254.0.0/16` and `fe80::/10`
+([egress-policy.yaml](./charts/root/templates/egress-policy.yaml)). Everything
+else is open: DNS, services, the API server, the node and the public internet on
+every port. k3s enforces it with its built-in NetworkPolicy controller, so
+`--disable-network-policy` would switch it off. A refused connection fails at
+once. Not covered: other namespaces, `hostNetwork` pods, the host, and the first
+moment of a new pod, before k3s has added its rules.
+
+The policy names what is allowed. If you narrow it, test DNS, the API server and
+the public hostnames from a pod first: with a wrong one the whole stack is cut
+off, the deploy agent included, and a rollback from the control plane won't
+arrive. Argo CD runs in its own namespace and keeps working.
+
+To roll back:
+
+1. Normal case: pin the previous commit, or publish `blockLinkLocalEgress: false`.
+   Argo CD removes the policy.
+2. Stack cut off: on the machine, put the previous commit into `box-root`, in
+   `spec.source.targetRevision` and in the parameter of the same name. Argo CD
+   then removes the policy. On a managed machine also move the channel back, or the
+   deploy agent returns to the newer commit as soon as it can reach out again.
+
+Deleting the policy by hand helps only until Argo CD restores it.
+
+<a id="who-may-call-openfga"></a>
+#### Who may call OpenFGA
+
+Only Lakekeeper: the catalog and its migration Job, on the gRPC port
+([network-policy.yaml](./charts/openfga/network-policy.yaml)). The kubelet's
+probes still work, because a NetworkPolicy lets the node through. Permissions are
+read and changed through Lakekeeper's API, never in OpenFGA directly.
+
+The policy finds Lakekeeper by the labels its chart sets from the release name,
+so a renamed release has to be renamed here too. If Lakekeeper is refused, the
+catalog restarts in a loop with `OpenFGA client error` in its log, and whatever
+uses tables stops with it. Casdoor doesn't use OpenFGA, so sign-in and the deploy
+agent don't depend on this policy and a rollback arrives.
+
+Every call also needs a key. The [openfga-seed Job](./charts/openfga/seed-job.yaml)
+generates it on the machine into Secret `openfga-auth`, and only Lakekeeper and
+OpenFGA read it. OpenFGA's health endpoint is exempt.
+
+To roll back, pin the previous commit. Argo CD removes the policy and OpenFGA
+stops asking for the key; the Secret stays for the next upgrade. Deleted by hand,
+the policy comes back with the next sync. As with the egress policy, the first
+moment of a new pod isn't covered by it; the key is.
+
+**First upgrade to the key.** The catalog goes first: an OpenFGA without a key
+ignores the one it is sent. The seed Job waits for that, then OpenFGA changes. If
+the catalog can't start, OpenFGA stays as it was and the Job keeps waiting, which
+holds the `openfga` app at that commit. It finishes by itself once the catalog
+runs with the key. After a rollback in that state `openfga` shows `OutOfSync`
+until the next release; the workspace works.
+
+**New key:** delete Secret `openfga-auth`, sync `openfga`, then restart the
+`openfga` and `lakekeeper` Deployments. The catalog fails between the two
+restarts. Don't delete the Secret without restarting both: whichever restarts
+first would no longer match the other.
+
+**Replacing the OpenFGA pod.** Lakekeeper reconnects the moment its connection
+closes and has no connect timeout. If that attempt reaches a pod that is already
+gone, the catalog hangs until the kernel gives up, up to 136 s in a test. So the
+old pod keeps serving for 15 s (`preStop`) until the next one has taken over.
 
 ### Resource requests: sizing rule
 
@@ -551,11 +623,14 @@ Everything else in `fairtier-system` is **generated on the box** by seed
 Jobs and never passes through Terraform:
 
 - [casdoor seed](./charts/casdoor/templates/seed-job.yaml) — `casdoor-init-data`,
-  `casdoor-admin-credentials`, `casdoor-builtin-admin` (the rotated password
-  for Casdoor's stock `built-in/admin` bootstrap account — the seed disables
-  the well-known `123` default over the public admin UI), `web-oidc`,
+  `casdoor-admin-credentials`, `casdoor-builtin-admin` (the password of
+  Casdoor's own `built-in/admin` account: created before Casdoor first starts
+  and handed to it as `initAdminPassword`, so 4.x never waits for a visitor to
+  set one, and used to rotate 3.x's well-known `123` default), `web-oidc`,
   `duckflight-iceberg-secrets`, `rill-iceberg-secrets`, `dlt-oidc`,
-  `lakekeeper-audiences`
+  `mcp-introspection-oidc`, `lakekeeper-audiences`
+- [openfga seed](./charts/openfga/seed-job.yaml) — `openfga-auth` (the key
+  Lakekeeper presents to OpenFGA)
 - [gitea seed](./charts/gitea/templates/seed-job.yaml) — `gitea-secrets`
 - [rill seed](./charts/rill/templates/seed-job.yaml) — `rill-oidc`, `rill-git`
   (Gitea access token for the snapshot sidecar), `rill-snapshot-auth`,
@@ -567,6 +642,11 @@ Jobs and never passes through Terraform:
 - [workspace-api seed](./charts/workspace-api/templates/seed-job.yaml) —
   `workspace-api-crypto` (the box-only at-rest key; **no central copy
   exists**), `console-oidc`
+- [duckflight agent-token](./charts/duckflight/agent-token/templates/job.yaml) —
+  `duckflight-agent-token`, only while `mcpEnabled` is true: the credential of
+  the read-only engine that runs agent SQL. ArgoCD renders the Secret empty and
+  the Job fills it once, so the Job's role covers that one Secret. Turning
+  `mcpEnabled` off deletes it
 
 Boxes
 provisioned before this scheme got some of those from cloud-init; the seeds
@@ -602,6 +682,14 @@ every sync by the idempotent
 (day-2 safe — adding a database reaches existing boxes on their next pin
 move); the DSNs above may use the `postgres` superuser (MVP) or
 per-service users — that choice lives in cloud-init, not here.
+
+Casdoor keeps an audit record of every request that changes something, request
+body included. Triggers in its database mask passwords, client secrets and tokens
+before such a record is written, whatever the Casdoor version masks itself, and
+records from before the triggers are masked once:
+[casdoor/templates/record-guard-configmap.yaml](./charts/casdoor/templates/record-guard-configmap.yaml),
+applied on every sync. After restoring the `casdoor` database, sync the `casdoor`
+app again: an older dump brings unmasked records back.
 
 ## Day-2 changes (what converges, and what is frozen)
 
@@ -643,6 +731,111 @@ The full audit of every create-time-baked aspect:
 | Credentials the **platform must know centrally** (incl. rotation of existing values)       | **[box-secrets/](./charts/box-secrets/)** — the generic central→box channel, built 2026-08-15. Add the value to the central `box_secrets` output and a mapping entry in [box-secrets/values.yaml](./charts/box-secrets/values.yaml); the reconciler stores it (`publishBoxSecrets`) and the box fetches it with a box-Casdoor token (`BoxCredentialService.FetchBoxSecrets`) every 15 min and on every sync. **Never a new cloud-init secret** — the previous amendment (`alloy-ingest-auth`, 2026-07-17) cost a [one-time migration](#legacy-box-migration-alloy-ingest-auth) for the legacy box, which is exactly what this row now avoids. The deposit direction (box→central) still exists but is down to **one** RPC since split Phase 3E: `DepositFederationClient`. The git token, snapshot bearer and age public key are no longer deposited — a box writes its own repos, so central holding a copy bought nothing. Deposit is still the right shape for anything the box mints that *central* genuinely needs |
 | **Sign-in addresses** after a `baseDomain` change | converge on the next sync. The seed Jobs of [casdoor](./charts/casdoor/templates/seed-job.yaml) (`web`, `lakekeeper`), [gitea](./charts/gitea/templates/seed-job.yaml), [rill](./charts/rill/templates/seed-job.yaml) and [workspace-api](./charts/workspace-api/templates/seed-job.yaml) **add** the new callback to the live Casdoor application and drop none — the old domain's and any the owner registered stay, so going back works. Gitea's login source holds a single URL, so [gitea-init](./charts/gitea/templates/init-job.yaml) moves it, but only when it still points at this box's own Casdoor (`https://auth.customer-<slug>.…`); one pointed at another identity provider is left alone. The seeds call the **new** auth hostname, so its DNS record has to resolve before the parameter changes |
 | **Bootstrap identity**: slug/domain, the create-time revision pin, repo deploy token, cloud-init itself | frozen by design; changing them is ops break-glass over SSH, and now *stays* changed once the manifest is retired (row above). SSH key changes replace the server — the one accepted recreate                                                                                                                                                                                                                                                                                                                                                                                          |
+
+### Casdoor 3.153.0 → 4.29.0
+
+The workspace's own Casdoor moves with the pin like any other image; there is
+no separate step on the machine. **Exactly 4.29.0**: from 4.30.0 the image also
+contains code under the Casdoor Enterprise License (`ee/`).
+
+**Order.** If the workspace signs people in through another Casdoor (FairTier's,
+for a managed workspace), upgrade **that one first**. A 3.153.0 workspace signs
+in through a 4.29.0 central Casdoor, and so does a 4.29.0 one; a 4.29.0
+workspace in front of a 3.153.0 central one was not tried.
+
+**What the commit changes, and why:**
+
+| | |
+|---|---|
+| `built-in/admin` on a **new** workspace | 4.x creates it with no password and lets the first visitor of the public sign-in page set one (`/api/init-admin-password`, anonymous, first request wins). The seed now creates Secret `casdoor-builtin-admin` before Casdoor first starts, and the Deployment passes it as `initAdminPassword`, so the account starts with that random password and the welcome page refuses everybody. Same end state as an upgraded workspace: a random password that lives only in the Secret |
+| `built-in/admin` on an **upgraded** workspace | unchanged: it already has the rotated password, and `initAdminPassword` is ignored for an existing account. A 3.x workspace that was never rotated is still rotated from `123` by the same sync, before the image changes |
+| Applications that only fetch tokens | From 4.x an application's client pair, and every client-credentials token it gets, administers the **users of its own organization** (update-user, set-password, providers); 3.153.0 gave the same pair the whole Casdoor. `duckflight`, `dlt-worker` and `rill-iceberg` now carry the `dcr` tag, which confines both to the token endpoints: new workspaces through `init_data`, existing ones through seed step 7b. Tokens keep their `sub` and `aud`, so Lakekeeper grants and the FairTier API's trust in the workspace are unaffected |
+| `web` and `lakekeeper` | stay untagged, so their pairs still administer the organization's users. `web` is the credential the rill, gitea and workspace-api seeds and the audience-sync CronJob create and list applications with; tagging it breaks all four (tried). `lakekeeper` is the one central credential: the FairTier API creates the federation provider and the members' accounts with it. Both secrets are in `casdoor-init-data`, which Casdoor and those three seed Jobs mount whole; `lakekeeper-oidc` is also in workspace-api's environment |
+| `console` redirect URIs | anchored regular expressions for the callback and the bare origin instead of the callback URL, on both versions. A URL entry also lets any subdomain of its host and any query string through; one list serves sign-in and sign-out, and without the origin sign-out ends on Casdoor's error page. The seed replaces the plain callback of the current domain; entries of an earlier domain stay. Casdoor's CORS allow-list is built from redirect URIs it can read as URLs, so the Console's origin leaves it: the Console fetches only the token endpoint, which Casdoor always allows, and its sign-out posts with `Origin: null`. See the comment in [workspace-api's seed](./charts/workspace-api/templates/seed-job.yaml) |
+
+**What 4.x changes that needs nothing here:** token contents and the signing
+key's `kid` are the same (4.x drops the password, salt, hash, second-factor and
+`managedAccounts` claims, which nothing reads); every call the seeds, the
+FairTier API and workspace-api make stays inside the workspace's organization,
+which an application credential may still administer; the visitor's address
+behind Traefik is right without `trustedProxies`, because 4.x trusts private
+proxy addresses by default; the record guard is already written for 4.29.0.
+
+**A 4.x Casdoor refuses to call a private address** (RFC 1918, loopback,
+link-local, CGNAT) from the server side, with no setting to allow it.
+Federation to an identity provider on a private network, or a webhook to one,
+fails with `only Internet addresses can be requested`. FairTier's central
+Casdoor is public, so the managed sign-in is not affected.
+
+**The way back** is the pin of the commit before, with nothing to restore:
+3.153.0 starts on a database 4.29.0 has upgraded, and sign-in, service
+accounts and federation work again. What stays from the upgrade is harmless on
+3.153.0: the `dcr` tags (3.153.0 knows the tag), the regular-expression
+redirect URIs (matched the same way) and `initAdminPassword`, which it
+ignores. On 3.153.0 a client-credentials token administers the whole Casdoor
+again, tagged or not.
+
+**Checks after the pin moved** (log of the `casdoor-seed` Job of the last
+sync): `built-in/admin already hardened`, `adding tags ["dcr"]: ok` on the
+first sync and `tags in place` after, no `WARNING:` other than a failed
+federation deposit. Then a sign-in to the Console, Rill and Gitea, and a
+service account's token at Lakekeeper.
+
+Tried on k3s 1.36.4 in Docker with Argo CD and the real charts (2026-12-12):
+a new workspace straight on 4.29.0, an upgrade of a 3.153.0 workspace with a
+password user, a service account and a federated member, and the way back to
+3.153.0 on that database. Sign-in through the browser for the Console
+(federated, with sign-out), Rill, the dashboards viewer and Gitea; service
+account tokens at Lakekeeper; DuckFlight attaching the catalog with its tagged
+client. Not covered: Let's Encrypt, a real machine's network, real data, and
+runs of the dlt-worker and iceberg-maintenance.
+
+## OAuth sign-in to /mcp
+
+claude.ai's connectors (claude.ai, Claude Desktop, mobile) take no pasted
+token: the person adds the workspace's `/mcp` URL, signs in, consents, and
+claude.ai receives a token for `/mcp`. **Nothing to enter besides the URL.**
+The authorization server is the workspace's own Casdoor, so no FairTier
+service is involved and a self-hosted workspace works the same way. What the
+client does and what `/mcp` checks: workspace-api's `docs/mcp.md`, "OAuth
+sign-in".
+
+**Registration on the workspace's Casdoor stays closed**, and the workspace
+registers the one client it trusts. Open registration (`dcrPolicy: open`) would
+let anyone create a client whose code goes to an address of their own. With
+Casdoor's sign-in page completing a sign-in on its own for a person who already
+has a session (`prompt=none`, `silentSignin`), and the upstream FairTier
+Casdoor doing the same for a managed workspace's member, a link was enough to
+mint a write token for that person: no click, no screen.
+
+All of it follows `mcpEnabled` in [charts/root/values.yaml](./charts/root/values.yaml)
+(workspace-api's `mcp.enabled`), except the introspection client, which every
+workspace gets:
+
+| | |
+|---|---|
+| Registration | the organization's `dcrPolicy` is `disabled`, written by [init_data](./charts/casdoor/templates/seed-template-configmap.yaml) for a new workspace; Casdoor 4.29 reads an existing organization's empty value as disabled too. No seed opens it. Opening it would hand out clients again, but `/mcp` would still refuse their tokens (below) |
+| Discovery | `/mcp`'s protected-resource metadata names the Casdoor issuer; the issuer's RFC 8414 document, `auth.customer-<slug>.<baseDomain>/.well-known/oauth-authorization-server`, is **workspace-api's**, routed by [ingress-auth-metadata.yaml](./charts/workspace-api/templates/ingress-auth-metadata.yaml) (that one exact path; the rest of the host, `openid-configuration` included, stays Casdoor's). Same `issuer` and endpoints as Casdoor, plus `client_id_metadata_document_supported`, the `none` auth method and PKCE `S256`, no registration endpoint, scopes `workspace:read workspace:write`. Casdoor's own document advertises metadata documents only while registration is open; with this one claude.ai identifies itself by its metadata document URL by itself |
+| The claude.ai client | application `claude-ai`, owned by the seed: created, converged and, with `mcpEnabled` off, deleted by [workspace-api's seed](./charts/workspace-api/templates/seed-job.yaml). Its client ID is claude.ai's client ID metadata document URL, `https://claude.ai/oauth/mcp-oauth-client-metadata`, which Casdoor uses as a plain client ID (no fetch, no registration) because the application does not carry the `cimd` tag; any other metadata document URL is refused while registration is closed. One redirect, `^https://claude\.ai/api/mcp/auth_callback$`. Access tokens last an hour, refresh tokens 14 days. Providers and the password switch are copied from `console` on every sync, so a managed workspace's member signs in through the federation provider; the one the control plane attaches after a workspace's first sync arrives at the next. Every field the seed writes is compared and reverted on drift, among them the sign-in methods, stored explicitly (Password when the console has it, and Face ID) so that one added in Casdoor's UI, such as "Device login", shows and goes, and the fields that would widen who signs in or where codes, tokens and page content go, pinned off or empty: guest sign-in, sharing, organization choice, token attributes and fields, forced redirect origin, SAML reply URL, sign-in, sign-up and forgot-password URLs, custom script, header HTML, IP restriction, code and WebAuthn sign-in. Change them in the chart, not in Casdoor |
+| Consent | custom scopes `workspace:read` and `workspace:write`: Casdoor asks the person once, before the first code for a request that names them, on every sign-in path, silent ones included. Casdoor reads the request's `scope` on spaces only, so another spelling (`workspace:read,workspace:write`, `+`, a regular expression) gets a code **without** consent; its token carries that spelling verbatim, and `/mcp` refuses it (or grants nothing). That is why the application has **no `scopes` list**, pinned empty by the seed: with one, Casdoor expands a regular expression such as `workspace:.*` into clean workspace scopes after the consent check, a token `/mcp` cannot tell from a consented one (tried on 4.29.0) |
+| The `dcr` tag | load-bearing. Casdoor lets any application ask for a token for any `resource` (4.29 cannot restrict it per application), and the tag confines what a `claude-ai` token reaches on Casdoor itself to `/api/userinfo`, `/api/user`, `/api/mcp`, `/api/login/oauth` and `/api/server/`; untagged it would administer the organization's users. Type `MCP` keeps it out of Lakekeeper's audiences ([audience-sync](./charts/casdoor/templates/audience-sync-cronjob.yaml)) |
+| What `/mcp` accepts | tokens for `/mcp` (`aud`) whose `azp` is in `MCP_OAUTH_ALLOWED_CLIENTS`, set by the [deployment](./charts/workspace-api/templates/deployment.yaml) to that client ID alone: a client registered any other way, or any other application on the Casdoor (the Console's can mint a `/mcp` token too), gets nothing from `/mcp` |
+| Token introspection | application `mcp-introspection` (tag `dcr`, signed with `cert-<slug>` like every seeded application), Secret `mcp-introspection-oidc`, read by workspace-api as `MCP_OAUTH_INTROSPECTION_*` |
+| Image | at least `mcp.oauthMinImage` in [workspace-api's values](./charts/workspace-api/values.yaml), the first release with workspace-api#90 (allow-list, metadata, strict scope parsing). With `mcp.enabled`, the chart **fails to render** with an older image or one without a version tag: an image with OAuth sign-in (#88) but not #90 would accept a `/mcp` token issued to any application on the Casdoor |
+
+Turning `mcpEnabled` off removes workspace-api's OAuth settings, the metadata
+route and `/mcp`, and the seed deletes `claude-ai`. Consents people gave stay
+on their Casdoor accounts and count again if it is turned back on.
+
+Left open: Casdoor asks for consent once per person, then issues codes
+silently again, to claude.ai's callback only (it honours neither
+`prompt=consent` nor, behind an upstream provider that signs people in
+automatically, `prompt=login`). Whether claude.ai binds a connection's
+`state` to the browser that started it, so that someone else's link cannot
+connect their connector to this person, is undocumented and untested.
+Claude Code identifies itself with its own metadata document and loopback
+redirects; it is not registered, so with this metadata it gets Casdoor's
+refusal and keeps using a workspace access token.
 
 ## Rill project git sync
 
@@ -889,8 +1082,8 @@ Grafana Alloy ([observability/](./charts/observability/), chart `grafana/alloy`
   see [Backups](#backups)), scraped by node_exporter's textfile collector.
 - **Traces**: dropped (v1) on this path — there is no central trace route.
   The local OTLP `:4317` receiver exists only so DuckFlight's exporter
-  endpoint (`alloy.observability.svc:4317`) resolves. They do have a
-  destination once the Better Stack flag below is on.
+  endpoint (`alloy.observability.svc:4317`) resolves. They had a
+  destination while the Better Stack flag below was on.
 
 Credential chain: cloud-init stages Secret `alloy-ingest-auth`
 (ns `observability`, username = slug); the same credential is aggregated —
@@ -904,7 +1097,19 @@ Known v1 limit: the metrics `customer` label rides inside the
 remote-write payload, which the gateway does not parse — forging it needs
 the per-tenant enforcing proxy (follow-up).
 
-### Better Stack, in parallel (evaluation, on since 2026-08-15)
+### Better Stack, in parallel (evaluation, 2026-08-15 to 2026-12-11, now off)
+
+**Off since 2026-12-11.** `betterstack.enabled` is `false` and the central
+side mints no source for a box any more: a box's logs and metrics go to the
+central Loki and Prometheus only, both in the EU. Two things ended it. The
+vendor stopped offering an EU data region for new sources on our account, so
+every new box failed while its source was being created, and the account was
+over its plan's quota and dropping data anyway. A box provisioned earlier may
+still hold an old `betterstack-telemetry` Secret in `observability`;
+box-secrets never deletes a Secret, and with the flag off nothing reads it, so
+it is inert. Deleting it by hand is safe.
+
+What follows is the evaluation as it was built, kept for the reasoning.
 
 Behind `betterstack.enabled` in
 [observability/config/values.yaml](./charts/observability/config/values.yaml), the
@@ -914,6 +1119,10 @@ metrics as a second `remote_write` endpoint carrying the identical keep-list,
 and traces to a real destination instead of the blackhole. Nothing above
 changes: the central push is untouched whether the flag is on or off, which is
 the point of running the two side by side before deciding anything.
+
+Alloy's own log goes to the central Loki only. Sent to Better Stack too, every
+refused export caused another one: with the quota used up, that made 180 log
+lines a second and used Alloy's whole CPU limit.
 
 Two properties are worth the duplication. **Direct** means the one path that
 still reports when central is down — today every box signal dies with
@@ -1177,11 +1386,47 @@ credential columns are encrypted with the box-only key in Secret
 `workspace-api-crypto` ([workspace-api seed
 Job](./charts/workspace-api/templates/seed-job.yaml)). A restore onto a *fresh*
 box therefore needs that Secret carried over too, or the pipeline source
-credentials and dbt git credentials in the dump are unreadable (everything
-else restores normally). There is no central copy — that is the point.
+credentials and dbt git credentials in the dump are unreadable
+([RESTORE.md, step 5](./RESTORE.md#5-the-encryption-key)). There is no central
+copy — that is the point.
 
 Retention 7 days ([values.yaml](./charts/backup/values.yaml)), matching the
-platform postgres-backup and the Iceberg time-travel window. Iceberg data
+platform postgres-backup and the Iceberg time-travel window. The clean-up
+deletes only files with exactly the names above and leaves everything else in
+`backups/` alone. That matters because dlt writes each dataset to
+`s3://<bucket>/<dataset>/<table>/`: a dataset called `backups` shares this
+folder, and an Iceberg table loses data as soon as its older files are deleted.
+A `retentionDays` that is not a whole number from 1 up fails the job after the
+upload, with nothing deleted.
+
+**A machine rebuilt on an existing bucket doesn't delete the backups of the one
+before it.** They may be the only copy of what you want to restore. They stay
+for 90 days (`earlierMachineDays`), counted from the day the new machine's
+Postgres was created. Then the next nightly run deletes them.
+
+- A backup belongs to an earlier machine if the file is older than this
+  machine's Postgres. Postgres records when it was created. A stack
+  upgrade, a reboot or loading a dump doesn't change that, so there is no marker
+  to lose and nothing is moved. An empty Postgres volume on the same machine, as
+  after a major Postgres upgrade by dump and load, counts as a new machine, so
+  the backups from before are kept too.
+- If the job can't read that date, it uploads the new backup, deletes nothing
+  and fails.
+- Each rebuild starts the 90 days again for everything older than it.
+- The date of a file is the older of its modification time and the time in its
+  name, so a backup you copied into the bucket yourself doesn't count as new.
+- If the machine's clock was wrong when Postgres was created, the line between
+  the two machines is wrong as well. Check it in the job's first log.
+- A new Gitea volume beside a Postgres that stayed doesn't count as a new
+  machine, so the old Gitea files go after 7 days. Copy them away first.
+- Moving the pin to a commit without this rule brings back 7 days for everything.
+
+The kept files hold personal data, like every backup. The job's log names the
+day until which they stay. Once you have restored and checked the data, you can
+delete them earlier, by name. They are in `backups/` with the others, so
+whoever deletes the bucket deletes them too.
+
+Iceberg data
 is deliberately **not** copied — it already lives in the bucket; snapshot
 expiry (7 days) is its oops-window, and bucket-level disaster recovery
 remains the documented RPO gap.
@@ -1209,19 +1454,17 @@ Gitea data PVC holds the hosted repos, which are the durable home of the
 dbt project, the Rill project, and dlt execution state (the Rill/dlt PVCs
 are restorable clones of those repos); the Gitea config PVC holds
 `app.ini`, whose autogenerated `INTERNAL_TOKEN`/JWT secrets must match the
-DB dump for existing tokens to survive a restore. Dumps are per-database
+DB dump for existing tokens to survive a restore. Every other database in
+the box Postgres (a customer's own source database, say) is dumped too and
+restored with the rest; PostgreSQL roles are not, so a database owned by a
+role of the customer's needs that role made again first. Dumps are per-database
 transaction-consistent; the Gitea tar is taken live (nightly, refs update
 atomically — an in-flight push at 02:41 is the accepted worst case).
 
-**Restore** (fresh PVCs, same box): scale down the consumers
-(`gitea`, then whichever of casdoor/openfga/lakekeeper is affected) →
-`gunzip -c postgres_<db>_<ts>.sql.gz | psql -d <db>` per database (the
-filename shape matches the central platform's backup tool,
-so its `restore` command works too: `S3_PATH_PREFIX=backups/postgres/<db>`)
-→ untar `gitea_data`/`gitea_config` into the recreated PVCs (uid/gid 1000)
-→ scale back up. For a **box rebuild**, restore Postgres + Gitea the same
-way after first boot; Rill and dlt then re-clone their repos from Gitea via
-their `git-restore` inits.
+**Restore**: [RESTORE.md](./RESTORE.md) has every step for a machine that is
+gone, from choosing the night to entering the passwords again. Don't load a dump
+with a plain `gunzip | psql` into a database that a service has already used. The
+tables exist, the rows are refused, and `psql` still exits with 0.
 
 ## Hand-validation checklist
 
@@ -1562,7 +1805,11 @@ still needs an explicit check.
   `built-in/admin password rotated`, the bootstrap credential no longer
   authenticates, and box apps stayed Healthy. **Check the seed log after any
   casdoor roll:** a deferred or failed rotation logs a `WARNING:` line and the
-  Job still exits 0, so it is not visible as a failed sync.
+  Job still exits 0, so it is not visible as a failed sync. **From Casdoor
+  4.29.0** a new workspace needs no rotation: Casdoor creates the account
+  with the Secret's password (`initAdminPassword`, see
+  [Casdoor 3.153.0 → 4.29.0](#casdoor-31530--4290)), and the seed logs
+  `already hardened`.
 - 🟡 ArgoCD adopting the bootstrap `HelmChart` CR ([argocd/](./charts/argocd/)): the
   k3s deploy controller must not stomp the GitOps-updated CR on k3s
   restart (the manifest file's checksum is unchanged, so it should skip;
@@ -1586,7 +1833,7 @@ still needs an explicit check.
   read-only restore drill (download a dump + `gunzip -t`, `tar -tzf` both
   gitea tars) was covered by the 2026-07-19 restorability drill.
   **Residual:** after 8+ nights, confirm retention pruned night 1
-  (`--min-age` uses upload mtime).
+  (by the older of the file's time and the time in its name).
 
 ### At next provision (first-boot-only behavior — no box gets created for this)
 

@@ -6,4 +6,4 @@ description: >-
   cloud-init-written Secrets in fairtier-system.
 type: application
 version: 0.1.0
-appVersion: "3.153.0"
+appVersion: "4.29.0"

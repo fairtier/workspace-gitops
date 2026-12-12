@@ -1,0 +1,31 @@
+# Pods don't need link-local addresses, so the stack's namespace can't reach
+# them. Everything else stays open: DNS, services, the API server, the node,
+# and the public internet on every port.
+#
+# Here and not in a component chart, at wave -1, so that it is in place before
+# the first workload of a new machine. Enforced by the NetworkPolicy controller
+# built into k3s; it doesn't apply to hostNetwork pods or to the host itself.
+#
+# Policies add up. One that allows a link-local address to some pod undoes this
+# for that pod, and a pod selected by any Egress policy loses what none allows.
+# Rolling back: ARCHITECTURE.md#egress-policy.
+{{- if .Values.blockLinkLocalEgress }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: no-link-local-egress
+  namespace: "{{ .Values.stackNamespace }}"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["169.254.0.0/16"]
+        - ipBlock:
+            cidr: ::/0
+            except: ["fe80::/10"]
+{{- end }}
