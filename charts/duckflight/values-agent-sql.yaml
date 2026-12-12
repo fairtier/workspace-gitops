@@ -8,7 +8,7 @@
 # outside the list below, SELECT only. The token decides who gets it; the
 # normal credentials keep the normal engine, with a smaller memory share.
 #
-# Needs chart 0.0.9 (charts/root/values.yaml duckflightChartVersion): 0.0.8
+# Needs chart 0.0.9 or later (charts/root/values.yaml duckflightChartVersion): 0.0.8
 # knows neither Secret reference and would ignore both.
 
 auth:
