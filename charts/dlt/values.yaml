@@ -217,7 +217,16 @@ seedImage: alpine/k8s:1.36.4
 #
 # 0.3.6 is deps only: Go 1.27.5, aws-sdk-go-v2, OTel 1.48 and go-git
 # 6.0.0-beta.2. 0.3.5 is a clean rollback.
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.3.6
+#
+# 0.4.0 changes git-mode restore: it now FAILS (the init container blocks the
+# pod) on an unborn branch or a missing index next to a remote with commits,
+# where 0.3.x exited 0 and the app started on an empty or partial project.
+# It resumes on its own only an adoption it started itself (marker
+# .git/snapshot-sidecar-adopting). For a volume it refuses, follow "Manual
+# recovery" in the snapshot-sidecar README; do not just delete .git. An empty
+# remote no longer fails restore, and fetch prunes. 0.3.6 is a clean rollback
+# (it ignores the marker).
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.4.0
 
 # Lakekeeper warehouse dlt writes to — box convention, same as DuckFlight and
 # Rill (charts/duckflight/values.yaml iceberg.warehouse).

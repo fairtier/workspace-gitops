@@ -387,18 +387,6 @@ corsAllowedOrigins: ""
 # or used.
 demoPublicBaseURL: "https://demo-data.fairtier.com"
 
-# Bind Console sessions to the `console` Casdoor app by audience
-# (AUTH_EXPECTED_AUDIENCES). Without it any token this box's Casdoor issues
-# reaches the workspace API — including the ones minted for `rill`,
-# `duckflight` and the dlt-worker, which are handed to other software and
-# have no business carrying a user's product session.
-#
-# Safe to leave on: only the public :8080 mux checks it. The internal :8081
-# mux authenticates the worker through BoxIssuerTrust and is not touched, so
-# turning this on cannot break the dlt poll. False is the rollback if a
-# legitimate caller turns out to hold a different audience.
-enforceConsoleAudience: true
-
 # AI drafting through the FairTier assist relay (0.22.0): the deployment
 # template sets FAIRTIER_ASSIST_URL so this box drafts with centrally held
 # LLM keys, authenticated with the shared FAIRTIER_RELAY_* identity (the
