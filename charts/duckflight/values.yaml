@@ -1,7 +1,7 @@
 # DuckFlight chart values for a dedicated-VM box.
 #
 # Chart: OCI ghcr.io/fairtier/charts/duckflight, pinned in
-# charts/root/values.yaml (0.0.10). Values shape mirrors the frozen
+# charts/root/values.yaml (0.0.11). Values shape mirrors the frozen
 # shared-cluster Application.
 # Hostname/slug-dependent values (tenant, iceberg.oauth2URI,
 # otel.serviceName) are injected as Application helm parameters.
@@ -119,7 +119,14 @@ image:
   # Check after dbt runs on any repartitioned table until then. The scripts
   # are untested with catalog-vended credentials, which this machine uses.
   # 0.4.0 + chart 0.0.9 is the rollback.
-  tag: "0.5.0"
+  #
+  # 0.5.1, with chart 0.0.11 (same templates), makes ADBC bulk ingest
+  # (adbc_ingest) work: it failed for every table while the lake is attached.
+  # Rows now reach the table through DuckDB's appender, with one Iceberg
+  # commit per 102,400 rows rather than per Arrow batch, and a new table gets
+  # the types DuckDB gives the Arrow columns. Same DuckDB; no schema change.
+  # 0.5.0 + chart 0.0.10 is the rollback.
+  tag: "0.5.1"
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
