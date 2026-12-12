@@ -69,8 +69,9 @@ spec:
       {{- end }}
       # uid 1000 = the dlt user in ghcr.io/fairtier/dlt-worker (shared-path
       # parity); fsGroup makes the PVC writable. It is pod-wide, so the dbt
-      # container below has gid 1000 as well. That reaches nothing as long as
-      # dbt shares no volume with another container, which is the rule there.
+      # container below has gid 1000 as well, and that is how it reads its
+      # token: the kubelet writes it 0640, group 1000. It reaches nothing else
+      # as long as dbt shares no volume with another container, the rule there.
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

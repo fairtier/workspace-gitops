@@ -157,7 +157,7 @@ data:
         return 0
       fi
       call "$1" -X POST "$2" -d @"$3"
-      jq -r --arg what "$1" '"\($what): +\([.writes[] | "\(.type) \(.user)"] | join(", ")) -\([.deletes[] | "\(.type) \(.user)"] | join(", "))"' "$3"
+      jq -r --arg what "$1" '"\($what): " + ([(.writes[] | "+\(.type) \(.user)"), (.deletes[] | "-\(.type) \(.user)")] | join(", "))' "$3"
       changes=$((changes + 1))
     }
 
@@ -243,7 +243,7 @@ data:
         '[.namespaces, ."namespace-uuids"] | transpose[] | "\(.[1]) \(.[0] | tojson)"' /tmp/children
       cat /tmp/children >> /tmp/queue
     done
-    jq -r '.[] | "namespace \(.) doesn'"'"'t exist yet: dbt owns it once it makes it"' <<<"$missing"
+    jq -r '.[] | "namespace [\(tojson)] doesn'"'"'t exist yet: dbt owns it once it makes it"' <<<"$missing"
 
     # Only now that this account has everything: the earlier ones go, with all
     # that is still theirs.
