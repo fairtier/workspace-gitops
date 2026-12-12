@@ -224,7 +224,7 @@ injection path; nothing reads config from the cluster at render time.
 | `box-root` (0)            | [charts/root/templates/root-app.yaml](./charts/root/templates/root-app.yaml) (self-managed root app, `Prune=false`)                                                                                                                                                                                                                                                                                                                                                                                                                             | `argocd`          |
 | `cert-manager` (0)        | chart `jetstack/cert-manager` **v1.20.5** + [cert-manager/values.yaml](./charts/cert-manager/values.yaml) + [cert-manager/issuers/](./charts/cert-manager/issuers/) (mini chart: `letsencrypt-prod` ClusterIssuer)                                                                                                                                                                                                                                                                                                                              | `cert-manager`    |
 | `postgres` (0)            | [postgres/](./charts/postgres/) (kustomize, `postgres:17-alpine` StatefulSet + `postgres_exporter` v0.20.1 metrics sidecar on `:9187`, see [PostgreSQL metrics](#postgresql-metrics))                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `fairtier-system` |
-| `casdoor` (1)             | [casdoor/](./charts/casdoor/) (mini chart, image `casbin/casdoor:3.153.0`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `fairtier-system` |
+| `casdoor` (1)             | [casdoor/](./charts/casdoor/) (mini chart, image `casbin/casdoor:4.29.0`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `fairtier-system` |
 | `workspace-db` (1)        | [workspace-db/](./charts/workspace-db/) (plain manifests, `migrate/migrate` Sync-hook Job) — schema of the box-local `workspace` database (created by the postgres ensure-databases Job): local-first run history for the dlt-worker on a box that has **not** been cut over, the box half of the control-plane/workspace-plane state inversion; migrations are additive-only and column-compatible with the central run tables. **Dead once `workspacePlaneLocal` is on** (Phase 3D): the worker then records runs straight into `workspace_api`, where the Console reads them, so this database stops being written and is kept only as the rollback target                                        | `fairtier-system` |
 | `openfga` (1)             | [openfga/](./charts/openfga/) (kustomize, image `openfga/openfga:v1.23.0`)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
 | `lakekeeper` (2)          | chart `lakekeeper` **0.11.0** (image `v0.12.4`) + [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml) + [lakekeeper/ingress/](./charts/lakekeeper/ingress/)                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
@@ -623,9 +623,10 @@ Everything else in `fairtier-system` is **generated on the box** by seed
 Jobs and never passes through Terraform:
 
 - [casdoor seed](./charts/casdoor/templates/seed-job.yaml) — `casdoor-init-data`,
-  `casdoor-admin-credentials`, `casdoor-builtin-admin` (the rotated password
-  for Casdoor's stock `built-in/admin` bootstrap account — the seed disables
-  the well-known `123` default over the public admin UI), `web-oidc`,
+  `casdoor-admin-credentials`, `casdoor-builtin-admin` (the password of
+  Casdoor's own `built-in/admin` account: created before Casdoor first starts
+  and handed to it as `initAdminPassword`, so 4.x never waits for a visitor to
+  set one, and used to rotate 3.x's well-known `123` default), `web-oidc`,
   `duckflight-iceberg-secrets`, `rill-iceberg-secrets`, `dlt-oidc`,
   `lakekeeper-audiences`
 - [openfga seed](./charts/openfga/seed-job.yaml) — `openfga-auth` (the key
@@ -725,6 +726,64 @@ The full audit of every create-time-baked aspect:
 | Credentials the **platform must know centrally** (incl. rotation of existing values)       | **[box-secrets/](./charts/box-secrets/)** — the generic central→box channel, built 2026-08-15. Add the value to the central `box_secrets` output and a mapping entry in [box-secrets/values.yaml](./charts/box-secrets/values.yaml); the reconciler stores it (`publishBoxSecrets`) and the box fetches it with a box-Casdoor token (`BoxCredentialService.FetchBoxSecrets`) every 15 min and on every sync. **Never a new cloud-init secret** — the previous amendment (`alloy-ingest-auth`, 2026-07-17) cost a [one-time migration](#legacy-box-migration-alloy-ingest-auth) for the legacy box, which is exactly what this row now avoids. The deposit direction (box→central) still exists but is down to **one** RPC since split Phase 3E: `DepositFederationClient`. The git token, snapshot bearer and age public key are no longer deposited — a box writes its own repos, so central holding a copy bought nothing. Deposit is still the right shape for anything the box mints that *central* genuinely needs |
 | **Sign-in addresses** after a `baseDomain` change | converge on the next sync. The seed Jobs of [casdoor](./charts/casdoor/templates/seed-job.yaml) (`web`, `lakekeeper`), [gitea](./charts/gitea/templates/seed-job.yaml), [rill](./charts/rill/templates/seed-job.yaml) and [workspace-api](./charts/workspace-api/templates/seed-job.yaml) **add** the new callback to the live Casdoor application and drop none — the old domain's and any the owner registered stay, so going back works. Gitea's login source holds a single URL, so [gitea-init](./charts/gitea/templates/init-job.yaml) moves it, but only when it still points at this box's own Casdoor (`https://auth.customer-<slug>.…`); one pointed at another identity provider is left alone. The seeds call the **new** auth hostname, so its DNS record has to resolve before the parameter changes |
 | **Bootstrap identity**: slug/domain, the create-time revision pin, repo deploy token, cloud-init itself | frozen by design; changing them is ops break-glass over SSH, and now *stays* changed once the manifest is retired (row above). SSH key changes replace the server — the one accepted recreate                                                                                                                                                                                                                                                                                                                                                                                          |
+
+### Casdoor 3.153.0 → 4.29.0
+
+The workspace's own Casdoor moves with the pin like any other image; there is
+no separate step on the machine. **Exactly 4.29.0**: from 4.30.0 the image also
+contains code under the Casdoor Enterprise License (`ee/`).
+
+**Order.** If the workspace signs people in through another Casdoor (FairTier's,
+for a managed workspace), upgrade **that one first**. A 3.153.0 workspace signs
+in through a 4.29.0 central Casdoor, and so does a 4.29.0 one; a 4.29.0
+workspace in front of a 3.153.0 central one was not tried.
+
+**What the commit changes, and why:**
+
+| | |
+|---|---|
+| `built-in/admin` on a **new** workspace | 4.x creates it with no password and lets the first visitor of the public sign-in page set one (`/api/init-admin-password`, anonymous, first request wins). The seed now creates Secret `casdoor-builtin-admin` before Casdoor first starts, and the Deployment passes it as `initAdminPassword`, so the account starts with that random password and the welcome page refuses everybody. Same end state as an upgraded workspace: a random password that lives only in the Secret |
+| `built-in/admin` on an **upgraded** workspace | unchanged: it already has the rotated password, and `initAdminPassword` is ignored for an existing account. A 3.x workspace that was never rotated is still rotated from `123` by the same sync, before the image changes |
+| Applications that only fetch tokens | From 4.x an application's client pair, and every client-credentials token it gets, administers the **users of its own organization** (update-user, set-password, providers); 3.153.0 gave the same pair the whole Casdoor. `duckflight`, `dlt-worker` and `rill-iceberg` now carry the `dcr` tag, which confines both to the token endpoints: new workspaces through `init_data`, existing ones through seed step 7b. Tokens keep their `sub` and `aud`, so Lakekeeper grants and the FairTier API's trust in the workspace are unaffected |
+| `web` and `lakekeeper` | stay untagged, so their pairs still administer the organization's users. `web` is the credential the rill, gitea and workspace-api seeds and the audience-sync CronJob create and list applications with; tagging it breaks all four (tried). `lakekeeper` is the one central credential: the FairTier API creates the federation provider and the members' accounts with it. Both secrets are in `casdoor-init-data`, which Casdoor and those three seed Jobs mount whole; `lakekeeper-oidc` is also in workspace-api's environment |
+| `console` redirect URIs | anchored regular expressions for the callback and the bare origin instead of the callback URL, on both versions. A URL entry also lets any subdomain of its host and any query string through; one list serves sign-in and sign-out, and without the origin sign-out ends on Casdoor's error page. The seed replaces the plain callback of the current domain; entries of an earlier domain stay. See the comment in [workspace-api's seed](./charts/workspace-api/templates/seed-job.yaml) |
+
+**What 4.x changes that needs nothing here:** token contents and the signing
+key's `kid` are the same (4.x drops the password, salt, hash, second-factor and
+`managedAccounts` claims, which nothing reads); every call the seeds, the
+FairTier API and workspace-api make stays inside the workspace's organization,
+which an application credential may still administer; the visitor's address
+behind Traefik is right without `trustedProxies`, because 4.x trusts private
+proxy addresses by default; the record guard is already written for 4.29.0.
+
+**A 4.x Casdoor refuses to call a private address** (RFC 1918, loopback,
+link-local, CGNAT) from the server side, with no setting to allow it.
+Federation to an identity provider on a private network, or a webhook to one,
+fails with `only Internet addresses can be requested`. FairTier's central
+Casdoor is public, so the managed sign-in is not affected.
+
+**The way back** is the pin of the commit before, with nothing to restore:
+3.153.0 starts on a database 4.29.0 has upgraded, and sign-in, service
+accounts and federation work again. What stays from the upgrade is harmless on
+3.153.0: the `dcr` tags (3.153.0 knows the tag), the regular-expression
+redirect URIs (matched the same way) and `initAdminPassword`, which it
+ignores. On 3.153.0 a client-credentials token administers the whole Casdoor
+again, tagged or not.
+
+**Checks after the pin moved** (log of the `casdoor-seed` Job of the last
+sync): `built-in/admin already hardened`, `adding tags ["dcr"]: ok` on the
+first sync and `tags in place` after, no `WARNING:` other than a failed
+federation deposit. Then a sign-in to the Console, Rill and Gitea, and a
+service account's token at Lakekeeper.
+
+Tried on k3s 1.36.4 in Docker with Argo CD and the real charts (2026-12-12):
+a new workspace straight on 4.29.0, an upgrade of a 3.153.0 workspace with a
+password user, a service account and a federated member, and the way back to
+3.153.0 on that database. Sign-in through the browser for the Console
+(federated, with sign-out), Rill, the dashboards viewer and Gitea; service
+account tokens at Lakekeeper; DuckFlight attaching the catalog with its tagged
+client. Not covered: Let's Encrypt, a real machine's network, real data, and
+runs of the dlt-worker and iceberg-maintenance.
 
 ## Rill project git sync
 
@@ -1629,7 +1688,11 @@ still needs an explicit check.
   `built-in/admin password rotated`, the bootstrap credential no longer
   authenticates, and box apps stayed Healthy. **Check the seed log after any
   casdoor roll:** a deferred or failed rotation logs a `WARNING:` line and the
-  Job still exits 0, so it is not visible as a failed sync.
+  Job still exits 0, so it is not visible as a failed sync. **From Casdoor
+  4.29.0** a new workspace needs no rotation: Casdoor creates the account
+  with the Secret's password (`initAdminPassword`, see
+  [Casdoor 3.153.0 → 4.29.0](#casdoor-31530--4290)), and the seed logs
+  `already hardened`.
 - 🟡 ArgoCD adopting the bootstrap `HelmChart` CR ([argocd/](./charts/argocd/)): the
   k3s deploy controller must not stomp the GitOps-updated CR on k3s
   restart (the manifest file's checksum is unchanged, so it should skip;
