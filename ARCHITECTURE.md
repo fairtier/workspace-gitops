@@ -290,7 +290,8 @@ A deliberate minimal set: the whole FairTier stack lives in
 **`fairtier-system`** — the box is single-tenant, and this lets every
 workload reference the cloud-init-written Secrets directly (`existingSecret`
 never crosses namespaces). `argocd` (cloud-init), `cert-manager`, and
-`observability` are separate.
+`observability` are separate. With `dbtRun.mode: pod`, **`fairtier-transform`**
+holds the dbt run pods and nothing else ([dbt run pods](#dbt-run-pods)).
 
 <a id="egress-policy"></a>
 ### Egress policy
@@ -1115,7 +1116,8 @@ closed to it ([Egress policy](#egress-policy)). And `create` on the warehouse re
 namespace or table under a name a pipeline will use later. The pipeline then writes
 into what dbt owns, and dbt may change or drop that data, as it can every later
 table in a namespace it owns. Closing this needs `create` only where dbt's own
-schemas are, which means listing them per machine; not decided.
+schemas are: decided as a list of schemas per transformation, kept by workspace-api,
+which then creates those namespaces and grants them; not built yet.
 
 A project that makes very many namespaces slows the grant job's walk over all of
 them. Past its time limit it stops before it takes `modify` from a namespace taken
@@ -1127,10 +1129,92 @@ or leave a request for the next run, and DuckDB's community extensions are off
 before a project's own hooks run (dlt-worker's README, "Keeping dbt away from the
 secrets"). A core DuckDB extension can still be installed, as it could before.
 
-The follow-up that closes the network part: one pod or Job per dbt run, with its own
-ServiceAccount token and an Egress policy of its own that allows the catalog, DNS, and
-the internet minus private ranges (packages and sources a project fetches), and nothing
-else in the cluster.
+`dbtRun.mode: pod` closes the network part and shortens the token's life to the run:
+[dbt run pods](#dbt-run-pods).
+
+<a id="dbt-run-pods"></a>
+### dbt run pods
+
+`dbtRun.mode` in [dlt/values.yaml](./charts/dlt/values.yaml) is `container` (the
+above) or `pod`. With `pod` the worker creates a Kubernetes Job for every dbt run in
+the namespace `fairtier-transform` ([dbt-run.yaml](./charts/dlt/templates/dbt-run.yaml);
+how a run goes: dlt-worker's README, "A pod per run"). It needs dlt-worker 0.22.0 or newer.
+
+**The namespace** holds no Secret and no ServiceAccount with rights. Pod Security
+`restricted` is enforced: a pod there runs as non-root, without privileges or host
+access, and mounts only `emptyDir`, projected and similar volumes. A ResourceQuota allows
+two Jobs, two pods, and twice the run's memory limit. The run pods' account `dbt-run` has
+no Kubernetes rights; the grant job gives it its rights in the catalog, the same as
+`dlt-dbt` gets in container mode (and the ownership `dlt-dbt` had moves to it, and back
+on a switch to `container`).
+
+**The worker** gets the ServiceAccount `dlt-worker`, whose API token is mounted in the
+`dlt-worker` container only (the pod keeps `automountServiceAccountToken: false`). Its
+Role, in `fairtier-transform` only: `jobs` create, get, list, watch, delete; `pods` get,
+list, watch. It has no rights in `fairtier-system`. A compromised worker can start pods
+in the empty namespace, under `restricted` and the quota, with the run account's token,
+which has fewer rights than `dlt-oidc`, which it holds already.
+
+**What a run pod reaches**, by five NetworkPolicies that add up:
+
+| Policy | Allows |
+|---|---|
+| `deny-all` | nothing in or out (the base) |
+| `egress-dns` | CoreDNS in `kube-system`, UDP and TCP 53 |
+| `egress-catalog` | Lakekeeper in `fairtier-system`, TCP 8181 |
+| `egress-public-https` | TCP 443 to public addresses only: not `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16`, `127/8`, `fc00::/7`, `fe80::/10`, `::1` |
+| `ingress-worker` | the worker pod to TCP 8090 |
+
+So no Postgres, Gitea, Casdoor, workspace-api, Argo CD, the worker's loopback sidecars,
+the node's ports or the metadata address. Not "everything but private ranges": a
+Hetzner machine's own address is public, and that rule would open the API server
+(6443), the kubelet (10250), SSH and the exporters on the node. On 443 the node has only
+Traefik, which the internet reaches anyway.
+
+S3 that isn't on a public address on 443, such as MinIO in the cluster:
+`dbtRun.extraEgress`, raw NetworkPolicy egress rules, rendered as `egress-extra`.
+
+**Not closed: data going out while a run goes on.** A model or package can read
+whatever `select` gives it and send it out over 443, e.g. with
+`read_csv('https://…?' || data)`. With R2, an address list can't tell the storage from
+anything else on Cloudflare. Closing it needs an egress proxy with a hostname list;
+it would replace `egress-public-https` (DuckDB and dbt deps honour `HTTPS_PROXY`). Not
+built.
+
+**The first moment of a pod.** k3s adds a new pod's rules shortly after it starts: in a
+test of 50 pods, 3 got their very first connection (10 to 20 ms) through. So the runner
+connects to the workspace database (`workspaceDb.host`) until that is refused, and only
+then listens; if it still answers after 30 seconds, the run fails with "the network rules
+are not in force". It then accepts one connection, the one that sends the value the
+worker put into the Job, and serves one run. A cluster without NetworkPolicy fails every
+run that way. `dbtRun.requireNetworkPolicy: false` turns the check off; dbt then reaches
+everything a pod in the cluster reaches.
+
+**The token** is a projected token of `dbt-run` for the catalog's audience, lasting the
+run timeout plus 15 minutes. The catalog accepts it while the pod exists, also after it
+finished, and refuses it about 10 seconds after the pod is deleted (measured on k3s). So
+the worker deletes the Job when the run ends in any way, deletes Jobs left by an earlier
+worker when it starts, and the Job has `ttlSecondsAfterFinished: 0` and a deadline of the
+run timeout plus 5 minutes for a worker that is gone. The pod's other variables are the
+catalog's address, the warehouse and the DuckDB settings.
+
+**Memory.** `dbtRun.memoryLimit` (576Mi) is the pod's limit; DuckDB gets that less
+384Mi, derived at render time (192MB at 576Mi; rendering fails below 448Mi). The request
+is 32Mi on purpose: the pod is the first the kubelet evicts under pressure. Runs are one
+after another, so the budget is the dbt container's. A run that ends out of memory,
+evicted or at its deadline says so, from the pod's status.
+
+**Switching it on.** Set `dbtRun.mode: pod` (and the image to dlt-worker 0.22.0 or newer)
+and move the pin. Then check: the grant job's log names `fairtier-transform:dbt-run`; a
+transformation run logs `dbt runs in pod of Job fairtier-transform/dbt-run-…`; and from a
+run pod, nothing but the catalog, DNS and public 443 answers. **Switching it off:**
+`mode: container`. With `catalogIdentity.enabled: false` the dbt container gets
+`dlt-oidc` again, so rotate it afterwards.
+
+**Self-hosting** needs Kubernetes 1.25 or newer (Pod Security Admission), a CNI that
+enforces NetworkPolicy (k3s does), Lakekeeper with Kubernetes authentication (above), and
+permission to create the second namespace. Packages only over HTTPS: `git@` packages
+don't work.
 
 ## Fleet telemetry (Alloy → central)
 

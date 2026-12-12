@@ -31,6 +31,11 @@
 # box's issuer and binds the tenant slug from the issuer host. The same
 # token authenticates the on-box Lakekeeper catalog (writer principal
 # oidc~admin/dlt-worker, granted by the platform worker).
+{{- $pod := eq .Values.dbtRun.mode "pod" }}
+{{- if not (has .Values.dbtRun.mode (list "pod" "container")) }}
+{{- fail (printf "dbtRun.mode %q: pod or container" .Values.dbtRun.mode) }}
+{{- end }}
+{{- $container := and .Values.dbtContainer.enabled (not $pod) }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -59,7 +64,12 @@ spec:
       # No *_SERVICE_HOST / *_PORT variables: nothing here reads them, and they
       # would show dbt every service of the namespace.
       enableServiceLinks: false
-      {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+      {{- if $pod }}
+      # For the worker's token to the Kubernetes API, mounted in the dlt-worker
+      # container only. Its rights: Jobs and Pods in fairtier-transform
+      # (dbt-run.yaml).
+      serviceAccountName: dlt-worker
+      {{- else if and $container .Values.dbtContainer.catalogIdentity.enabled }}
       # For the token of the dbt container below. An account without any rights.
       serviceAccountName: dlt-dbt
       {{- else }}
@@ -192,9 +202,37 @@ spec:
             # container's cgroup. This is what keeps the run under the memory
             # limit; the limit itself is only the backstop behind it. Full
             # derivation of the number in values.yaml (dbtDuckdbMemoryLimit).
+            {{- if $pod }}
+            # The run pod's DuckDB, derived from its memory limit.
+            - name: DBT_DUCKDB_MEMORY_LIMIT
+              value: {{ include "dlt.dbtRunDuckdbLimit" . | quote }}
+            # Every dbt run in a Job of its own (dbt-run.yaml; dlt-worker's
+            # dbt_job.py). The worker passes these on to the run pod.
+            - name: DBT_RUN_MODE
+              value: pod
+            - name: DBT_RUN_NAMESPACE
+              value: fairtier-transform
+            - name: DBT_RUN_IMAGE
+              value: {{ .Values.image | quote }}
+            - name: DBT_RUN_SERVICE_ACCOUNT
+              value: dbt-run
+            - name: DBT_RUN_TOKEN_AUDIENCE
+              value: {{ include "dlt.catalogAudience" . | quote }}
+            - name: DBT_RUN_LAKEKEEPER_URL
+              value: "http://lakekeeper.{{ .Release.Namespace }}.svc.cluster.local:8181"
+            - name: DBT_RUN_MEMORY_LIMIT
+              value: {{ .Values.dbtRun.memoryLimit | quote }}
+            - name: DBT_RUN_MEMORY_REQUEST
+              value: {{ .Values.dbtRun.memoryRequest | quote }}
+            - name: DBT_RUN_TMP_SIZE
+              value: {{ .Values.dbtRun.tmpSizeLimit | quote }}
+            - name: DBT_RUN_NETWORK_CHECK
+              value: {{ include "dlt.dbtRunNetworkCheck" . | quote }}
+            {{- else }}
             - name: DBT_DUCKDB_MEMORY_LIMIT
               value: {{ .Values.dbtDuckdbMemoryLimit | quote }}
-            {{- if .Values.dbtContainer.enabled }}
+            {{- end }}
+            {{- if $container }}
             # Send dbt runs to the `dbt` container below instead of running
             # them here, where a project could read this container's secrets.
             - name: DBT_RUNNER_ADDR
@@ -337,6 +375,13 @@ spec:
               mountPath: /age
               readOnly: true
             {{- end }}
+            {{- if $pod }}
+            # Where a client of the Kubernetes API looks. In this container
+            # only: the sidecars don't get it.
+            - name: kube-api
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           readinessProbe:
@@ -346,7 +391,7 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 30
             failureThreshold: 3
-        {{- if .Values.dbtContainer.enabled }}
+        {{- if $container }}
         # Runs dbt, which is foreign code: a project's SQL, macros and packages
         # can read every file and every environment variable in here. So it
         # gets only the catalog's address and a way in, and mounts nothing but its
@@ -479,7 +524,7 @@ spec:
         # carries no machine-owned truth, so no PVC.
         - name: pipelines
           emptyDir: {}
-        {{- if .Values.dbtContainer.enabled }}
+        {{- if $container }}
         # On the node's disk, like the root file system it replaces: DuckDB
         # spills here, up to 4GB (DBT_DUCKDB_MAX_TEMP_SIZE). The limit keeps a
         # run from filling the disk the database and the catalog share; a run
@@ -489,7 +534,7 @@ spec:
           emptyDir:
             sizeLimit: {{ .Values.dbtContainer.tmpSizeLimit }}
         {{- end }}
-        {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+        {{- if and $container .Values.dbtContainer.catalogIdentity.enabled }}
         - name: dbt-catalog-token
           projected:
             sources:
@@ -497,6 +542,26 @@ spec:
                   path: token
                   audience: {{ include "dlt.catalogAudience" . | quote }}
                   expirationSeconds: {{ .Values.dbtContainer.catalogIdentity.tokenSeconds }}
+        {{- end }}
+        {{- if $pod }}
+        # The worker's token for the Kubernetes API, what the pod would get
+        # with automountServiceAccountToken, but for one container.
+        - name: kube-api
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3607
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
         {{- end }}
         {{- if .Values.ageCredentials.enabled }}
         # The box age identity (dlt-seed step 4). optional: the pod must

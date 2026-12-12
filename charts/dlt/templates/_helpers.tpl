@@ -129,3 +129,43 @@ Lakekeeper's default, https://kubernetes.default.svc.
 {{- end -}}
 {{- $audience -}}
 {{- end }}
+
+{{/*
+A memory value in MiB: (dict "name" "dbtRun.x" "value" .Values.dbtRun.x).
+Only Mi and Gi, so that what is derived from it is exact.
+*/}}
+{{- define "dlt.mebibytes" -}}
+{{- $value := toString .value -}}
+{{- if regexMatch "^[0-9]+Mi$" $value -}}
+{{- trimSuffix "Mi" $value -}}
+{{- else if regexMatch "^[0-9]+Gi$" $value -}}
+{{- mul (int (trimSuffix "Gi" $value)) 1024 -}}
+{{- else -}}
+{{- fail (printf "%s %q: write it in Mi or Gi, e.g. 576Mi" .name $value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+DuckDB's memory_limit in a run pod: the pod's limit less what dbt, Python and
+DuckDB's own overhead take besides the buffer manager. 384Mi from the largest
+build measured: 515Mi of anonymous memory with DuckDB at 192MB.
+*/}}
+{{- define "dlt.dbtRunDuckdbLimit" -}}
+{{- $mi := int (include "dlt.mebibytes" (dict "name" "dbtRun.memoryLimit" "value" .Values.dbtRun.memoryLimit)) -}}
+{{- if lt $mi 448 -}}
+{{- fail (printf "dbtRun.memoryLimit %s is too small: a run needs about 384Mi besides DuckDB, so at least 448Mi" (toString .Values.dbtRun.memoryLimit)) -}}
+{{- end -}}
+{{- printf "%dMB" (sub $mi 384) -}}
+{{- end }}
+
+{{/*
+The service a run pod must not reach: the workspace database. The runner
+checks that it is refused before it takes the run.
+*/}}
+{{- define "dlt.dbtRunNetworkCheck" -}}
+{{- if .Values.dbtRun.requireNetworkPolicy -}}
+{{- printf "%s:%v" .Values.workspaceDb.host .Values.workspaceDb.port -}}
+{{- else -}}
+off
+{{- end -}}
+{{- end }}
