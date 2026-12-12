@@ -15,9 +15,13 @@ What a backup holds, when it is made and how long it stays:
 | People, their passwords and permissions, service accounts | Pipeline runs and edits after the backup |
 | Pipeline and transformation definitions, schedules, run history | **Passwords and keys of your data sources**, unless you kept the old machine's key ([step 5](#5-the-encryption-key)) |
 | All Gitea repositories with their history: dbt, Rill, pipelines, dlt state | Metrics and logs of the old machine |
+| Other databases in the workspace's PostgreSQL, such as a source database of your own ([step 3](#3-load-the-databases)) | PostgreSQL roles you made yourself, and their passwords. A database that one of them owns loads only once the role exists again |
 
 These have new values after the restore, because the new machine made its own:
 
+- the client ID of the `console` application. Step 4 copies it in, and the
+  console refuses every session from before the restore, so **everyone signs
+  in again**;
 - the DuckFlight token and password, for BI tools and scripts;
 - the client ID and secret of the `lakekeeper` application in Casdoor, for
   programs that open the catalog directly;
@@ -38,6 +42,9 @@ Service accounts that people made in the console keep their secrets.
 - You run the commands as `root` on the new machine, in one `bash` session, from
   top to bottom, one block at a time. Don't go on after an error. The steps build
   on each other, and a later one would hide it.
+- The machine has no `jq`. The blocks here don't use it on the machine itself;
+  the one that needs it runs it inside a pod. Keep it that way if you add a
+  command of your own.
 
 ```bash
 set -uo pipefail
@@ -148,18 +155,23 @@ BACKUP=20260131_024105        # <- the time you chose
 bucket "rm -rf /work/postgres /work/gitea; cd /work && rclone copy --include '/postgres/*/*_$BACKUP.sql.gz' --include '/gitea/*_$BACKUP.tar.gz' \"src:\$S3_BUCKET/backups\" ."
 pg "cd /work && for f in postgres/*/*.sql.gz; do gunzip -c \$f > \${f%.gz}; tail -n 5 \${f%.gz} | grep -q 'PostgreSQL database dump complete' || { echo \"\$f is incomplete\"; exit 1; }; done
     for f in data config; do tar -tzf gitea/gitea_\${f}_$BACKUP.tar.gz > /dev/null; done
-    for d in casdoor openfga lakekeeper gitea workspace workspace_api; do ls -l postgres/\$d/*_$BACKUP.sql; done; ls -l gitea; echo complete"
+    for d in casdoor openfga lakekeeper gitea workspace workspace_api; do ls -l postgres/\$d/*_$BACKUP.sql; done; ls -l gitea
+    echo databases in this backup: \$(ls postgres); echo complete"
 ```
 
-It must end with `complete`. If a file is missing or incomplete, take another
+It must end with `complete`. The line before it names every database in the
+backup. Besides the six above, that can include databases of your own; step 3
+loads those too. Names that end in `_new` or `_restore` are left over from an
+earlier restore and are skipped. If a file is missing or incomplete, take another
 night. Never mix files of two nights: people, permissions and tables refer to
 each other across the databases.
 
 ## 3. Load the databases
 
 Each backup goes into a new, empty database in one transaction. Only when all six
-have loaded do they take over the names, together. The new machine's own
-databases stay as `<name>_new`; the next step needs them.
+of the workspace have loaded do they take over the names, together. The new
+machine's own databases stay as `<name>_new`; the next step needs them, and
+step 8 removes them.
 
 Loading a dump into the database that is already there doesn't work. Its tables
 exist, so the old rows are refused, and `psql` still reports success.
@@ -189,6 +201,45 @@ was the same night, go on with step 4. If you wanted to load another night, use
 the block under [If something is wrong](#if-something-is-wrong) first. Otherwise
 the databases are from one night and Gitea's files from another, and nothing
 reports it. Never drop a `_new` database here: step 4 needs them.
+
+**Other databases.** The backup holds every database of the old machine's
+PostgreSQL, not only the six, for example a source database that a pipeline
+reads. The new machine doesn't have them, so each loads on its own, under its own
+name. One that fails is left out and the others still load:
+
+```bash
+pg 'cd /work
+for f in postgres/*/*.sql; do
+  d=${f#postgres/}; d=${d%%/*}
+  case $d in casdoor|openfga|lakekeeper|gitea|workspace|workspace_api|*_new|*_restore) continue ;; esac
+  if [ -n "$(psql -X -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = \$\$$d\$\$")" ]; then
+    echo "== $d: already here, left alone"; continue
+  fi
+  psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS \"${d}_restore\"" -c "CREATE DATABASE \"${d}_restore\" TEMPLATE template0"
+  if psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d "${d}_restore" -o /dev/null -f "$f" &&
+     psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE \"${d}_restore\" RENAME TO \"$d\""; then
+    echo "== $d: loaded"
+  else
+    psql -X -q -d postgres -c "DROP DATABASE IF EXISTS \"${d}_restore\""
+    echo "== $d: NOT LOADED, see the error above"
+  fi
+done
+echo others done'
+```
+
+Every database it names must say `loaded`. With no other databases in the
+backup it only prints `others done`.
+
+The backup holds the databases but not PostgreSQL's roles. A database that
+belongs to a role you made yourself stops at `role "…" does not exist`. Make the
+role again, with a new password, and run the block again. It leaves alone what
+has already loaded:
+
+```bash
+pg 'psql -X -v ON_ERROR_STOP=1 -d postgres -c "CREATE ROLE \"<role>\" LOGIN PASSWORD \$\$<new password>\$\$"'
+```
+
+Whatever signs in as that role needs the new password.
 
 ## 4. Make the services' own passwords fit again
 
@@ -302,6 +353,20 @@ kf get pvc -o name | grep -v -e gitea -e postgresql | xargs -r kubectl -n fairti
 
 ## 7. Start again
 
+Casdoor and Gitea come first, and the others only once they answer. Started all
+at once, workspace-api asks Casdoor for its keys before Casdoor answers, and Rill
+and the pipeline worker try to clone from Gitea before Gitea answers. Rill can
+then start with an empty project (step 8 checks for it). PostgreSQL has been
+running throughout.
+
+```bash
+kf scale deployment casdoor --replicas=1
+kf scale statefulset gitea --replicas=1
+for a in statefulset/postgresql deployment/casdoor statefulset/gitea; do kf rollout status "$a" --timeout=600s; done
+```
+
+Each of the three must report that it has rolled out. Then the rest:
+
 ```bash
 for a in $(kf get deployments,statefulsets -o name); do kf scale "$a" --replicas=1; done
 for a in $(kf get deployments,statefulsets -o name); do kf rollout status "$a" --timeout=600s; done
@@ -357,30 +422,81 @@ It must say `new bucket key accepted` for every warehouse. If it says `STOP`
 or the line is missing for one, the catalog can't read the bucket yet. Look at
 `kf logs deployment/lakekeeper` and run the block again.
 
-Catalogs and DuckFlight keep answers for a while, so restart DuckFlight:
+Catalogs and DuckFlight keep answers for a while, so restart DuckFlight.
+Restart workspace-api with it, so that it reads Casdoor's keys again:
 
 ```bash
-kf rollout restart deployment duckflight
-kf rollout status deployment duckflight --timeout=300s
+kf rollout restart deployment duckflight workspace-api
+for a in duckflight workspace-api; do kf rollout status deployment "$a" --timeout=300s; done
 ```
 
 ## 8. Check, and enter what is missing
 
-1. Sign in to the console. Open a table and count its rows.
+First check that Rill and the pipeline worker cloned their repositories. If one
+of them started while Gitea didn't answer, its project can stay empty without
+any error, and it still reports itself as in step with Gitea:
+
+```bash
+for p in rill-0:git-restore rill-viewer-0:git-restore dlt-worker-0:git-restore dlt-worker-0:pipelines-restore; do
+  kf get pod "${p%%:*}" > /dev/null 2>&1 || { echo "$p: no pod"; continue; }
+  if kf logs "${p%%:*}" -c "${p#*:}" | grep 'adopted existing directory' > /dev/null; then
+    echo "$p: cloned"
+  else
+    echo "$p: NOT CLONED"
+  fi
+done
+```
+
+Every line must say `cloned`. `no pod` for `dlt-worker-0` is fine while the
+workspace has no pipeline. For a line that says `NOT CLONED`, remove that pod's
+disk and the pod. The disk only holds a copy of a repository in Gitea, and this
+copy is empty. The pod clones again when it starts:
+
+```bash
+pod=rill-0 disk=project-rill-0   # rill-viewer-0 project-rill-viewer-0, or dlt-worker-0 state-dlt-worker-0
+kf delete pvc "$disk" --wait=false
+kf delete pod "$pod" --wait
+kf wait --for=condition=Ready "pod/$pod" --timeout=600s
+```
+
+If the pod stays `Pending` because its disk is still being deleted, delete the
+pod once more. When only `pipelines-restore` says `NOT CLONED`, deleting the pod
+is enough: that copy isn't on a disk. Then run the check again.
+
+Then:
+
+1. Sign in to the console. Everyone has to sign in again. Open a table and
+   count its rows.
 2. For every pipeline and connection on the list of step 5, enter the password
    again and save. For Google sources, connect the account again.
 3. Run one pipeline by hand. It continues from the state of the backup.
 4. Open a dashboard, and one repository in Gitea.
 5. Give people and tools the [new values](#what-comes-back).
-6. Make a backup now: `kubectl -n fairtier-system create job --from=cronjob/box-backup backup-after-restore`
+
+When all of that works, remove the empty databases the machine made for itself.
+Left in place, every backup would carry them:
+
+```sh
+for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
+  kf exec postgresql-0 -c postgresql -- psql -U postgres -c "DROP DATABASE IF EXISTS ${d}_new" -c "DROP DATABASE IF EXISTS ${d}_restore"
+done
+```
+
+Then make a backup now:
+`kubectl -n fairtier-system create job --from=cronjob/box-backup backup-after-restore`
 
 ### If something is wrong
 
 The backup in the bucket is still there, so you can do it again. Run step 1, put
 the new machine's databases back, and go on with step 2. The first command
-removes what an unfinished step 3 left behind:
+removes the other databases that step 3 loaded, and the second what an
+unfinished step 3 left behind:
 
 ```sh
+others=$(kf exec postgresql-0 -c postgresql -- psql -U postgres -tA -c "SELECT datname FROM pg_database
+  WHERE NOT datistemplate AND datname NOT IN ('postgres', 'casdoor', 'openfga', 'lakekeeper', 'gitea', 'workspace', 'workspace_api')
+  AND datname !~ '_(new|restore)\$'")
+for d in $others; do kf exec postgresql-0 -c postgresql -- psql -U postgres -c "DROP DATABASE \"$d\""; done
 for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
   kf exec postgresql-0 -c postgresql -- psql -U postgres -c "DROP DATABASE IF EXISTS ${d}_restore"
 done
@@ -390,14 +506,7 @@ done | kf exec -i postgresql-0 -c postgresql -- psql -U postgres -v ON_ERROR_STO
 ```
 
 Run it once. Changes made after the restore are lost when you go on. If it says
-`database "casdoor_new" does not exist`, step 3 never finished: go on with step 2.
-
-### When all is well
-
-Remove the empty databases the machine made for itself:
-
-```sh
-for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
-  kf exec postgresql-0 -c postgresql -- psql -U postgres -c "DROP DATABASE ${d}_new" -c "DROP DATABASE IF EXISTS ${d}_restore"
-done
-```
+`database "casdoor_new" does not exist`, step 3 never finished, or step 8 has
+already removed the `_new` databases: go on with step 2 either way. Since step 4,
+the loaded databases hold the new machine's own passwords, and step 4 copies
+them from there.
