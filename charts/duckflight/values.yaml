@@ -200,7 +200,8 @@ otel:
   endpoint: alloy.observability.svc.cluster.local:4317
   insecure: true
 
-# Read-only sessions are off here. They serve the SQL of a person's agent
-# (workspace-api's MCP endpoint) and come on with charts/root `mcpEnabled`,
+# Read-only sessions are off in this file. They serve the SQL of a person's
+# agent (workspace-api's MCP endpoint) and come on with charts/root `mcpEnabled`
+# (on since 2026-12),
 # which adds values-agent-sql.yaml on top of this file and the token Secret
 # from agent-token/.

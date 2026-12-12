@@ -138,7 +138,7 @@ pipelineRun:
   retryBaseDelaySeconds: 30
 
 # The workspace-api MCP endpoint (charts/workspace-api values `mcp.enabled`,
-# which says what it serves and why it is off). true also gives DuckFlight a
+# which says what it serves). true also gives DuckFlight a
 # second, read-only engine for agent SQL (charts/duckflight/values-agent-sql.yaml)
 # and has a Job make its token on the machine (charts/duckflight/agent-token).
 # The engine takes a quarter of DuckFlight's memory share. Going back to false
@@ -149,7 +149,13 @@ pipelineRun:
 # is the revision each box pins. A per-box opt-in would be the box-root
 # fixed-point parameter orphanSweepMaxDeletes uses, and is not built
 # because no box needs one yet.
-mcpEnabled: false
+#
+# ON since 2026-12, for the operator's own development and testing of the
+# endpoint on the demo workspace, which was then the whole fleet. Every box
+# provisioned from this tree gets it too, with agent SQL on the read-only
+# engine. false is the rollback; tokens stay in the database and work again
+# when it is turned back on.
+mcpEnabled: true
 
 # The box-hosted workspace Console (charts/console) — the split Console's
 # workspace half, served at
