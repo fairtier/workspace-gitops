@@ -429,9 +429,10 @@ dbtContainer:
   #
   # dbt then gets describe, select and create on the warehouse: it reads every
   # table, makes namespaces and tables, and may change and drop what it made.
-  # It can't touch the warehouse, nor the tables a pipeline made. But it can
-  # make a namespace or table first that a pipeline writes into later, and then
-  # owns that (ARCHITECTURE.md#what-the-dbt-container-does-not-stop).
+  # It can't touch the warehouse, nor a table a pipeline made in a namespace
+  # dbt doesn't own. But it can make a namespace or table first that a
+  # pipeline writes into later, and then owns that
+  # (ARCHITECTURE.md#what-the-dbt-container-does-not-stop).
   catalogIdentity:
     enabled: false
     # Empty: lakekeeper.<namespace>.svc, which charts/root/templates/
