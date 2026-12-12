@@ -147,7 +147,9 @@ pipelineRun:
 # It also turns on OAuth sign-in to /mcp for claude.ai: workspace-api's seed
 # registers the claude-ai client on the workspace's Casdoor and /mcp accepts
 # that client's tokens only. Registration on Casdoor stays closed either way
-# (ARCHITECTURE.md, "OAuth sign-in to /mcp").
+# (ARCHITECTURE.md, "OAuth sign-in to /mcp"). true needs a workspace-api image
+# of at least its mcp.oauthMinImage: the chart refuses to render otherwise.
+# false deletes the claude-ai client.
 # Passed down as a helm parameter rather than gating an Application, because the
 # deployments are on anyway. Fleet-wide like the gates above: per-BOX rollout
 # is the revision each box pins. A per-box opt-in would be the box-root

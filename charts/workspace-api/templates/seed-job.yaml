@@ -244,40 +244,55 @@ spec:
                 fi
                 echo "console application converged (redirects + tokenFormat)"
               fi
-              {{- if .Values.mcp.enabled }}
+              {{- if eq (toString (.Values.mcp).enabled) "true" }}
 
               # --- claude.ai: the one OAuth client of /mcp ----------------
-              # workspace-api docs/mcp.md "OAuth sign-in". Registration on
-              # this Casdoor stays CLOSED (the organization's dcrPolicy):
-              # with it open, anyone could register a client with a redirect
-              # of their own and collect a code from a person who is already
-              # signed in, without a click. Instead the workspace registers
-              # claude.ai here, under the client ID claude.ai publishes, its
-              # client ID metadata document URL. Casdoor 4.29 uses an
-              # application whose client ID is that URL without fetching the
-              # document or asking dcrPolicy (it must not carry the "cimd"
-              # tag for that). The person enters the client ID in claude.ai's
-              # custom connector dialog ("Your own OAuth client", no secret):
-              # with registration closed Casdoor's metadata says it reads no
-              # metadata documents, so claude.ai does not pick its own.
+              # workspace-api docs/mcp.md "OAuth sign-in"; ARCHITECTURE.md
+              # "OAuth sign-in to /mcp". Registration on this Casdoor stays
+              # CLOSED (the organization's dcrPolicy): with it open, anyone
+              # could register a client with a redirect of their own and
+              # collect a code from a person who is already signed in, without
+              # a click. Instead the workspace registers claude.ai here, under
+              # the client ID claude.ai publishes, its client ID metadata
+              # document URL. Casdoor 4.29 uses an application whose client ID
+              # is that URL without fetching the document or asking dcrPolicy
+              # (it must not carry the "cimd" tag for that). claude.ai picks it
+              # by itself: the metadata at the identity host's RFC 8414 path,
+              # served by workspace-api (ingress-auth-metadata.yaml), advertises
+              # client ID metadata documents, which Casdoor's own does only
+              # while registration is open.
               #   - redirect: claude.ai's callback only, as an anchored
               #     expression (see the console's above);
               #   - customScopes: Casdoor asks the person to consent before it
-              #     issues the first code for a workspace scope, on every
-              #     sign-in path, so a sign-in nobody sees cannot mint the
-              #     first token. Casdoor asks once per person;
-              #   - tag "dcr": the client signs people in and nothing else
-              #     (no admin API, not in Casdoor's CORS list); type "MCP"
-              #     keeps it out of Lakekeeper's audiences (audience-sync);
-              #   - workspace-api accepts /mcp tokens from this client ID
-              #     only (MCP_OAUTH_ALLOWED_CLIENTS in the deployment);
+              #     issues a code for a request naming workspace:read or
+              #     workspace:write, on every sign-in path, once per person.
+              #     It reads the request's scope on spaces only, so another
+              #     spelling (comma-joined, "+", a regular expression) gets a
+              #     code without consent; its token then carries that spelling
+              #     verbatim, which /mcp refuses or grants nothing to
+              #     (workspace-api#90). Hence NO `scopes` list, pinned empty
+              #     here: with one, Casdoor expands a regular expression such
+              #     as "workspace:.*" into clean workspace scopes AFTER the
+              #     consent check, and the token is indistinguishable from a
+              #     consented one (tried on 4.29.0);
+              #   - tag "dcr" is load-bearing: Casdoor lets any application
+              #     ask for a token for any `resource` (4.29 has no per-
+              #     application restriction), and the tag confines what such a
+              #     token reaches on Casdoor itself to /api/userinfo, /api/user,
+              #     /api/mcp, /api/login/oauth and /api/server/; untagged, it
+              #     would administer the organization. Type "MCP" keeps it out
+              #     of Lakekeeper's audiences (audience-sync), and /mcp accepts
+              #     its tokens only for /mcp (aud) from this client ID
+              #     (MCP_OAUTH_ALLOWED_CLIENTS in the deployment);
               #   - sign-in like the Console's: its providers and password
               #     switch are copied on every sync, so a member of a managed
               #     workspace signs in through the same federation provider.
               #     The provider the control plane attaches to the console
               #     after a box's first sync arrives here at the next one.
-              # The secret is random and never used: claude.ai is a public
-              # client and redeems its code with PKCE.
+              # Converged on every sync, every field below compared, so a
+              # change made in Casdoor's UI (a scopes list, another redirect)
+              # is reverted. The secret is random and never used: claude.ai is
+              # a public client and redeems its code with PKCE.
               MCP_CLIENT_ID="https://claude.ai/oauth/mcp-oauth-client-metadata"
               MCP_CALLBACK_RE='^https://claude\.ai/api/mcp/auth_callback$'
               console=$(curl -sf -u "$API_ID:$API_SECRET" \
@@ -285,19 +300,21 @@ spec:
               app=$(curl -sf -u "$API_ID:$API_SECRET" \
                 "$CASDOOR/api/get-application?id=admin/claude-ai" | jq -c '.data')
               if [ "$app" = "null" ]; then
-                app=$(jq -nc --arg org "{{ .Values.slug }}" '{
-                  owner: "admin", name: "claude-ai", organization: $org,
-                  cert: ("cert-" + $org)
-                }')
+                app='{}'
                 action=add-application
               else
                 action="update-application?id=admin/claude-ai"
               fi
               desired=$(echo "$app" | jq -c \
                 --argjson console "$console" \
+                --arg org "{{ .Values.slug }}" \
                 --arg clientId "$MCP_CLIENT_ID" \
                 --arg callbackRe "$MCP_CALLBACK_RE" \
                 '. + {
+                  owner: "admin",
+                  name: "claude-ai",
+                  organization: $org,
+                  cert: ("cert-" + $org),
                   displayName: "Claude (claude.ai)",
                   description: "claude.ai connectors to the MCP endpoint of this workspace",
                   category: "Agent",
@@ -306,6 +323,7 @@ spec:
                   clientId: $clientId,
                   grantTypes: ["authorization_code", "refresh_token"],
                   redirectUris: [$callbackRe],
+                  scopes: [],
                   customScopes: [
                     {scope: "workspace:read", displayName: "Read this workspace",
                      description: "Query its tables and read its pipelines, runs, workflows and repositories"},
@@ -321,9 +339,19 @@ spec:
                   enablePassword: ($console.enablePassword // false),
                   signinMethods: []
                 }')
-              key='{t: .tags, c: .clientId, g: .grantTypes, r: .redirectUris, s: [.customScopes[]? | .scope],
-                    f: .tokenFormat, e: .expireInHours, x: .refreshExpireInHours, a: .enableAutoSignin,
-                    p: [.providers[]? | .name], w: .enablePassword, y: .type}'
+              # Every field set above. signinMethods is stored empty so that
+              # Casdoor derives it from the enable* switches, and a read
+              # returns the derived list: compared as "offers a password"
+              # (see the control plane's attachProvider for why it is never
+              # written back as read).
+              key='{o: .owner, n: .name, org: .organization, cert: .cert, dn: .displayName, d: .description,
+                    cat: .category, y: .type, t: .tags, c: .clientId, g: .grantTypes, r: .redirectUris,
+                    sc: (.scopes // []), cs: [.customScopes[]? | {scope, displayName, description}],
+                    f: .tokenFormat, e: .expireInHours, x: .refreshExpireInHours,
+                    su: .enableSignUp, a: .enableAutoSignin, w: .enablePassword,
+                    p: [.providers[]? | del(.provider)],
+                    pw: (if (.signinMethods // []) == [] then .enablePassword
+                         else ([.signinMethods[].name] | index("Password") != null) end)}'
               if [ "$action" != "add-application" ] && \
                  [ "$(echo "$app" | jq -cS "$key")" = "$(echo "$desired" | jq -cS "$key")" ]; then
                 echo "claude-ai application already converged"
@@ -340,6 +368,30 @@ spec:
                   exit 1
                 fi
                 echo "claude-ai application converged"
+              fi
+              {{- else }}
+
+              # --- claude.ai client removed while /mcp is off ---------------
+              # Nothing accepts its tokens then, and a registered client with
+              # a live redirect is an open door for no purpose. Deleted, not
+              # disabled: the branch above recreates it, under the same client
+              # ID, when mcpEnabled is turned on again. Consents people gave
+              # stay on their accounts and count again then.
+              app=$(curl -sf -u "$API_ID:$API_SECRET" \
+                "$CASDOOR/api/get-application?id=admin/claude-ai" | jq -c '.data')
+              if [ "$app" = "null" ]; then
+                echo "claude-ai application absent"
+              else
+                resp=$(curl -sf -u "$API_ID:$API_SECRET" \
+                  -H "Content-Type: application/json" \
+                  -d "$app" \
+                  "$CASDOOR/api/delete-application")
+                status=$(echo "$resp" | jq -r '.status')
+                if [ "$status" != "ok" ]; then
+                  echo "claude-ai application delete failed: $resp" >&2
+                  exit 1
+                fi
+                echo "claude-ai application deleted (mcp.enabled is off)"
               fi
               {{- end }}
           env:
