@@ -3,8 +3,16 @@
 slug: ""
 baseDomain: "fairtier.com"
 
-# Image pin mirrors the central Casdoor. No :latest.
-image: casbin/casdoor:3.153.0
+# Image pin mirrors the central Casdoor. No :latest. Exactly 4.29.0, not a
+# later 4.x: from 4.30.0 the image also contains code under the Casdoor
+# Enterprise License (`ee/`), which the exit story cannot carry.
+# 3.153.0 -> 4.29.0 (2026-12): a fresh database gives built-in/admin no
+# password until somebody sets one, so the Deployment now passes
+# initAdminPassword from Secret casdoor-builtin-admin, which the seed creates
+# before Casdoor first starts (templates/seed-job.yaml step 2b). Going back to
+# 3.153.0 on a database 4.29.0 has touched works; ARCHITECTURE.md,
+# "Casdoor 3.153.0 -> 4.29.0", has the order and the checks.
+image: casbin/casdoor:4.29.0
 initImage: postgres:17-alpine
 # kubectl + curl + jq + bash for the seed Job (same pin as gitea/values.yaml).
 seedImage: alpine/k8s:1.36.4
