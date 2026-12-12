@@ -21,7 +21,7 @@ auth:
 resources:
   # Lower than values.yaml's 60%, because a second engine costs more than its
   # buffer pool. memoryLimit bounds only DuckDB's buffer memory; each engine
-  # also has its own threads (DuckFlight 0.4.0 runs the read-only one with
+  # also has its own threads (DuckFlight 0.4.0 and later run the read-only one with
   # resources.maxThreads too: it has no thread setting of its own), allocator
   # caches, extension and Iceberg metadata state, and result streams, and there
   # is no GOMEMLIMIT and no result cap. values.yaml records 350-400MiB on top of
