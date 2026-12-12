@@ -73,7 +73,16 @@ spec:
                     echo "WARNING: Casdoor application query failed — not touching audiences" >&2
                     exit 0
                   }
-                  ids=$(printf '%s' "$resp" | jq -r '.data[]?.clientId // empty' | sort -u | paste -sd, -)
+                  # Not the applications of MCP clients (type "MCP"): the
+                  # claude.ai client workspace-api's seed registers, and any
+                  # a client registers for itself should someone open the
+                  # organization's dynamic client registration (Casdoor
+                  # gives those the type too). Listing them would make
+                  # Lakekeeper accept tokens issued to an agent's client,
+                  # and with registration open let a stranger restart
+                  # Lakekeeper on every tick. None needs the catalog: /mcp's
+                  # tokens are issued for /mcp.
+                  ids=$(printf '%s' "$resp" | jq -r '.data[]? | select(.type != "MCP") | .clientId // empty' | sort -u | paste -sd, -)
 
                   # An empty list means the API call went wrong (the org
                   # always has the seeded apps) — never wipe the audiences.

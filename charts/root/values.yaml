@@ -144,6 +144,10 @@ pipelineRun:
 # The engine takes a quarter of DuckFlight's memory share. Going back to false
 # removes the engine and deletes the token; true again makes a new one. Until
 # the token exists, agents get no SQL and everything else works.
+# It also turns on OAuth sign-in to /mcp for claude.ai: workspace-api's seed
+# registers the claude-ai client on the workspace's Casdoor and /mcp accepts
+# that client's tokens only. Registration on Casdoor stays closed either way
+# (ARCHITECTURE.md, "OAuth sign-in to /mcp").
 # Passed down as a helm parameter rather than gating an Application, because the
 # deployments are on anyway. Fleet-wide like the gates above: per-BOX rollout
 # is the revision each box pins. A per-box opt-in would be the box-root
