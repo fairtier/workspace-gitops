@@ -1504,7 +1504,8 @@ still needs an explicit check.
   Lakekeeper vending temporary R2 credentials, same as box DuckFlight —
   but through the DuckDB/iceberg-extension build *bundled in the Rill
   image*, which is DuckDB 1.5.5 while DuckFlight is on 2.0.1 (DuckFlight
-  0.5.0 keeps writing Iceberg format v2, which 1.5.5 reads). The
+  0.5.0 keeps writing Iceberg format v2, which 1.5.5 should read; not yet
+  checked from Rill). The
   0.87 → 0.91 line change DOES move that build, so this is the first time
   the re-check is about new extension code rather than a repackaging.
   Check:

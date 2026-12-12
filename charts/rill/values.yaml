@@ -4,9 +4,11 @@ slug: ""
 baseDomain: "fairtier.com"
 
 # v0.92.2 — the last patch on the 0.92 line. Same engine as v0.91.3: DuckDB
-# 1.5.5 (duckdb-go v2.10505.0). DuckFlight is on DuckDB 2.0.1 since 0.5.0;
-# Rill on 1.5.5 still reads what it writes, because DuckFlight's tables stay
-# Iceberg format v2. Rill on DuckDB 2.0 is the LAST step of the 2.0
+# 1.5.5 (duckdb-go v2.10505.0). DuckFlight is on DuckDB 2.0.1 since 0.5.0:
+# its tables stay Iceberg format v2, so Rill on 1.5.5 should still read them
+# (not yet checked from Rill). On a partition-evolved table the two disagree
+# until the repair script has run: DuckFlight shows rows a 1.5 DELETE removed,
+# Rill still hides them. Rill on DuckDB 2.0 is the LAST step of the 2.0
 # migration, after DuckFlight/dlt-worker/dbt.
 #
 # Checked before pinning v0.92.2: the `rill start` flags and the "Deploy"
