@@ -4,10 +4,12 @@ slug: ""
 baseDomain: "fairtier.com"
 
 # v0.92.2 — the last patch on the 0.92 line. Same engine as v0.91.3: DuckDB
-# 1.5.5 (duckdb-go v2.10505.0), one patch behind DuckFlight's 1.5.6, so the
-# duckdb connector SQL in configmap.yaml runs on the build it was validated
-# on. Rill on DuckDB 2.0 is the LAST step of the 2.0 migration, after
-# DuckFlight/dlt-worker/dbt.
+# 1.5.5 (duckdb-go v2.10505.0). DuckFlight is on DuckDB 2.0.1 since 0.5.0:
+# its tables stay Iceberg format v2, so Rill on 1.5.5 should still read them
+# (not yet checked from Rill). On a partition-evolved table the two disagree
+# until the repair script has run: DuckFlight shows rows a 1.5 DELETE removed,
+# Rill still hides them. Rill on DuckDB 2.0 is the LAST step of the 2.0
+# migration, after DuckFlight/dlt-worker/dbt.
 #
 # Checked before pinning v0.92.2: the `rill start` flags and the "Deploy"
 # button the rill-deploy-shim intercepts are unchanged from v0.91.3. 0.92.2
