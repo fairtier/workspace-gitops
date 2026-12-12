@@ -134,7 +134,7 @@ baseDomain: "fairtier.com"
 # 0.15.1 is deps only: vite 8 in place of the rolldown-vite alias, and
 # @sentry/vue 11 with every data category set explicitly, no wider than
 # before. 0.15.0 is a clean rollback.
-image: "ghcr.io/fairtier/console:0.15.1"
+image: "ghcr.io/fairtier/console:0.16.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
