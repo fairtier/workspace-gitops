@@ -337,21 +337,50 @@ spec:
                   enableAutoSignin: false,
                   providers: ($console.providers // []),
                   enablePassword: ($console.enablePassword // false),
-                  signinMethods: []
+                  enableCodeSignin: false,
+                  enableWebAuthn: false,
+                  # Stored explicitly: an empty list makes Casdoor derive one
+                  # on every read, and a method added in its UI ("Device
+                  # login", which /api/device-auth checks) would then not show
+                  # as drift. This is the list Casdoor derives from the
+                  # switches above.
+                  signinMethods: ((if ($console.enablePassword // false)
+                                   then [{name: "Password", displayName: "Password", rule: "All"}]
+                                   else [] end)
+                                  + [{name: "Face ID", displayName: "Face ID", rule: "None"}]),
+                  # Pinned off or empty: each widens who signs in through this
+                  # client or where its codes, tokens or page content go.
+                  # The seed owns the application: change it in this chart.
+                  enableGuestSignin: false,
+                  isShared: false,
+                  orgChoiceMode: "",
+                  tokenAttributes: [],
+                  tokenFields: [],
+                  forcedRedirectOrigin: "",
+                  samlReplyUrl: "",
+                  signinUrl: "",
+                  signupUrl: "",
+                  forgetUrl: "",
+                  enableCustomScript: false,
+                  headerHtml: "",
+                  ipRestriction: ""
                 }')
-              # Every field set above. signinMethods is stored empty so that
-              # Casdoor derives it from the enable* switches, and a read
-              # returns the derived list: compared as "offers a password"
-              # (see the control plane's attachProvider for why it is never
-              # written back as read).
+              # Every field set above, compared as stored (signinMethods
+              # included, by name and rule). Read-back normalisation: Casdoor
+              # returns null for an empty list.
               key='{o: .owner, n: .name, org: .organization, cert: .cert, dn: .displayName, d: .description,
                     cat: .category, y: .type, t: .tags, c: .clientId, g: .grantTypes, r: .redirectUris,
                     sc: (.scopes // []), cs: [.customScopes[]? | {scope, displayName, description}],
                     f: .tokenFormat, e: .expireInHours, x: .refreshExpireInHours,
                     su: .enableSignUp, a: .enableAutoSignin, w: .enablePassword,
+                    cd: .enableCodeSignin, wa: .enableWebAuthn,
                     p: [.providers[]? | del(.provider)],
-                    pw: (if (.signinMethods // []) == [] then .enablePassword
-                         else ([.signinMethods[].name] | index("Password") != null) end)}'
+                    sm: [.signinMethods[]? | {name, rule}],
+                    gs: .enableGuestSignin, sh: .isShared, oc: (.orgChoiceMode // ""),
+                    ta: (.tokenAttributes // []), tf: (.tokenFields // []),
+                    fr: (.forcedRedirectOrigin // ""), sr: (.samlReplyUrl // ""),
+                    si: (.signinUrl // ""), sg: (.signupUrl // ""), fg: (.forgetUrl // ""),
+                    js: .enableCustomScript, hh: (.headerHtml // ""), ip: (.ipRestriction // "")}'
               if [ "$action" != "add-application" ] && \
                  [ "$(echo "$app" | jq -cS "$key")" = "$(echo "$desired" | jq -cS "$key")" ]; then
                 echo "claude-ai application already converged"
