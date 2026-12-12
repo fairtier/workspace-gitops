@@ -167,13 +167,15 @@ resources:
   # value the container reached all week. 96Mi covers that max with margin.
   # Net-neutral sizing rule: charts/argocd/templates/helmchartconfig.yaml.
   #
-  # Agent access (charts/root mcpEnabled) does not raise this limit: its
-  # read-only engine takes a quarter of the share out of it
-  # (values-agent-sql.yaml), so while it is on the editor's engine has 691MiB
+  # Agent access (charts/root mcpEnabled) does not raise this limit. It adds a
+  # second engine whose buffers are taken out of the share (memoryLimit drops
+  # to 55%, a quarter of it for agents) but whose threads, caches and result
+  # streams are not bounded by it, so values-agent-sql.yaml lowers the share
+  # to leave room for them: while it is on, the editor's engine has 633MiB
   # instead of 921MiB and large editor queries fail sooner. Kept at 1536Mi on
   # purpose while the demo machine has 4 GB (2.8Gi allocatable, 87% of it
-  # already requested); 2Gi gives the editor its 921MiB back on a machine with
-  # the memory to spare.
+  # already requested); 2Gi gives both engines more on a machine with the
+  # memory to spare.
   requests:
     cpu: 25m
     memory: 96Mi

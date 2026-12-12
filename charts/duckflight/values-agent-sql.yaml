@@ -18,12 +18,24 @@ auth:
     name: duckflight-agent-token
     key: token
 
+resources:
+  # Lower than values.yaml's 60%, because a second engine costs more than its
+  # buffer pool. memoryLimit bounds only DuckDB's buffer memory; each engine
+  # also has its own threads (DuckFlight 0.4.0 runs the read-only one with
+  # resources.maxThreads too: it has no thread setting of its own), allocator
+  # caches, extension and Iceberg metadata state, and result streams, and there
+  # is no GOMEMLIMIT and no result cap. values.yaml records 350-400MiB on top of
+  # the buffers under full load with ONE engine; at 60% the editor at full load
+  # plus two agent scans came to about 1.4-1.5GiB against the 1536Mi limit, and
+  # an OOM kill drops every session. 55% of 1536Mi is 844MiB of buffers: 633MiB
+  # for the normal engine (921MiB while agent access is off) and 211MiB for
+  # agents, which leaves about 690MiB of the limit for everything else.
+  memoryLimit: "55%"
+
 readOnly:
   # No memoryLimit here: the agents' engine then gets a quarter of
-  # resources.memoryLimit and of tempDir.maxMiB, taken out of them and not
-  # added, so the pod stays as far below its limit as before. At 1536Mi that
-  # is 691MiB for the normal engine (921MiB while this is off) and 230MiB for
-  # agents. With resources.limits.memory at 2Gi the normal engine keeps 921MiB;
+  # resources.memoryLimit above and of tempDir.maxMiB, taken out of them and
+  # not added. With resources.limits.memory at 2Gi both engines get more;
   # worth it on a machine that has the memory to spare.
   poolSize: 2
   # s3://<this machine's bucket>/ and nothing else; the default is every
