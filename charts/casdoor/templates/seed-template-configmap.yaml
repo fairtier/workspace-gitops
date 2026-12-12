@@ -69,6 +69,7 @@ data:
           "enablePassword": {{ $app.enablePassword }},
           "enableSignUp": false,
           "grantTypes": {{ toJson $app.grantTypes }},
+          "tags": {{ toJson ($app.tags | default list) }},
           "redirectUris": ["https://{{ $app.host }}.{{ $domain }}{{ $app.callbackPath }}"],
           "tokenFormat": "JWT",
           "expireInHours": 168,
