@@ -124,22 +124,16 @@ spec:
             # token until it knows which issuer and client to ask, and only
             # this box knows. A PKCE public-client id is public by design,
             # so the id — never the secret — is what goes in the document.
+            # It is also the audience a Console token must carry: tokens this
+            # box's Casdoor mints for rill, duckflight or the dlt-worker are
+            # refused on the public mux. workspace-api >= 0.40.0 enforces
+            # that by itself; AUTH_EXPECTED_AUDIENCES would only add further
+            # audiences, and this chart sets none.
             - name: WORKSPACE_CONSOLE_CLIENT_ID
               valueFrom:
                 secretKeyRef:
                   name: console-oidc
                   key: client-id
-            {{- if .Values.enforceConsoleAudience }}
-            # Refuse tokens minted for this box's OTHER Casdoor apps (rill,
-            # duckflight, the dlt-worker). Same issuer, same org, same user —
-            # only the audience separates a Console session from a token
-            # handed to different software. Public mux only.
-            - name: AUTH_EXPECTED_AUDIENCES
-              valueFrom:
-                secretKeyRef:
-                  name: console-oidc
-                  key: client-id
-            {{- end }}
 
             # --- Box-local "Sign in with Google" (0.16.0) ----------------
             # The consent flow terminates on THIS box: a cut-over tenant
