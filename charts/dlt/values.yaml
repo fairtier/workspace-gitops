@@ -479,7 +479,9 @@ dbtContainer:
 # Rolling back to container: set it here, then rotate dlt-oidc if
 # catalogIdentity is off, because the dbt container gets the client again.
 dbtRun:
-  mode: container
+  # pod since 2026-12-13: demo green on container mode with workspace-api 0.41.0
+  # schemas (marts, staging imported).
+  mode: pod
   # The run pod's limit. Runs are one after another, so this is the same
   # budget as the dbt container's. DuckDB gets this less 384Mi
   # (dlt.dbtRunDuckdbLimit): 576Mi gives 192MB, as dbtDuckdbMemoryLimit.
