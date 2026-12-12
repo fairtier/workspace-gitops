@@ -250,7 +250,7 @@ spec:
                   echo "WARNING: built-in/admin login failed with both stored and default password — manual check needed" >&2
                 fi
 
-                # --- 6. converge org.languages + org admin email -----------
+                # --- 6. converge org.languages, dcrPolicy + org admin email -
                 # Casdoor's login page renders the "Languages" signin item as
                 # `organizationObj.languages.length` and CRASHES (null.length)
                 # when languages is null — blocking EVERY browser OIDC login
@@ -277,6 +277,26 @@ spec:
                       echo "WARNING: could not read org $org_id to set languages" >&2
                     fi
                   fi
+                  {{- if eq (toString .Values.mcpOAuth) "true" }}
+                  # Dynamic client registration for /mcp's OAuth sign-in
+                  # (values.yaml mcpOAuth). Only the built-in admin may change
+                  # it: Casdoor keeps an organization admin's dcrPolicy as it
+                  # was. Opened, never closed here.
+                  dcr=$(curl -s -b /tmp/casjar "$CAS/api/get-organization?id=$org_id" | jq -r '.data.dcrPolicy // ""' 2>/dev/null || echo "")
+                  if [ "$dcr" = "open" ]; then
+                    echo "org dynamic client registration already open"
+                  else
+                    ob=$(curl -s -b /tmp/casjar "$CAS/api/get-organization?id=$org_id" | jq -c '.data | .dcrPolicy="open"' 2>/dev/null)
+                    if [ -n "$ob" ] && [ "$ob" != "null" ]; then
+                      st=$(curl -s -b /tmp/casjar -X POST "$CAS/api/update-organization?id=$org_id" \
+                        -H 'Content-Type: application/json' -d "$ob" | jq -r '.status // "error"' 2>/dev/null || echo error)
+                      echo "org dynamic client registration opened: $st"
+                      [ "$st" = "ok" ] || echo "WARNING: could not open dynamic client registration on $org_id" >&2
+                    else
+                      echo "WARNING: could not read org $org_id to open dynamic client registration" >&2
+                    fi
+                  fi
+                  {{- end }}
                   # email must ALSO be marked verified: oauth2-proxy rejects an
                   # unverified email claim (500 "isn't verified"). The box
                   # assigns this synthetic admin@... address itself (no SMTP /

@@ -43,6 +43,8 @@ resources:
 #
 # Per entry:
 #   host/callbackPath  → redirectUris: https://<host>.customer-<slug>.<baseDomain><callbackPath>
+#                        (no host: no redirect URI, for an application nobody
+#                        signs in through)
 #   credentialsSecret  → Secret (keys client-id/client-secret) the seed reads
 #                        the OIDC client pair from
 #   tags               → Casdoor application tags. ["dcr"] for an application
@@ -124,3 +126,32 @@ initDataApplications:
     enablePassword: false
     credentialsSecret: rill-iceberg-secrets
     generated: true
+  # workspace-api's client for token introspection (RFC 7662): /mcp asks
+  # Casdoor whether an OAuth access token is still active. It needs nothing
+  # else, hence "dcr". Every application here signs with cert-<slug>, the
+  # Console's cert, which is what introspection needs: Casdoor checks the
+  # token with the introspecting client's cert. Created on every workspace,
+  # used only where mcpOAuth is on (charts/workspace-api reads the Secret).
+  - name: mcp-introspection
+    displayName: MCP token introspection
+    description: workspace-api token introspection for /mcp
+    grantTypes: ["client_credentials"]
+    tags: ["dcr"]
+    enablePassword: false
+    credentialsSecret: mcp-introspection-oidc
+    generated: true
+
+# OAuth sign-in to workspace-api's /mcp for hosted clients such as claude.ai
+# (workspace-api docs/mcp.md, "OAuth sign-in"). The root chart passes its
+# mcpEnabled here, the same switch that turns /mcp on. On:
+#   - the organization's dynamic client registration is open (dcrPolicy),
+#     so a client can register itself, by RFC 7591 or by a client ID
+#     metadata document. What it registers can sign people in and nothing
+#     else (Casdoor tags it dcr or cimd), and is left out of Lakekeeper's
+#     audiences (audience-sync-cronjob.yaml);
+#   - /.well-known/oauth-authorization-server on the identity host answers
+#     with the Console application's document (ingress-oauth-metadata.yaml),
+#     because Casdoor's own document at that path describes `built-in`.
+# Off changes nothing that is already there: the seed never closes
+# registration again, so a workspace's owner may open it themselves.
+mcpOAuth: false

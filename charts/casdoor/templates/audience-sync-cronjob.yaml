@@ -73,7 +73,14 @@ spec:
                     echo "WARNING: Casdoor application query failed — not touching audiences" >&2
                     exit 0
                   }
-                  ids=$(printf '%s' "$resp" | jq -r '.data[]?.clientId // empty' | sort -u | paste -sd, -)
+                  # Not the applications clients register for themselves
+                  # (dynamic client registration or a client ID metadata
+                  # document, values.yaml mcpOAuth): Casdoor gives every one
+                  # type "MCP". Anyone may create them, so listing them would
+                  # let a stranger restart Lakekeeper on every tick and make
+                  # Lakekeeper accept tokens issued to any such client. None
+                  # needs the catalog; /mcp's tokens are issued for /mcp.
+                  ids=$(printf '%s' "$resp" | jq -r '.data[]? | select(.type != "MCP") | .clientId // empty' | sort -u | paste -sd, -)
 
                   # An empty list means the API call went wrong (the org
                   # always has the seeded apps) — never wipe the audiences.

@@ -25,6 +25,9 @@ spec:
           value: "{{ .Values.slug }}"
         - name: baseDomain
           value: "{{ .Values.baseDomain }}"
+        # /mcp's OAuth sign-in comes with /mcp (charts/casdoor values.yaml mcpOAuth).
+        - name: mcpOAuth
+          value: "{{ .Values.mcpEnabled | default false }}"
   destination:
     server: https://kubernetes.default.svc
     namespace: "{{ .Values.stackNamespace }}"

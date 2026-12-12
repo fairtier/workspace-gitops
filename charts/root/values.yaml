@@ -143,7 +143,9 @@ pipelineRun:
 # a deployment that is on anyway. Fleet-wide like the gates above: per-BOX
 # rollout is the revision each box pins. A per-box opt-in would be the
 # box-root fixed-point parameter orphanSweepMaxDeletes uses, and is not built
-# because no box needs one yet.
+# because no box needs one yet. It also turns on OAuth sign-in to /mcp for
+# hosted clients such as claude.ai (charts/casdoor values `mcpOAuth`), which
+# opens dynamic client registration on the workspace's Casdoor.
 mcpEnabled: false
 
 # The box-hosted workspace Console (charts/console) — the split Console's

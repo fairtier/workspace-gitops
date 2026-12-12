@@ -211,6 +211,29 @@ spec:
             # which is the Ingress host, so WORKSPACE_API_URL is not set.
             - name: MCP_ENABLED
               value: "true"
+            # OAuth sign-in for hosted clients such as claude.ai: /mcp asks
+            # Casdoor whether a token is still active, with the
+            # mcp-introspection client the casdoor seed creates (charts/casdoor
+            # values.yaml). In-cluster address, as AUTH_JWKS_URL. The casdoor
+            # Application (root sync wave 1) creates the Secret before this
+            # one (wave 3) rolls; optional so that, missing, it costs OAuth
+            # sign-in only (/mcp then takes access tokens and names no
+            # authorization server) and not the whole API. An image older
+            # than workspace-api's OAuth sign-in ignores all three.
+            - name: MCP_OAUTH_INTROSPECTION_URL
+              value: "http://casdoor:8000/api/login/oauth/introspect"
+            - name: MCP_OAUTH_INTROSPECTION_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-introspection-oidc
+                  key: client-id
+                  optional: true
+            - name: MCP_OAUTH_INTROSPECTION_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-introspection-oidc
+                  key: client-secret
+                  optional: true
             {{- end }}
 
             # --- Box Postgres ------------------------------------------

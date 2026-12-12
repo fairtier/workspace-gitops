@@ -244,6 +244,37 @@ spec:
                 fi
                 echo "console application converged (redirects + tokenFormat)"
               fi
+              {{- if eq (toString (.Values.mcp).enabled) "true" }}
+
+              # The organization's default application is the Console's. A
+              # client that registers itself for /mcp's OAuth sign-in takes
+              # its sign-in methods, providers and token lifetimes from that
+              # application; unset, Casdoor uses the oldest one (lakekeeper,
+              # with a password form and no federation). It is also what the
+              # organization's own pages show: /login/<org> then signs in the
+              # way the Console does. Sign-up stays off (the Console's
+              # enableSignUp is false, as lakekeeper's). Set once, never
+              # reset: an owner may choose another.
+              org_id="admin/{{ .Values.slug }}"
+              org=$(curl -sf -u "$API_ID:$API_SECRET" "$CASDOOR/api/get-organization?id=$org_id" | jq -c '.data')
+              current=$(echo "$org" | jq -r '.defaultApplication // ""')
+              if [ "$current" = "console" ]; then
+                echo "organization default application already console"
+              elif [ -n "$current" ]; then
+                echo "organization default application is $current, left as it is"
+              else
+                resp=$(curl -sf -u "$API_ID:$API_SECRET" \
+                  -H "Content-Type: application/json" \
+                  -d "$(echo "$org" | jq -c '.defaultApplication = "console"')" \
+                  "$CASDOOR/api/update-organization?id=$org_id")
+                status=$(echo "$resp" | jq -r '.status')
+                if [ "$status" != "ok" ]; then
+                  echo "update-organization failed: $resp" >&2
+                  exit 1
+                fi
+                echo "organization default application set to console"
+              fi
+              {{- end }}
           env:
             - name: CUSTOMER_NAME
               valueFrom:
