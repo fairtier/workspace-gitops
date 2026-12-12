@@ -198,7 +198,13 @@ baseDomain: "fairtier.com"
 # after append or replace: that failed for good or duplicated the list entries,
 # now the run is refused before anything is written. No new setting. 0.20.1 is
 # the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.20.2
+#
+# 0.21.0 brings dlt_worker.dbt_runner, which the dbt container below runs, and
+# DBT_CATALOG_TOKEN_FILE for dbtContainer.catalogIdentity (still off). Runs no
+# longer let a process outlive them, and DuckDB's community extensions are off
+# for dbt. To roll back to 0.20.2, set dbtContainer.enabled: false in the same
+# commit: 0.20.2 has no runner, so the container would crash-loop.
+image: ghcr.io/fairtier/dlt-worker:0.21.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
@@ -361,10 +367,13 @@ workspaceDb:
 # 640Mi keeps burst (640-224 = 416Mi) inside the 470Mi the node has spare.
 # Raising it means freeing requests elsewhere first — check
 # `kubectl describe node` Allocated-resources, do not just edit this number.
+#
+# The request went from 224Mi to 208Mi when dbt got its own container: the
+# 16Mi pay for that container's request, so the pod asks for what it did.
 resources:
   requests:
     cpu: 100m
-    memory: 224Mi
+    memory: 208Mi
   limits:
     cpu: "1"
     memory: 640Mi
@@ -390,6 +399,67 @@ resources:
 # dbt + pyarrow in Python; re-derive the margin from the Phase 2 end-to-end
 # run before trusting the 605MB projection.
 dbtDuckdbMemoryLimit: 192MB
+
+# Longest time one dbt run may take. The same as the worker's own default; set
+# here because dbt's catalog token has to outlast it (dbtContainer.catalogIdentity).
+transformationRunTimeoutSeconds: 7200
+
+# The container dbt runs in, apart from the worker's files and most of its
+# secrets; it still gets the worker's client dlt-oidc until catalogIdentity is
+# on (see there). Needs dlt-worker
+# with dlt_worker.dbt_runner. `false` runs dbt inside the worker container
+# again, where a project can read the age key and the source credentials.
+dbtContainer:
+  enabled: true
+  # Idle it is one small Python process, so the request is small. The limit is
+  # what one build may take. Pipelines and dbt runs never run at the same time,
+  # so only one of the two containers ever grows: 576Mi - 16Mi = 560Mi of burst
+  # here against the node's 470Mi spare plus about 100Mi of the worker's
+  # request that an idle worker leaves unused. The largest build measured with
+  # the 192MB DuckDB limit took 515Mi of anonymous memory.
+  # The dbt container's /tmp: a run's checkout, packages and DuckDB's spill
+  # (at most 4GB). Past it the pod is evicted.
+  tmpSizeLimit: 6Gi
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: "1"
+      memory: 576Mi
+  # dbt's own way into the catalog: the token of a ServiceAccount that may do
+  # nothing else, in place of the worker's OAuth client (templates/
+  # dbt-identity.yaml). Off until `image` has DBT_CATALOG_TOKEN_FILE: an older
+  # one doesn't read it and every dbt run fails. With it on there is no
+  # fallback; a run without a grant fails and says so.
+  #
+  # dbt then gets describe, select and create on the warehouse: it reads every
+  # table, makes namespaces and tables, and may change and drop what it made.
+  # It can't touch the warehouse, nor a table a pipeline made in a namespace
+  # dbt doesn't own. But it can make a namespace or table first that a
+  # pipeline writes into later, and then owns that
+  # (ARCHITECTURE.md#what-the-dbt-container-does-not-stop).
+  catalogIdentity:
+    enabled: false
+    # Empty: lakekeeper.<namespace>.svc, which charts/root/templates/
+    # lakekeeper.yaml gives Lakekeeper. Set it only together with that, and
+    # never to an audience the Kubernetes API accepts (rendering refuses the
+    # usual ones).
+    audience: ""
+    # Namespaces dbt writes to that it didn't make itself, such as those it
+    # wrote while it still used the worker's client: dbt gets modify on each
+    # that exists. Top-level names only. Never a namespace a pipeline writes
+    # to: dbt could then change and drop the pipeline's tables. Removing a name
+    # takes the grant away at the next run of the job.
+    namespaces: []
+    # A run keeps the token it started with. The kubelet renews at 80%, so a run
+    # gets at least a fifth of this: 2 h 24 min, less a minute or two. Rendering
+    # fails if that doesn't cover transformationRunTimeoutSeconds.
+    tokenSeconds: 43200
+    # The grant job: a Sync hook, and this. It holds the catalog's administrator.
+    schedule: "40 4 * * *"
+    # By digest: this image gets the catalog's administrator. alpine/k8s 1.36.4.
+    grantImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
 # git operations on state.json + schemas are cheap; rill sidecar parity.
 sidecarResources:
