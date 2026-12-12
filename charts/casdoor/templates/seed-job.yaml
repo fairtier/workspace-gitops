@@ -343,6 +343,45 @@ spec:
                     cas_login "$builtin_pw" >/dev/null
                   done
                 done < /tmp/redirects
+
+                # --- 7b. converge application tags -------------------------
+                # init_data tags an application only when it creates it, so a
+                # workspace seeded before the tags existed gets them here.
+                # Why the token-only applications carry "dcr": values.yaml,
+                # `tags`. ADD, never remove, so a tag the owner set stays.
+                # Same columns-scoped, "***"-secret write as step 7, and the
+                # same retry with a fresh session.
+                jq -c '.applications[]
+                       | select((.tags // []) | length > 0)
+                       | {name, want: .tags}' "$rendered.final" > /tmp/tags
+                add_tags() {   # add_tags <{name, want}>; fails if not tagged afterwards
+                  app="admin/$(echo "$1" | jq -r '.name')"
+                  live=$(curl -sf -b /tmp/casjar "$CAS/api/get-application?id=$app" | jq -ce '.data') || return 1
+                  add=$(echo "$live" | jq -c --argjson l "$1" '$l.want - (.tags // [])') || return 1
+                  if [ "$add" = "[]" ]; then
+                    echo "application $app: tags in place"
+                    return 0
+                  fi
+                  body=$(echo "$live" | jq -c --argjson add "$add" \
+                    '{owner, name, organization, clientId, clientSecret: "***",
+                      tags: ((.tags // []) + $add)}') || return 1
+                  resp=$(curl -sf -b /tmp/casjar -X POST "$CAS/api/update-application?id=$app&columns=tags" \
+                    -H 'Content-Type: application/json' -d "$body") || return 1
+                  echo "application $app: adding tags $add: $(echo "$resp" | jq -r '.status + " " + .msg')"
+                  return 1   # read it back on the next round
+                }
+                while read -r entry; do
+                  i=0
+                  until add_tags "$entry"; do
+                    i=$((i + 1))
+                    if [ "$i" -ge 24 ]; then
+                      echo "WARNING: tags not in place: $entry" >&2
+                      break
+                    fi
+                    if [ "$i" -gt 1 ]; then sleep 5; fi
+                    cas_login "$builtin_pw" >/dev/null
+                  done
+                done < /tmp/tags
                 rm -f /tmp/casjar
               fi
 

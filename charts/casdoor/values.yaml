@@ -45,6 +45,20 @@ resources:
 #   host/callbackPath  → redirectUris: https://<host>.customer-<slug>.<baseDomain><callbackPath>
 #   credentialsSecret  → Secret (keys client-id/client-secret) the seed reads
 #                        the OIDC client pair from
+#   tags               → Casdoor application tags. ["dcr"] for an application
+#                        that only ever fetches tokens: from Casdoor 4.x an
+#                        untagged application's client pair, and any
+#                        client_credentials token it gets, administers the
+#                        users of this organization (update-user, set-password,
+#                        providers); with "dcr" both reach only the token
+#                        endpoints and get-application. Token contents (sub,
+#                        aud) do not change. Added to existing applications by
+#                        the seed (step 7b), never removed. NOT on `web` (the
+#                        rill, gitea and workspace-api seeds and the
+#                        audience-sync CronJob create and list applications
+#                        with it) nor on `lakekeeper` (the FairTier API
+#                        administers the workspace's users and federation
+#                        provider with it).
 #   generated          → true: the seed creates the secret on the box if
 #                        absent (box-local credential). false: the credential
 #                        is CENTRAL (worker/Console use it) — it must be
@@ -75,6 +89,7 @@ initDataApplications:
     host: duckflight
     callbackPath: /oauth2/callback
     grantTypes: ["client_credentials"]
+    tags: ["dcr"]
     enablePassword: false
     credentialsSecret: duckflight-iceberg-secrets
     generated: true
@@ -90,6 +105,7 @@ initDataApplications:
     host: dlt-worker
     callbackPath: /oauth2/callback
     grantTypes: ["client_credentials"]
+    tags: ["dcr"]
     enablePassword: false
     credentialsSecret: dlt-oidc
     generated: true
@@ -104,6 +120,7 @@ initDataApplications:
     host: rill
     callbackPath: /oauth2/callback
     grantTypes: ["client_credentials"]
+    tags: ["dcr"]
     enablePassword: false
     credentialsSecret: rill-iceberg-secrets
     generated: true
