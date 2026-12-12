@@ -7,9 +7,14 @@
 {{- if or (le $limit 0) (gt $limit (int $shortest)) }}
 {{- fail (printf "a dbt run may take transformationRunTimeoutSeconds=%d (0 = no limit), but its catalog token is only sure to last %d: raise dbtContainer.catalogIdentity.tokenSeconds to 5 * (limit + 600)" $limit (int $shortest)) }}
 {{- end }}
+{{- range .Values.dbtContainer.catalogIdentity.namespaces }}
+{{- if not (regexMatch "^[A-Za-z0-9_][A-Za-z0-9_-]*$" .) }}
+{{- fail (printf "dbtContainer.catalogIdentity.namespaces: %q is not a plain namespace name" .) }}
+{{- end }}
+{{- end }}
 # dbt's own identity for the catalog: a ServiceAccount whose short-lived token
 # only Lakekeeper accepts (statefulset.yaml mounts it in the dbt container), and
-# the job that gives it the warehouse.
+# the job that gives it read and create rights in the warehouse.
 #
 # Lakekeeper knows a ServiceAccount by its UID. The UID is new on a rebuilt
 # machine while the catalog's database may come from a backup, so the grant has
@@ -86,15 +91,23 @@ metadata:
 data:
   grant.sh: |
     #!/bin/bash
-    # Give dbt's ServiceAccount the warehouse and take it from an earlier one of
-    # the same name. Changes nothing when the grants are already right.
+    # Give dbt's ServiceAccount what a build needs in the catalog, and hand over
+    # what an earlier one of the same name had. Writes only what differs.
+    #
+    # On the warehouse: describe, select, create. dbt reads every table and makes
+    # namespaces and tables, and owns what it makes, so it may change and drop
+    # that. Not modify: in Lakekeeper that also deletes the warehouse, changes its
+    # storage and credentials, and reaches every namespace and table in it, the
+    # pipelines' too. A namespace dbt writes that something else made needs modify
+    # on that namespace: dbtContainer.catalogIdentity.namespaces.
     set -euo pipefail
     umask 077
+    cd /tmp
     LK=http://lakekeeper:8181
     WAREHOUSE={{ .Values.warehouse | quote }}
     NAME="system:serviceaccount:{{ .Release.Namespace }}:dlt-dbt"
-    # What the platform's "writer" role is made of.
-    RELATIONS='["describe","select","create","modify"]'
+    WANT='["describe","select","create"]'
+    NAMESPACES={{ .Values.dbtContainer.catalogIdentity.namespaces | toJson | squote }}
 
     uid=$(kubectl get serviceaccount dlt-dbt -o jsonpath='{.metadata.uid}')
     id="kubernetes~$uid"
@@ -125,46 +138,124 @@ data:
       esac
     }
 
+    # list <what for> <url with a query> <jq filter> <file>: every page's lines.
+    list() {
+      : > "$4"
+      page=""
+      while :; do
+        call "$1" "$2${page:+&pageToken=$page}"
+        jq -r "$3" /tmp/answer >> "$4"
+        page=$(jq -r '."next-page-token" // empty | @uri' /tmp/answer)
+        [ -n "$page" ] || break
+      done
+    }
+
+    # change <what for> <assignments url> <file with {writes, deletes}>
+    changes=0
+    change() {
+      if jq -e '.writes == [] and .deletes == []' "$3" >/dev/null; then
+        return 0
+      fi
+      call "$1" -X POST "$2" -d @"$3"
+      jq -r --arg what "$1" '"\($what): +\([.writes[] | "\(.type) \(.user)"] | join(", ")) -\([.deletes[] | "\(.type) \(.user)"] | join(", "))"' "$3"
+      changes=$((changes + 1))
+    }
+
     call "list warehouses" "$LK/management/v1/warehouse"
     warehouse=$(jq -r --arg n "$WAREHOUSE" '.warehouses[] | select(.name == $n) | .id' /tmp/answer)
     if [ -z "$warehouse" ]; then
       echo "warehouse $WAREHOUSE doesn't exist yet" >&2
       exit 1
     fi
-    grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
+    call "read the catalog's config" "$LK/catalog/v1/config?warehouse=$(jq -rn --arg w "$WAREHOUSE" '$w | @uri')"
+    prefix=$(jq -r '.overrides.prefix // .defaults.prefix // empty' /tmp/answer)
+    [ -n "$prefix" ] || { echo "the catalog named no prefix for $WAREHOUSE" >&2; exit 1; }
 
     # Registered under its name, so that this job recognises it after a rebuild.
     jq -n --arg id "$id" --arg name "$NAME" \
       '{id: $id, name: $name, "user-type": "application", "update-if-exists": true}' > /tmp/user
     call "register dbt's account" -X POST "$LK/management/v1/user" -d @/tmp/user
 
-    call "read grants" "$grants"
-    cp /tmp/answer /tmp/grants
+    # Earlier accounts: ServiceAccounts of this name with another UID, from before
+    # a rebuild or a switch off and on. Their ownership moves to this one.
+    list "list users" "$LK/management/v1/user?pageSize=1000&name=$(jq -rn --arg n "$NAME" '$n | @uri')" \
+      '.users[] | tojson' /tmp/users
+    jq -s --arg id "$id" --arg name "$NAME" \
+      '[.[] | select(.name == $name and (.id | startswith("kubernetes~")) and .id != $id) | .id]' \
+      /tmp/users > /tmp/earlier
 
-    # Earlier accounts: other ServiceAccounts that hold a grant here and were
-    # registered under this name. Anybody else's grants are left alone.
-    echo '[]' > /tmp/earlier
-    for other in $(jq -r --arg id "$id" \
-        '[.assignments[].user // empty | select(startswith("kubernetes~") and . != $id)] | unique[]' /tmp/grants); do
-      call "look up $other" "$LK/management/v1/user/$other" || continue
-      if [ "$(jq -r .name /tmp/answer)" = "$NAME" ]; then
-        jq --arg u "$other" '. + [$u]' /tmp/earlier > /tmp/next && mv /tmp/next /tmp/earlier
-      fi
-    done
-
-    # Lakekeeper refuses a whole request (409) if one of its grants exists
-    # already, so send only what differs.
-    jq --arg id "$id" --argjson want "$RELATIONS" --slurpfile earlier /tmp/earlier '
+    # The warehouse: exactly WANT, nothing more. An earlier version gave modify.
+    grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
+    call "read the warehouse's grants" "$grants"
+    jq --arg id "$id" --argjson want "$WANT" '
       [.assignments[] | select(.user == $id) | .type] as $have
       | {writes: [($want - $have)[] | {type: ., user: $id}],
-         deletes: [.assignments[] | select(.user as $u | $earlier[0] | index($u)) | {type, user}]}' \
-      /tmp/grants > /tmp/change
-    if jq -e '.writes == [] and .deletes == []' /tmp/change >/dev/null; then
-      echo "unchanged: dbt ($id) has warehouse $WAREHOUSE"
-      exit 0
+         deletes: [($have - $want)[] | {type: ., user: $id}]}' /tmp/answer > /tmp/change
+    change "warehouse $WAREHOUSE" "$grants" /tmp/change
+
+    # ownership_from_earlier <assignments url> <what for>: ownership an earlier
+    # account holds on one object goes to this one.
+    ownership_from_earlier() {
+      call "read the grants of $2" "$1"
+      jq --arg id "$id" --slurpfile earlier /tmp/earlier '
+        ([.assignments[] | select(.type == "ownership") | .user]) as $owners
+        | {writes: (if (($owners - $earlier[0]) | length) < ($owners | length)
+                       and ($owners | index($id) | not)
+                    then [{type: "ownership", user: $id}] else [] end),
+           deletes: []}' /tmp/answer > /tmp/change
+      change "$2" "$1" /tmp/change
+    }
+
+    # Every namespace, top down: modify where the list says so and nowhere else,
+    # and, if there are earlier accounts, their ownership of namespaces, tables
+    # and views.
+    list "list namespaces" "$LK/catalog/v1/$prefix/namespaces?returnUuids=true&pageSize=1000" \
+      '[.namespaces, ."namespace-uuids"] | transpose[] | "\(.[1]) \(.[0] | tojson)"' /tmp/queue
+    missing=$(jq -c '.' <<<"$NAMESPACES")
+    while [ -s /tmp/queue ]; do
+      read -r nsid ident < /tmp/queue
+      sed -i 1d /tmp/queue
+      path=$(jq -r '[.[] | @uri] | join("%1F")' <<<"$ident")
+      listed=$(jq --argjson ns "$NAMESPACES" 'length == 1 and (.[0] as $n | $ns | index($n) != null)' <<<"$ident")
+      missing=$(jq -c --argjson i "$ident" '. - [$i[0]]' <<<"$missing")
+      url="$LK/management/v1/permissions/namespace/$nsid/assignments"
+      call "read the grants of namespace $ident" "$url"
+      jq --arg id "$id" --argjson listed "$listed" --slurpfile earlier /tmp/earlier '
+        ([.assignments[] | select(.user == $id and .type == "modify")] | length > 0) as $has
+        | ([.assignments[] | select(.type == "ownership") | .user]) as $owners
+        | {writes: ((if $listed and ($has | not) then [{type: "modify", user: $id}] else [] end)
+                    + (if (($owners - $earlier[0]) | length) < ($owners | length)
+                          and ($owners | index($id) | not)
+                       then [{type: "ownership", user: $id}] else [] end)),
+           deletes: (if ($listed | not) and $has then [{type: "modify", user: $id}] else [] end)}' \
+        /tmp/answer > /tmp/change
+      change "namespace $ident" "$url" /tmp/change
+      if [ "$(jq length /tmp/earlier)" -gt 0 ]; then
+        for kind in table view; do
+          list "list the ${kind}s of $ident" "$LK/catalog/v1/$prefix/namespaces/$path/${kind}s?returnUuids=true&pageSize=1000" \
+            '."table-uuids"[]?' /tmp/objects
+          while read -r oid; do
+            ownership_from_earlier "$LK/management/v1/permissions/warehouse/$warehouse/$kind/$oid/assignments" "$kind $oid in $ident"
+          done < /tmp/objects
+        done
+      fi
+      list "list the namespaces in $ident" "$LK/catalog/v1/$prefix/namespaces?returnUuids=true&pageSize=1000&parent=$path" \
+        '[.namespaces, ."namespace-uuids"] | transpose[] | "\(.[1]) \(.[0] | tojson)"' /tmp/children
+      cat /tmp/children >> /tmp/queue
+    done
+    jq -r '.[] | "namespace \(.) doesn'"'"'t exist yet: dbt owns it once it makes it"' <<<"$missing"
+
+    # Only now that this account has everything: the earlier ones go, with all
+    # that is still theirs.
+    for other in $(jq -r '.[]' /tmp/earlier); do
+      call "delete the earlier account $other" -X DELETE "$LK/management/v1/user/$other"
+      echo "deleted the earlier account $other"
+      changes=$((changes + 1))
+    done
+
+    if [ "$changes" -eq 0 ]; then
+      echo "unchanged: dbt ($id) has what it needs in warehouse $WAREHOUSE"
     fi
-    call "change grants" -X POST "$grants" -d @/tmp/change
-    jq -r '"granted: \([.writes[].type] | join(" ")); taken from an earlier account: \([.deletes[].user] | unique | join(" "))"' /tmp/change
 ---
 # Before the StatefulSet, so that the first run with the token finds its grant.
 # Never blocks the sync: on a new machine the warehouse is created later, and a
@@ -182,18 +273,19 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   backoffLimit: 1
-  # The script itself gives up after 100 seconds at most; the rest is for
-  # pulling the image.
+  # The script gives up after about three minutes; the rest is for pulling
+  # the image.
   activeDeadlineSeconds: 600
   template:
     metadata:
       labels:
         app: dbt-catalog-access
     spec:
-      {{- include "dlt.dbtCatalogAccessPod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 30 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob goes on trying'") | nindent 6 }}
+      {{- include "dlt.dbtCatalogAccessPod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 120 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob tries again'") | nindent 6 }}
 ---
 # A rebuilt ServiceAccount, a restored catalog or a new warehouse needs the grant
-# again without anything changing in git.
+# again without anything changing in git. Once a day: it holds the catalog's
+# administrator, so it runs no more often than that buys.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -209,7 +301,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      activeDeadlineSeconds: 180
+      activeDeadlineSeconds: 600
       template:
         metadata:
           labels:

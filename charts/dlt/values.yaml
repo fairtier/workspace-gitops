@@ -412,16 +412,31 @@ dbtContainer:
   # dbt-identity.yaml). Off until `image` has DBT_CATALOG_TOKEN_FILE: an older
   # one doesn't read it and every dbt run fails. With it on there is no
   # fallback; a run without a grant fails and says so.
+  #
+  # dbt then gets describe, select and create on the warehouse: it reads every
+  # table, makes namespaces and tables, and may change and drop what it made.
+  # It can't change or drop the pipelines' tables, nor the warehouse.
   catalogIdentity:
     enabled: false
-    # Must equal auth.k8s.audience in charts/lakekeeper/values.yaml. k3s's own
-    # API doesn't accept this audience.
-    audience: https://kubernetes.default.svc
+    # Empty: lakekeeper.<namespace>.svc, which charts/root/templates/
+    # lakekeeper.yaml gives Lakekeeper. Set it only together with that, and
+    # never to an audience the Kubernetes API accepts (rendering refuses the
+    # usual ones).
+    audience: ""
+    # Namespaces dbt writes to that it didn't make itself, such as those it
+    # wrote while it still used the worker's client: dbt gets modify on each
+    # that exists. Top-level names only. Never a namespace a pipeline writes
+    # to: dbt could then change and drop the pipeline's tables. Removing a name
+    # takes the grant away at the next run of the job.
+    namespaces: []
     # A run keeps the token it started with. The kubelet renews at 80%, so a run
     # gets at least a fifth of this: 2 h 24 min, less a minute or two. Rendering
     # fails if that doesn't cover transformationRunTimeoutSeconds.
     tokenSeconds: 43200
-    schedule: "*/5 * * * *"
+    # The grant job: a Sync hook, and this. It holds the catalog's administrator.
+    schedule: "40 4 * * *"
+    # By digest: this image gets the catalog's administrator. alpine/k8s 1.36.4.
+    grantImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
 # git operations on state.json + schemas are cheap; rill sidecar parity.
 sidecarResources:

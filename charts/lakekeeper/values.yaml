@@ -56,11 +56,15 @@ authz:
     store: lakekeeper
 
 auth:
-  # Kept from the shared path for in-cluster bootstrap tooling; the worker
-  # bootstraps this instance over the public URL with OIDC.
+  # Kubernetes tokens: only dbt's (dbtContainer.catalogIdentity in
+  # charts/dlt/values.yaml) carries this audience. Not the chart's default,
+  # https://kubernetes.default.svc, which the API server itself accepts on many
+  # distributions, so a token for the catalog would work there too.
+  # charts/root/templates/lakekeeper.yaml sets it from the namespace; this is
+  # what that gives with the default one.
   k8s:
     enabled: true
-    audience: https://kubernetes.default.svc
+    audience: lakekeeper.fairtier-system.svc
   oauth2:
     # Injected via Application helm parameter (hostname-dependent).
     providerUri: ""

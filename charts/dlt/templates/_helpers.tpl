@@ -62,7 +62,7 @@ keep the env contract uniform with dlt.gitEnv.
 {{- end }}
 
 {{/*
-The pod that grants dbt's ServiceAccount the warehouse, for the Sync hook and the
+The pod that gives dbt's ServiceAccount its grants, for the Sync hook and the
 CronJob. Only an administrator of the catalog can grant, and Secret
 lakekeeper-oidc is the one there is. It is mounted here and nowhere near dbt.
 */}}
@@ -78,13 +78,16 @@ securityContext:
     type: RuntimeDefault
 containers:
   - name: grant
-    image: {{ .root.Values.seedImage }}
+    image: {{ .root.Values.dbtContainer.catalogIdentity.grantImage }}
     command: ["/bin/bash", "-c", {{ .command | quote }}]
     securityContext:
       allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
       capabilities:
         drop: ["ALL"]
     volumeMounts:
+      - name: tmp
+        mountPath: /tmp
       - name: config
         mountPath: /config
         readOnly: true
@@ -98,6 +101,10 @@ containers:
       limits:
         memory: 128Mi
 volumes:
+  - name: tmp
+    emptyDir:
+      medium: Memory
+      sizeLimit: 16Mi
   - name: config
     configMap:
       name: dbt-catalog-access
@@ -107,4 +114,18 @@ volumes:
       # Casdoor's seed Job creates it. A pod that waits for it would hold the sync.
       optional: true
       defaultMode: 0440
+{{- end }}
+
+{{/*
+The audience of dbt's catalog token: the one Lakekeeper is given in
+charts/root/templates/lakekeeper.yaml. Its own, so that nothing but the catalog
+takes the token: on many Kubernetes distributions the API server accepts
+Lakekeeper's default, https://kubernetes.default.svc.
+*/}}
+{{- define "dlt.catalogAudience" -}}
+{{- $audience := .Values.dbtContainer.catalogIdentity.audience | default (printf "lakekeeper.%s.svc" .Release.Namespace) -}}
+{{- if has $audience (list "https://kubernetes.default.svc" "https://kubernetes.default.svc.cluster.local" "kubernetes.default.svc" "k3s" "rke2") -}}
+{{- fail (printf "dbtContainer.catalogIdentity.audience %q is one the Kubernetes API accepts: use one only the catalog accepts" $audience) -}}
+{{- end -}}
+{{- $audience -}}
 {{- end }}

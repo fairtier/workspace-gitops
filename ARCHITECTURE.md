@@ -231,7 +231,7 @@ injection path; nothing reads config from the cluster at render time.
 | `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` **0.0.10** (image `0.5.0`, DuckDB 2.0.1; chart and image move together, since 0.0.8 defaults the tag to `latest`; 0.0.10 has the templates of 0.0.9; 0.0.9 adds `tempDir.maxMiB`, probes that survive a stalled machine, and optional Secret references for the read-only token and the warehouse bucket, the latter two used only with `mcpEnabled`; 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — off here unless `mcpEnabled`, see [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml); 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/)                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
 | `gitea` (2)               | [gitea/](./charts/gitea/) (mini chart, image `docker.gitea.com/gitea:1.27.3-rootless`) — hosted git for transformation repos                                                                                                                                                                                                                                                                                                                                                                                                             | `fairtier-system` |
 | `rill` (2)                | [rill/](./charts/rill/) (mini chart, image `rilldata/rill:v0.92.2` + oauth2-proxy `v7.15.6` + snapshot-sidecar `0.3.6` in git mode + `rill-deploy-shim` `0.0.6`, enabled — it fronts Rill and turns the Deploy button into a `TriggerSnapshot`) — the box BI tool; **two instances of the same project**: the editor (`rill.`) and a read-only `--preview` viewer (`dashboards.`), each with its own PVC + oauth2-proxy; project content synced with the on-box Gitea repo (see [Rill project git sync](#rill-project-git-sync))                                             | `fairtier-system` |
-| `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker:0.20.2` + snapshot-sidecar `0.3.6` in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a second container of the pod (`dbt`), which has its own user, no volumes and no secret but the catalog's OAuth client, because a dbt project is foreign code; `dbtContainer.catalogIdentity` replaces that client with a short-lived token (off for now, see [dbt's access to the catalog](#dbts-access-to-the-catalog)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
+| `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker:0.20.2` + snapshot-sidecar `0.3.6` in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a second container of the pod (`dbt`), which has its own user, a read-only root file system, no volume but an empty `/tmp` and no secret but the catalog's OAuth client, because a dbt project is foreign code; `dbtContainer.catalogIdentity` replaces that client with a short-lived token (off for now, see [dbt's access to the catalog](#dbts-access-to-the-catalog)). It shares the pod's network, so it reaches what the worker reaches ([what that does not stop](#what-the-dbt-container-does-not-stop)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
 | `iceberg-maintenance` (2) | [iceberg-maintenance/](./charts/iceberg-maintenance/) (mini chart, image `ghcr.io/fairtier/iceberg-maintenance:0.12.1`, which bakes pyiceberg `0.12.0`) — nightly CronJob: small-file compaction, snapshot expiry (7-day time-travel window) and an orphan-file sweep (Lakekeeper's maintenance task queues are enterprise-only, so the sweep is ours). The sweep runs in `dry-run` on every box whose `orphanSweepMaxDeletes` is 0 — a per-box helm parameter on that box's own `box-root` Application, and [charts/root/values.yaml](./charts/root/values.yaml) records why it is deliberately not a slug-keyed value in this repo — so arming is **per box** and needs that box's own live-set proof first, which the `iceberg_maintenance.verify` module produces; auths as the `dlt-oidc` client                                                                                                       | `fairtier-system` |
 | `box-secrets` (2)         | [box-secrets/](./charts/box-secrets/) (mini chart, `alpine/k8s` Sync-hook Job + 15-minute CronJob) — the central→box credential channel: mints a box Casdoor token, calls `BoxCredentialService.FetchBoxSecrets`, and reconciles the answer into Kubernetes Secrets (into other namespaces too, where the consumer lives — the mapping in [box-secrets/values.yaml](./charts/box-secrets/values.yaml) names one). **Wave 2 is a floor, not a preference**: it authenticates with the `dlt-oidc` client that casdoor seeds at wave 1, so nothing earlier can work and no consumer before wave 3 can read a box secret. A failed or 501 fetch leaves existing Secrets untouched — a central rollback must never blank a live credential. Off with `boxSecretSyncEnabled`, separately from deploys ([how](#turning-off-managed-updates)) | `fairtier-system` |
 | `box-release` (2)         | [box-release/](./charts/box-release/) (mini chart, `alpine/k8s` Sync-hook Job + CronJob) — **the deploy agent, and the whole of it**: mints a box Casdoor token, asks the control plane `release.v1.ReleaseService/GetBoxRevision`, and patches `box-root`'s `targetRevision` and its mirroring helm parameter when the answer differs. RBAC is `get`+`patch` on **one Application by name**, nothing else, and there is no `list`. A non-commit answer is refused rather than applied; an unreachable or silent control plane leaves the pin untouched. On by default (`releaseAgentEnabled`). Deleting this Application removes every path by which anyone but the box's own operator can deploy to it, and [the deletion lasts](#turning-off-managed-updates) — nothing else depends on it | `fairtier-system` |
@@ -994,19 +994,45 @@ mount path `/dlt-state` in the git-fix pod, and check
 
 `dbtContainer.catalogIdentity.enabled` in [dlt/values.yaml](./charts/dlt/values.yaml)
 gives dbt an identity of its own, the ServiceAccount `dlt-dbt`. It has no rights in
-Kubernetes. The kubelet writes its token into the `dbt` container only, and only
-Lakekeeper accepts that token. The worker keeps its own client.
+Kubernetes. The kubelet writes its token into the `dbt` container only, for the
+audience `lakekeeper.<namespace>.svc`, which Lakekeeper is given and the Kubernetes API
+doesn't accept. The worker keeps its own client.
+
+**What dbt may do in the catalog.** `describe`, `select` and `create` on the warehouse:
+it reads every table, makes namespaces and tables, and owns what it makes, so it may
+change and drop that. It can't change or drop the pipelines' tables, and it can't
+touch the warehouse itself. Not `modify` on the warehouse, which an earlier version of
+this chart gave: in Lakekeeper's model (`authz/openfga/v4.4/components/warehouse.fga`
+in 0.12.4) `modify` deletes the warehouse, changes its storage and storage credential,
+deactivates, renames and protects it, controls its tasks, and passes down to every
+namespace and table in it. The job takes it away where it finds it.
+
+A namespace dbt writes to that it didn't make, such as one it wrote while it still used
+the worker's client, needs `modify` on that namespace: list it in
+`dbtContainer.catalogIdentity.namespaces`. Never list a namespace a pipeline writes to;
+dbt could then change and drop the pipeline's tables. A name taken off the list loses
+the grant at the job's next run. Without the entry, a model that replaces a table there
+fails with a 403 from the catalog.
 
 **The grant.** Lakekeeper knows the account by its UID, which is new on every rebuilt
-machine, while the catalog's database may come from a backup. So a script in
-[dbt-identity.yaml](./charts/dlt/templates/dbt-identity.yaml) looks the UID up, gives it
-`describe`, `select`, `create` and `modify` on the warehouse, and takes them from an
-earlier `dlt-dbt`. It compares first and writes only what differs. A Sync hook runs it
-before the pod is replaced, a CronJob every five minutes. The hook gives up after about
-a minute and lets the sync go on.
+machine or when the account is made again, while the catalog's database may come from
+a backup. So a script in [dbt-identity.yaml](./charts/dlt/templates/dbt-identity.yaml)
+looks the UID up, registers it under the account's name, makes its grants on the
+warehouse and on the listed namespaces exactly what they should be, and looks for
+earlier users of that name. If there are some, it walks every namespace, table and
+view, gives this account the `ownership` an earlier one had, and then deletes the
+earlier users, which takes all their grants with them. It compares first and writes
+only what differs. A Sync hook runs it before the pod is replaced, a CronJob once a day.
+The hook gives up after about a minute and lets the sync go on.
 
 Granting needs an administrator of the catalog, and `lakekeeper-oidc` is the only one
-on the machine. Only the job's pod mounts it.
+on the machine. Only the job's pod mounts it; its image is pinned by digest and its
+root file system is read-only. The job's own ServiceAccount can't take the
+administrator's place: in Lakekeeper 0.12.4 registering another user, listing users and
+deleting them need the server's `admin` or `operator` (`server.fga`), and the
+`manage_grants` that a warehouse grant could give would itself have to be given by an
+administrator again whenever that account's UID changes. `manage_grants` also lets its
+holder give itself `modify`, so it would protect little.
 
 **When it goes wrong**, dbt runs fail with a message; nothing falls back to the OAuth
 client. `kubectl -n fairtier-system logs job/<last dbt-catalog-access job>` says what
@@ -1018,20 +1044,23 @@ dbt run.
 1. Work in a tree you control: a fork of this repository. `box-root` has to point at it,
    `repoURL` and `targetRevision`, each in `spec.source` and in the matching helm
    parameter ([Fleet rollout](#fleet-rollout)).
-2. In [dlt/values.yaml](./charts/dlt/values.yaml) set `image` to such a worker and
-   `dbtContainer.catalogIdentity.enabled: true`. Commit, and move the pin there.
+2. In [dlt/values.yaml](./charts/dlt/values.yaml) set `image` to such a worker,
+   `dbtContainer.catalogIdentity.enabled: true`, and in `namespaces` the namespaces
+   that transformations already wrote (the schemas their models build into). Commit,
+   and move the pin there.
 3. Lakekeeper has to accept Kubernetes tokens. This tree does that already
-   (`auth.k8s.enabled` in [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml)). With
+   (`auth.k8s` in [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml), the audience
+   set in [root/templates/lakekeeper.yaml](./charts/root/templates/lakekeeper.yaml)). With
    a Lakekeeper of your own, set `LAKEKEEPER__ENABLE_KUBERNETES_AUTHENTICATION=true` and
-   `LAKEKEEPER__KUBERNETES_AUTHENTICATION_AUDIENCE` to the chart's `audience`, and give
+   `LAKEKEEPER__KUBERNETES_AUTHENTICATION_AUDIENCE` to the chart's audience, and give
    its service account the cluster role `system:auth-delegator`.
 4. The grant happens by itself if Secret `lakekeeper-oidc` holds an administrator of the
    catalog and the warehouse in `warehouse` exists. To run it now and see the result:
 
    ```bash
    kubectl -n fairtier-system create job --from=cronjob/dbt-catalog-access grant-now
-   kubectl -n fairtier-system wait --for=condition=complete job/grant-now --timeout=3m
-   kubectl -n fairtier-system logs job/grant-now    # "granted: ..." or "unchanged: ..."
+   kubectl -n fairtier-system wait --for=condition=complete job/grant-now --timeout=10m
+   kubectl -n fairtier-system logs job/grant-now    # what changed, or "unchanged: ..."
    kubectl -n fairtier-system delete job grant-now
    ```
 
@@ -1045,15 +1074,50 @@ A run can take `transformationRunTimeoutSeconds`, 2 hours. The token always last
 rendering fails if the two values stop fitting.
 
 **Switching it off or rolling back** restores the OAuth client. Before going back to an
-older worker image, switch it off. The ServiceAccount `dlt-dbt` and its grant stay
-behind, on purpose: Kubernetes keeps naming the account in the pod after a manifest
-stops doing so, and without the account the worker pod couldn't be created. It is
-harmless. The account has no rights in Kubernetes, no pod gets a token of it, and
-switching on again uses the same account and grant. The finished Job
-`dbt-catalog-access-initial` stays as well and does nothing more. To remove the account for good,
-switch off with a version that has this section, wait until the pod runs as `default`, and then run
-`kubectl -n fairtier-system delete serviceaccount dlt-dbt`. The grant then belongs to an
-account that no longer exists.
+older worker image, switch it off. Switching off replaces the pod, and the tokens die
+with it: Kubernetes binds each to its pod, and Lakekeeper stops accepting it within
+about 20 seconds of the pod's deletion (measured on k3s). The ServiceAccount `dlt-dbt`
+and its grants stay behind, on purpose: Kubernetes keeps naming the account in the pod
+after a manifest stops doing so, and without the account the worker pod couldn't be
+created. No pod gets a token of it, and switching on again uses the same account and
+grants. The finished Job `dbt-catalog-access-initial` stays as well and does nothing more.
+
+**Revoking.** In an incident, delete the pod (`kubectl -n fairtier-system delete pod
+dlt-worker-0`): every token a run could have taken stops working, and the new pod gets
+new ones. To revoke the account for good, switch off with a version that has this
+section, wait until the pod runs as `default`, and then:
+
+```bash
+uid=$(kubectl -n fairtier-system get serviceaccount dlt-dbt -o jsonpath='{.metadata.uid}')
+kubectl -n fairtier-system delete serviceaccount dlt-dbt
+```
+
+No token of the account works after that. Its grants in the catalog are left to an
+account that can't come back, and a later switch on hands its ownership to the new
+account. To remove them too, delete the user `kubernetes~$uid` as an administrator of
+the catalog (`DELETE /management/v1/user/kubernetes~$uid`); a later switch on then
+can't hand over the ownership, and the tables dbt made need their namespaces in
+`namespaces`. Switching off gives dbt the worker's client again, which a project can
+read, so rotate `dlt-oidc` after every switch off.
+
+### What the dbt container does not stop
+
+A model can read its token and use it from anywhere that reaches the catalog, including
+Lakekeeper's public address, until the token expires (12 hours) or the pod is deleted.
+With the token it has the rights above, no more. A model also reaches the network: the
+`dbt` container shares the pod's network namespace with the worker, and a
+NetworkPolicy selects pods, not containers, so none can limit dbt without limiting the
+worker. dbt therefore reaches what the worker reaches: the catalog, every service in
+the cluster that admits the worker pod (not OpenFGA, which admits only Lakekeeper),
+the node, and the internet on every port. Link-local addresses are the only ones
+closed to it ([Egress policy](#egress-policy)). And it can create a table or namespace
+under a name a pipeline will use later, because `create` on the warehouse reaches
+every namespace.
+
+The follow-up that closes the network part: one pod or Job per dbt run, with its own
+ServiceAccount token and an Egress policy of its own that allows the catalog, DNS, and
+the internet minus private ranges (packages and sources a project fetches), and nothing
+else in the cluster.
 
 ## Fleet telemetry (Alloy → central)
 
