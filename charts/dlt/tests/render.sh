@@ -42,6 +42,9 @@ expect "pod: worker account" "$out" "serviceAccountName: dlt-worker"
 expect "pod: grant job for the run account" "$out" 'NAME="system:serviceaccount:fairtier-transform:dbt-run"'
 expect "pod: grant job hands over from the container account" "$out" 'OTHER="system:serviceaccount:fairtier-system:dlt-dbt"'
 expect "pod: catalog audience" "$out" 'value: "lakekeeper.fairtier-system.svc"'
+expect "pod: warehouse read only" "$out" $'WANT=\'["describe","select"]\''
+expect "pod: writes through the role" "$out" "ROLE=transformations"
+refuse "pod: no namespace walk" "$out" "ownership_from_earlier"
 refuse "pod: no dbt container" "$out" "dlt_worker.dbt_runner"
 refuse "pod: no runner address" "$out" "DBT_RUNNER_ADDR"
 refuse "pod: worker gets no OIDC client for dbt" "$out" "dbt-catalog-token"
@@ -73,6 +76,7 @@ fails "pod: worker by digest only" "needs dlt-worker 0.22.0 or newer" --set dbtR
 out=$(render --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.1@sha256:0000)
 expect "pod: tag with digest" "$out" "DBT_RUN_MODE"
 fails "unknown mode" "pod or container" --set dbtRun.mode=job
+fails "namespaces value is gone" "catalogIdentity.namespaces is gone" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set-json 'dbtContainer.catalogIdentity.namespaces=["marts"]'
 fails "pod: audience of the API server" "the Kubernetes API accepts" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtContainer.catalogIdentity.audience=https://kubernetes.default.svc
 
 exit $failed
