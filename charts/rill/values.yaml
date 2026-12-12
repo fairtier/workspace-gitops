@@ -85,7 +85,7 @@ seedImage: alpine/k8s:1.36.4
 #
 # 0.3.6 is deps only: Go 1.27.5, aws-sdk-go-v2, OTel 1.48 and go-git
 # 6.0.0-beta.2. 0.3.5 is a clean rollback.
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.3.6
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.4.0
 
 # Lakekeeper warehouse to ATTACH — box convention, same as DuckFlight
 # (charts/duckflight/values.yaml iceberg.warehouse).
