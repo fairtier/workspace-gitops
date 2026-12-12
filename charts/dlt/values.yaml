@@ -204,7 +204,12 @@ baseDomain: "fairtier.com"
 # longer let a process outlive them, and DuckDB's community extensions are off
 # for dbt. To roll back to 0.20.2, set dbtContainer.enabled: false in the same
 # commit: 0.20.2 has no runner, so the container would crash-loop.
-image: ghcr.io/fairtier/dlt-worker:0.21.0
+#
+# 0.22.0 brings dbtRun.mode pod (a Job per dbt run, dlt_worker.dbt_job); in
+# container mode nothing changes. Rolling back to 0.21.0 needs
+# dbtRun.mode: container in the same commit (rendering refuses pod mode with
+# an older image).
+image: ghcr.io/fairtier/dlt-worker:0.22.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
@@ -460,6 +465,52 @@ dbtContainer:
     schedule: "40 4 * * *"
     # By digest: this image gets the catalog's administrator. alpine/k8s 1.36.4.
     grantImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
+
+# Where a dbt run happens (templates/dbt-run.yaml,
+# ARCHITECTURE.md#dbt-run-pods).
+#
+# container: in the `dbt` container next to the worker (dbtContainer above).
+# It shares the worker pod's network, so it reaches what the worker reaches.
+#
+# pod: in a Job of its own per run, in namespace fairtier-transform, under Pod
+# Security `restricted`, with NetworkPolicies that let it reach DNS, the
+# catalog and HTTPS on public addresses and nothing else in the cluster, and
+# with a catalog token that ends with the pod. Always the token, never the
+# worker's client: the grant job (dbt-identity.yaml) runs for the account
+# fairtier-transform/dbt-run whatever catalogIdentity.enabled says, and the
+# dbt container is gone. Needs dlt-worker 0.22.0 or newer.
+#
+# Rolling back to container: set it here, then rotate dlt-oidc if
+# catalogIdentity is off, because the dbt container gets the client again.
+dbtRun:
+  mode: container
+  # The run pod's limit. Runs are one after another, so this is the same
+  # budget as the dbt container's. DuckDB gets this less 384Mi
+  # (dlt.dbtRunDuckdbLimit): 576Mi gives 192MB, as dbtDuckdbMemoryLimit.
+  # Rendering fails below 448Mi. An 8 GB machine: 2Gi.
+  memoryLimit: 576Mi
+  # Far below what a run uses, on purpose: with a request near the real use the
+  # pod could stay Pending while the nightly maintenance runs, and with this
+  # one a run pod is the first the kubelet evicts under pressure: a dbt run
+  # dies, not CoreDNS or Argo CD.
+  memoryRequest: 32Mi
+  # The run pod's /tmp: checkout, packages and DuckDB's spill (at most 4GB).
+  tmpSizeLimit: 6Gi
+  # The run pod checks that it can't reach the workspace database before it
+  # takes a run, and fails the run if it can: then the cluster doesn't enforce
+  # NetworkPolicy (k3s does). `false` drops the check, for a cluster where
+  # that is known and accepted; dbt then reaches everything the cluster lets
+  # a pod reach.
+  requireNetworkPolicy: true
+  # More egress for the run pod, as NetworkPolicy egress rules, e.g. S3 inside
+  # the cluster or in a private network; by default it reaches only HTTPS on
+  # public addresses:
+  #   - to:
+  #       - namespaceSelector:
+  #           matchLabels: {kubernetes.io/metadata.name: minio}
+  #     ports:
+  #       - {port: 9000, protocol: TCP}
+  extraEgress: []
 
 # git operations on state.json + schemas are cheap; rill sidecar parity.
 sidecarResources:

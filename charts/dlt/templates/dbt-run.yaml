@@ -1,0 +1,273 @@
+{{- if eq .Values.dbtRun.mode "pod" }}
+{{- if le (int .Values.transformationRunTimeoutSeconds) 0 }}
+{{- fail "dbtRun.mode pod needs transformationRunTimeoutSeconds > 0: a run pod's catalog token has to end" }}
+{{- end }}
+{{- $ns := "fairtier-transform" }}
+{{- $tag := regexReplaceAll "@.*$" (regexReplaceAll "^.*:" (regexReplaceAll "@sha256:.*$" .Values.image "") "") "" }}
+{{- if or (not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag)) (not (semverCompare ">=0.22.0" $tag)) }}
+{{- fail (printf "dbtRun.mode pod needs dlt-worker 0.22.0 or newer, and image has %q: an older worker ignores the mode and runs dbt in its own container, next to its secrets" $tag) }}
+{{- end }}
+{{- $limitMi := int (include "dlt.mebibytes" (dict "name" "dbtRun.memoryLimit" "value" .Values.dbtRun.memoryLimit)) }}
+{{- $requestMi := int (include "dlt.mebibytes" (dict "name" "dbtRun.memoryRequest" "value" .Values.dbtRun.memoryRequest)) }}
+# One Job per dbt run (dlt-worker's dbt_job.py), in a namespace that holds
+# nothing else: no Secret, no ServiceAccount with rights, Pod Security
+# `restricted`. A compromised worker can start pods here, as non-root, without
+# the host, inside the quota (memory, CPU, ephemeral storage, no volume
+# claims), with the dbt account's token. It still picks the image and
+# command; a ValidatingAdmissionPolicy could pin those (not built).
+# ARCHITECTURE.md#dbt-run-pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    app: dbt-run
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+---
+# The run pods' account. No Role anywhere: in Kubernetes it may do nothing. The
+# grant job (dbt-identity.yaml) gives it its rights in the catalog.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dbt-run
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+automountServiceAccountToken: false
+---
+# Runs are one after another; two leaves room for a run whose pod is still
+# terminating. Limits on memory so that a compromised worker can't fill the
+# node either. Every pod has to state requests and limits for memory, which
+# the worker's Jobs do.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: dbt-run
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  hard:
+    count/jobs.batch: "2"
+    pods: "2"
+    limits.memory: {{ printf "%dMi" (mul $limitMi 2) }}
+    requests.memory: {{ printf "%dMi" (mul $requestMi 2) }}
+    # The worker sets 1 CPU, 10m requested, per run pod.
+    limits.cpu: "2"
+    requests.cpu: 100m
+    # /tmp, logs and the writable layer, on the disk the database shares.
+    limits.ephemeral-storage: {{ printf "%dMi" (mul (int (include "dlt.mebibytes" (dict "name" "dbtRun.tmpSizeLimit" "value" .Values.dbtRun.tmpSizeLimit))) 2 | add 2048) }}
+    requests.ephemeral-storage: 128Mi
+    # No volume claims: local-path would put them on that disk unbounded.
+    persistentvolumeclaims: "0"
+    requests.storage: "0"
+---
+# The worker's own account, for the Kubernetes API: its token is mounted in the
+# dlt-worker container only (statefulset.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dlt-worker
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+automountServiceAccountToken: false
+---
+# In fairtier-transform only: nothing in this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dlt-worker
+  namespace: {{ $ns }}
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  # Where to connect, and why a run pod ended.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dlt-worker
+  namespace: {{ $ns }}
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dlt-worker
+subjects:
+  - kind: ServiceAccount
+    name: dlt-worker
+    namespace: {{ .Release.Namespace }}
+---
+# NetworkPolicies. They add up: each one below allows one thing, and what none
+# allows is refused. A new run pod may get its first connection out before
+# k3s has added its rules; the runner checks that the workspace database is
+# refused before it takes a run (dbtRun.requireNetworkPolicy).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-dns
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+# The catalog, by the labels the lakekeeper chart sets (as
+# charts/openfga/network-policy.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-catalog
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: lakekeeper
+              app.kubernetes.io/instance: lakekeeper
+      ports:
+        - {port: 8181, protocol: TCP}
+---
+# The storage (R2), dbt packages and whatever a model fetches: HTTPS to public
+# addresses only. The cluster's pod and service ranges have to be among the
+# excluded ones (k3s: 10.42/16, 10.43/16). Not "everything but private ranges": a machine's own address
+# is public, and that would open the API server, the kubelet, SSH and the
+# exporters on the node. On 443 the node has only Traefik, which the internet
+# reaches anyway. A model can still send what it reads out over this; an
+# egress proxy would replace this one policy (ARCHITECTURE.md#dbt-run-pods).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-public-https
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+              - ::1/128
+              - ::/128
+              # NAT64 to private IPv4 addresses. (IPv4-mapped ::ffff:0:0/96 is
+              # refused by the API in an ipBlock; pods don't route it.)
+              - 64:ff9b::/96
+      ports:
+        - {port: 443, protocol: TCP}
+{{- with .Values.dbtRun.extraEgress }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-extra
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+---
+# The worker sends the run, and nobody else connects.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingress-worker
+  namespace: {{ $ns }}
+  labels:
+    app: dbt-run
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app: dlt-worker
+      ports:
+        - {port: 8090, protocol: TCP}
+{{- end }}

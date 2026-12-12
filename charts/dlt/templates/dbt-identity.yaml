@@ -1,4 +1,6 @@
-{{- if .Values.dbtContainer.catalogIdentity.enabled }}
+{{- $pod := eq .Values.dbtRun.mode "pod" }}
+{{- if or $pod .Values.dbtContainer.catalogIdentity.enabled }}
+{{- if not $pod }}
 {{- if not .Values.dbtContainer.enabled }}
 {{- fail "dbtContainer.catalogIdentity needs dbtContainer.enabled: the token is mounted in that container only" }}
 {{- end }}
@@ -7,14 +9,21 @@
 {{- if or (le $limit 0) (gt $limit (int $shortest)) }}
 {{- fail (printf "a dbt run may take transformationRunTimeoutSeconds=%d (0 = no limit), but its catalog token is only sure to last %d: raise dbtContainer.catalogIdentity.tokenSeconds to 5 * (limit + 600)" $limit (int $shortest)) }}
 {{- end }}
+{{- end }}
+{{- /* Whose token dbt uses: the run pods' account, or the dbt container's. The
+other one is an earlier account: its ownership moves over and it is deleted. */}}
+{{- $account := ternary (dict "ns" "fairtier-transform" "name" "dbt-run") (dict "ns" .Release.Namespace "name" "dlt-dbt") $pod }}
+{{- $other := ternary (dict "ns" .Release.Namespace "name" "dlt-dbt") (dict "ns" "fairtier-transform" "name" "dbt-run") $pod }}
 {{- range .Values.dbtContainer.catalogIdentity.namespaces }}
 {{- if not (regexMatch "^[A-Za-z0-9_][A-Za-z0-9_-]*$" .) }}
 {{- fail (printf "dbtContainer.catalogIdentity.namespaces: %q is not a plain namespace name" .) }}
 {{- end }}
 {{- end }}
 # dbt's own identity for the catalog: a ServiceAccount whose short-lived token
-# only Lakekeeper accepts (statefulset.yaml mounts it in the dbt container), and
-# the job that gives it read and create rights in the warehouse.
+# only Lakekeeper accepts, and the job that gives it read and create rights in
+# the warehouse. With dbtRun.mode pod that is fairtier-transform/dbt-run, whose
+# token each run pod gets (dbt-run.yaml); otherwise dlt-dbt, whose token
+# statefulset.yaml mounts in the dbt container.
 #
 # Lakekeeper knows a ServiceAccount by its UID. The UID is new on a rebuilt
 # machine while the catalog's database may come from a backup, so the grant has
@@ -62,6 +71,42 @@ rules:
     resourceNames: ["dlt-dbt"]
     verbs: ["get"]
 ---
+{{- if $pod }}
+# The UID of the run pods' account, in their namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dbt-catalog-access
+  namespace: fairtier-transform
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["dbt-run"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dbt-catalog-access
+  namespace: fairtier-transform
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dbt-catalog-access
+subjects:
+  - kind: ServiceAccount
+    name: dbt-catalog-access
+    namespace: {{ .Release.Namespace }}
+---
+{{- end }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -105,11 +150,13 @@ data:
     cd /tmp
     LK=http://lakekeeper:8181
     WAREHOUSE={{ .Values.warehouse | squote }}
-    NAME="system:serviceaccount:{{ .Release.Namespace }}:dlt-dbt"
+    NAME="system:serviceaccount:{{ $account.ns }}:{{ $account.name }}"
+    # The account of the other mode: what it owned moves to this one.
+    OTHER="system:serviceaccount:{{ $other.ns }}:{{ $other.name }}"
     WANT='["describe","select","create"]'
     NAMESPACES={{ .Values.dbtContainer.catalogIdentity.namespaces | toJson | squote }}
 
-    uid=$(kubectl get serviceaccount dlt-dbt -o jsonpath='{.metadata.uid}')
+    uid=$(kubectl -n {{ $account.ns }} get serviceaccount {{ $account.name }} -o jsonpath='{.metadata.uid}')
     id="kubernetes~$uid"
 
     if ! [ -s /admin/client-id ] || ! [ -s /admin/client-secret ]; then
@@ -177,11 +224,16 @@ data:
     call "register dbt's account" -X POST "$LK/management/v1/user" -d @/tmp/user
 
     # Earlier accounts: ServiceAccounts of this name with another UID, from before
-    # a rebuild or a switch off and on. Their ownership moves to this one.
-    list "list users" "$LK/management/v1/user?pageSize=1000&name=$(jq -rn --arg n "$NAME" '$n | @uri')" \
-      '.users[] | tojson' /tmp/users
-    jq -s --arg id "$id" --arg name "$NAME" \
-      '[.[] | select(.name == $name and (.id | startswith("kubernetes~")) and .id != $id) | .id]' \
+    # a rebuild or a switch off and on, and the account of the other mode
+    # (dbtRun.mode). Their ownership moves to this one.
+    : > /tmp/users
+    for n in "$NAME" "$OTHER"; do
+      list "list users" "$LK/management/v1/user?pageSize=1000&name=$(jq -rn --arg n "$n" '$n | @uri')" \
+        '.users[] | tojson' /tmp/named
+      cat /tmp/named >> /tmp/users
+    done
+    jq -s --arg id "$id" --arg name "$NAME" --arg other "$OTHER" \
+      '[.[] | select((.name == $name or .name == $other) and (.id | startswith("kubernetes~")) and .id != $id) | .id] | unique' \
       /tmp/users > /tmp/earlier
 
     # The warehouse: exactly WANT, nothing more. An earlier version gave modify.
