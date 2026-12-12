@@ -4,7 +4,7 @@
 {{- end }}
 {{- $ns := "fairtier-transform" }}
 {{- $tag := regexReplaceAll "@.*$" (regexReplaceAll "^.*:" (regexReplaceAll "@sha256:.*$" .Values.image "") "") "" }}
-{{- if or (not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag)) (not (semverCompare ">=0.22.0-0" $tag)) }}
+{{- if or (not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag)) (not (semverCompare ">=0.22.0" $tag)) }}
 {{- fail (printf "dbtRun.mode pod needs dlt-worker 0.22.0 or newer, and image has %q: an older worker ignores the mode and runs dbt in its own container, next to its secrets" $tag) }}
 {{- end }}
 {{- $limitMi := int (include "dlt.mebibytes" (dict "name" "dbtRun.memoryLimit" "value" .Values.dbtRun.memoryLimit)) }}

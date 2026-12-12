@@ -1194,7 +1194,8 @@ node (port 10250, always up while the pod runs) until both are refused, and only
 listens; if it still answers after 30 seconds, the run fails with "the network rules
 are not in force". It then accepts one connection, the one that sends the value the
 worker put into the Job, and serves one run. A cluster without NetworkPolicy fails every
-run that way. `dbtRun.requireNetworkPolicy: false` turns the check off; dbt then reaches
+run that way (unless its kubelet doesn't listen on the node's address, or a host
+firewall drops pods' connections to it: then check by hand). `dbtRun.requireNetworkPolicy: false` turns the check off; dbt then reaches
 everything a pod in the cluster reaches.
 
 **The token** is a projected token of `dbt-run` for the catalog's audience, lasting the

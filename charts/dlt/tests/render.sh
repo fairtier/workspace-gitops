@@ -68,6 +68,7 @@ fails "pod: limit below 448Mi" "at least 448Mi" --set dbtRun.mode=pod --set imag
 fails "pod: limit in another unit" "write it in Mi or Gi" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtRun.memoryLimit=600M
 fails "pod: no run timeout" "transformationRunTimeoutSeconds > 0" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set transformationRunTimeoutSeconds=0
 fails "pod: worker older than 0.22.0" "needs dlt-worker 0.22.0 or newer" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.21.0
+fails "pod: pre-release of 0.22.0" "needs dlt-worker 0.22.0 or newer" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0-rc.1
 fails "pod: worker by digest only" "needs dlt-worker 0.22.0 or newer" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker@sha256:0000
 out=$(render --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.1@sha256:0000)
 expect "pod: tag with digest" "$out" "DBT_RUN_MODE"
