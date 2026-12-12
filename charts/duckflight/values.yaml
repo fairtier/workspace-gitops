@@ -123,8 +123,9 @@ image:
   # 0.5.1, with chart 0.0.11 (same templates), makes ADBC bulk ingest
   # (adbc_ingest) work: it failed for every table while the lake is attached.
   # Rows now reach the table through DuckDB's appender, with one Iceberg
-  # commit per 102,400 rows rather than per Arrow batch, and a new table gets
-  # the types DuckDB gives the Arrow columns. Same DuckDB; no schema change.
+  # commit per 102,400 rows or 64 MiB rather than per Arrow batch, and a new
+  # table gets the types DuckDB gives the Arrow columns. Same DuckDB; no
+  # schema change.
   # 0.5.0 + chart 0.0.10 is the rollback.
   tag: "0.5.1"
 
