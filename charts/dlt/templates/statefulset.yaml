@@ -481,9 +481,13 @@ spec:
           emptyDir: {}
         {{- if .Values.dbtContainer.enabled }}
         # On the node's disk, like the root file system it replaces: DuckDB
-        # spills here.
+        # spills here, up to 4GB (DBT_DUCKDB_MAX_TEMP_SIZE). The limit keeps a
+        # run from filling the disk the database and the catalog share; a run
+        # that goes past it gets the pod evicted, and the StatefulSet starts it
+        # again.
         - name: dbt-tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: {{ .Values.dbtContainer.tmpSizeLimit }}
         {{- end }}
         {{- if .Values.dbtContainer.catalogIdentity.enabled }}
         - name: dbt-catalog-token

@@ -1000,8 +1000,9 @@ doesn't accept. The worker keeps its own client.
 
 **What dbt may do in the catalog.** `describe`, `select` and `create` on the warehouse:
 it reads every table, makes namespaces and tables, and owns what it makes, so it may
-change and drop that. It can't change or drop the pipelines' tables, and it can't
-touch the warehouse itself. Not `modify` on the warehouse, which an earlier version of
+change and drop that. It can't change or drop a table a pipeline made, and it can't
+touch the warehouse itself. It can, though, make a namespace or table first that a
+pipeline writes into later; see [what the container does not stop](#what-the-dbt-container-does-not-stop). Not `modify` on the warehouse, which an earlier version of
 this chart gave: in Lakekeeper's model (`authz/openfga/v4.4/components/warehouse.fga`
 in 0.12.4) `modify` deletes the warehouse, changes its storage and storage credential,
 deactivates, renames and protects it, controls its tasks, and passes down to every
@@ -1110,9 +1111,21 @@ NetworkPolicy selects pods, not containers, so none can limit dbt without limiti
 worker. dbt therefore reaches what the worker reaches: the catalog, every service in
 the cluster that admits the worker pod (not OpenFGA, which admits only Lakekeeper),
 the node, and the internet on every port. Link-local addresses are the only ones
-closed to it ([Egress policy](#egress-policy)). And it can create a table or namespace
-under a name a pipeline will use later, because `create` on the warehouse reaches
-every namespace.
+closed to it ([Egress policy](#egress-policy)). And `create` on the warehouse reaches every namespace, so a model can make a
+namespace or table under a name a pipeline will use later. The pipeline then writes
+into what dbt owns, and dbt may change or drop that data, as it can every later
+table in a namespace it owns. Closing this needs `create` only where dbt's own
+schemas are, which means listing them per machine; not decided.
+
+A project that makes very many namespaces slows the grant job's walk over all of
+them. Past its time limit it stops before it takes `modify` from a namespace taken
+off the list or hands over an earlier account's ownership, and the Job fails; the
+warehouse grant is corrected before the walk.
+
+Inside the container, a run's processes can't outlive it, read the runner's memory,
+or leave a request for the next run, and DuckDB's community extensions are off
+before a project's own hooks run (dlt-worker's README, "Keeping dbt away from the
+secrets"). A core DuckDB extension can still be installed, as it could before.
 
 The follow-up that closes the network part: one pod or Job per dbt run, with its own
 ServiceAccount token and an Egress policy of its own that allows the catalog, DNS, and

@@ -398,7 +398,9 @@ dbtDuckdbMemoryLimit: 192MB
 # here because dbt's catalog token has to outlast it (dbtContainer.catalogIdentity).
 transformationRunTimeoutSeconds: 7200
 
-# The container dbt runs in, apart from the worker's secrets. Needs dlt-worker
+# The container dbt runs in, apart from the worker's files and most of its
+# secrets; it still gets the worker's client dlt-oidc until catalogIdentity is
+# on (see there). Needs dlt-worker
 # with dlt_worker.dbt_runner. `false` runs dbt inside the worker container
 # again, where a project can read the age key and the source credentials.
 dbtContainer:
@@ -409,6 +411,9 @@ dbtContainer:
   # here against the node's 470Mi spare plus about 100Mi of the worker's
   # request that an idle worker leaves unused. The largest build measured with
   # the 192MB DuckDB limit took 515Mi of anonymous memory.
+  # The dbt container's /tmp: a run's checkout, packages and DuckDB's spill
+  # (at most 4GB). Past it the pod is evicted.
+  tmpSizeLimit: 6Gi
   resources:
     requests:
       cpu: 10m
@@ -424,7 +429,9 @@ dbtContainer:
   #
   # dbt then gets describe, select and create on the warehouse: it reads every
   # table, makes namespaces and tables, and may change and drop what it made.
-  # It can't change or drop the pipelines' tables, nor the warehouse.
+  # It can't touch the warehouse, nor the tables a pipeline made. But it can
+  # make a namespace or table first that a pipeline writes into later, and then
+  # owns that (ARCHITECTURE.md#what-the-dbt-container-does-not-stop).
   catalogIdentity:
     enabled: false
     # Empty: lakekeeper.<namespace>.svc, which charts/root/templates/

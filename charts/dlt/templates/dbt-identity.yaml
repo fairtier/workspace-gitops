@@ -104,7 +104,7 @@ data:
     umask 077
     cd /tmp
     LK=http://lakekeeper:8181
-    WAREHOUSE={{ .Values.warehouse | quote }}
+    WAREHOUSE={{ .Values.warehouse | squote }}
     NAME="system:serviceaccount:{{ .Release.Namespace }}:dlt-dbt"
     WANT='["describe","select","create"]'
     NAMESPACES={{ .Values.dbtContainer.catalogIdentity.namespaces | toJson | squote }}
