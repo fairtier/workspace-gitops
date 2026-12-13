@@ -217,11 +217,14 @@ baseDomain: "fairtier.com"
 # DuckFlight 0.5 already runs. dbt's deletes on a table whose partitioning
 # changed are now filed under the right spec, so PyIceberg and DuckDB 2.0 no
 # longer read the deleted rows as live (duckdb-iceberg#1274). Tables an earlier
-# image deleted from are not repaired: duckflight/scripts detect and repair
-# them, or run the model once with full_refresh. Inside a dbt project any error
-# now aborts the open transaction, and parquet_can_have_nan is set as in
-# DuckFlight. No new setting, no migration; 0.22.1 is a clean rollback, but
-# a 1.5 dbt run then starts filing such deletes again.
+# image deleted from are not repaired: the duckflight repo's scripts/ detect
+# and repair them, or run the model once with full_refresh. A project's SQL
+# meets DuckDB 2.0 semantics: parser and binder errors now also abort the open
+# transaction (other errors already did), `~` matches partially, integer `//`
+# and `%` by zero fail, an untyped NULL keeps the NULL type (dlt-worker
+# README, Transformations). parquet_can_have_nan is set as in DuckFlight.
+# No new setting, no migration; 0.22.1 is a clean rollback, but a 1.5 dbt run
+# then starts filing such deletes again.
 image: ghcr.io/fairtier/dlt-worker:0.23.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
