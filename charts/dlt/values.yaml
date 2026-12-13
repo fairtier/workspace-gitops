@@ -225,7 +225,24 @@ baseDomain: "fairtier.com"
 # README, Transformations). parquet_can_have_nan is set as in DuckFlight.
 # No new setting, no migration; 0.22.1 is a clean rollback, but a 1.5 dbt run
 # then starts filing such deletes again.
-image: ghcr.io/fairtier/dlt-worker:0.23.0
+#
+# 0.23.0 ran out of DuckDB memory in a run pod (DuckDB 192MB): DuckDB 2.0's
+# Iceberg writer holds a 128 MB Parquet row group per thread and per model
+# being built before it writes any of it. Don't pin it. 0.23.1 gives the
+# tables dbt creates in the lake the Iceberg property
+# write.parquet.row-group-size = 122880 (DuckDB 1.5's row group), through a
+# copy of dbt's duckdb__create_table_as that the worker adds to its clone of
+# the project, unless the project has its own. DBT_ICEBERG_ROW_GROUP_SIZE sets
+# the count; empty drops the macro. A table created by 0.23.0 has no property
+# until it is created again: a table model is, every run; an incremental model
+# needs one full_refresh if a single run inserts more than its memory holds.
+# Same bounds as before: dbtRun.memoryLimit is unchanged. dlt-worker's read
+# check (scripts/dbt-read-check) builds the demo's stg_trips over 20M rows
+# next to a second big model in a 576Mi run pod: 301-325 MiB peak on 0.23.1,
+# out of memory on 0.23.0 (0.22.1 took 397 MiB for stg_trips alone). A row
+# count bounds memory only for narrow rows: a model of ~1 KB a row still needs
+# more than this pod. 0.22.1 is the rollback, with the caveat above.
+image: ghcr.io/fairtier/dlt-worker:0.23.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
