@@ -14,8 +14,9 @@ expect() { if has "$2" "$3"; then ok "$1"; else bad "$1: missing $3"; fi; }
 refuse() { if has "$2" "$3"; then bad "$1: found $3"; else ok "$1"; fi; }
 fails() { local out; if out=$(helm template dlt "$chart" -n fairtier-system "${@:3}" 2>&1); then bad "$1: rendered"; elif has "$out" "$2"; then ok "$1"; else bad "$1: other error: $out"; fi; }
 
-# The default stays the dbt container, without anything of a run pod.
-out=$(render)
+# dbtRun.mode container: the dbt container, without anything of a run pod.
+# (The default is pod since #43; the pod cases below set it explicitly.)
+out=$(render --set dbtRun.mode=container)
 refuse "container: no run namespace" "$out" "fairtier-transform"
 refuse "container: no run pod mode" "$out" "DBT_RUN_MODE"
 expect "container: dbt container" "$out" 'name: dbt'
