@@ -113,11 +113,10 @@ image:
   # read-only engine admits the catalog endpoint and the token URL by itself.
   # Before a machine moves, check its partition-evolved tables: rows a DuckDB
   # 1.5 DELETE removed from them can read as live on 2.0 (duckflight README,
-  # "Upgrading from DuckDB 1.5", and its scripts/). This is not a one-time
-  # check: dbt in the dlt-worker image still writes through DuckDB 1.5, so
-  # each of its DELETEs on such a table adds more, until it moves to 2.0.
-  # Check after dbt runs on any repartitioned table until then. The scripts
-  # are untested with catalog-vended credentials, which this machine uses.
+  # "Upgrading from DuckDB 1.5", and its scripts/). dbt wrote through DuckDB
+  # 1.5 until dlt-worker 0.23.0, so check tables dbt deleted from with an
+  # older worker too. The scripts are untested with catalog-vended
+  # credentials, which this machine uses.
   # 0.4.0 + chart 0.0.9 is the rollback.
   #
   # 0.5.1, with chart 0.0.11 (same templates), makes ADBC bulk ingest
