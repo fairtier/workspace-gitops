@@ -238,9 +238,10 @@ baseDomain: "fairtier.com"
 # needs one full_refresh if a single run inserts more than its memory holds.
 # Same bounds as before: dbtRun.memoryLimit is unchanged. dlt-worker's read
 # check (scripts/dbt-read-check) builds the demo's stg_trips over 20M rows
-# next to a second big model in a 576Mi run pod: 325 MiB peak on 0.23.1, out
-# of memory on 0.23.0 (0.22.1 took 397 MiB for stg_trips alone). 0.22.1 is
-# the rollback, with the caveat above.
+# next to a second big model in a 576Mi run pod: 301-325 MiB peak on 0.23.1,
+# out of memory on 0.23.0 (0.22.1 took 397 MiB for stg_trips alone). A row
+# count bounds memory only for narrow rows: a model of ~1 KB a row still needs
+# more than this pod. 0.22.1 is the rollback, with the caveat above.
 image: ghcr.io/fairtier/dlt-worker:0.23.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
