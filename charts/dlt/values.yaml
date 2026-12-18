@@ -250,7 +250,14 @@ baseDomain: "fairtier.com"
 # relation). It writes no Iceberg. A source's `query` is now DuckDB 2.0 SQL:
 # a few 1.5 expressions change meaning or fail (`~`, `!`, `X'…'`, `->`
 # lambdas; dlt-worker README). No new setting; 0.23.1 is a clean rollback.
-image: ghcr.io/fairtier/dlt-worker:0.24.0
+#
+# 0.24.1 refuses a `duckdb`-source query that is not exactly one read,
+# before it opens a connection (DuckDB's parser decides; a WITH clause that
+# writes, such as COPY or INSERT, is refused too), and runs every query nested
+# in a subquery. Before, an INSERT, COPY or ATTACH ran once and its one-row
+# result was loaded. A pipeline whose query was not a read now fails with
+# "query must be a read". No new setting; 0.24.0 is a clean rollback.
+image: ghcr.io/fairtier/dlt-worker:0.24.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
