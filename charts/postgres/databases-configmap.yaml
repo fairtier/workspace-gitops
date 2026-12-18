@@ -44,3 +44,29 @@ data:
     WHERE NOT EXISTS (
       SELECT FROM pg_database WHERE pg_database.datname = wanted.datname
     )\gexec
+  # Run by the same hook, in the lakekeeper database. 17.12 fixed a bug that
+  # could drop a flag from entries of GiST indexes built with gist_trgm_ops,
+  # so an index search could miss rows that match; the fix does not repair
+  # existing entries, only a REINDEX does. Lakekeeper has three such indexes
+  # (its name search over tables and views, users, roles). Found through the
+  # catalog rather than by name, so a renamed or added one is covered.
+  #
+  # Every sync rather than once: a box may have been provisioned on any minor
+  # before 17.12, so there is no reliable "already done" marker short of
+  # writing state into Lakekeeper's database. The indexes are a few pages on
+  # a workspace, and the hook runs only when the postgres app syncs, so the
+  # cost is a write lock on those tables for milliseconds per sync.
+  # lock_timeout keeps a long Lakekeeper transaction from turning that into
+  # a queue that blocks its readers; the hook retries if it times out.
+  # Before 17.12 a REINDEX rebuilds the same flawed entries, so it is skipped.
+  reindex-trgm.sql: |
+    SET lock_timeout = '5s';
+    SELECT format('REINDEX INDEX %s', i.indexrelid::regclass)
+    FROM pg_index i
+    WHERE current_setting('server_version_num')::int >= 170012
+      AND EXISTS (
+        SELECT FROM pg_opclass oc
+        WHERE oc.oid = ANY (i.indclass::oid[]) AND oc.opcname = 'gist_trgm_ops'
+      )
+    ORDER BY 1
+    \gexec

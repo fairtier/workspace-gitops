@@ -52,8 +52,16 @@ spec:
             - -c
             - |
               set -eu
-              psql -h postgresql.fairtier-system.svc.cluster.local -U postgres \
-                   -v ON_ERROR_STOP=1 -f /config/ensure-databases.sql
+              PGHOST=postgresql.fairtier-system.svc.cluster.local
+              export PGHOST
+              psql -U postgres -v ON_ERROR_STOP=1 -f /config/ensure-databases.sql
+              # GiST gist_trgm_ops indexes in Lakekeeper's database (see
+              # reindex-trgm.sql in databases-configmap.yaml). Skipped where no
+              # lakekeeper database exists; a lock timeout fails the Job, which
+              # retries (backoffLimit).
+              if psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'lakekeeper'" | grep -q 1; then
+                psql -U postgres -d lakekeeper -v ON_ERROR_STOP=1 -e -f /config/reindex-trgm.sql
+              fi
           env:
             - name: PGPASSWORD
               valueFrom:
