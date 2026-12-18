@@ -376,7 +376,13 @@ kubectl -n argocd scale statefulset argo-cd-argocd-application-controller --repl
 
 The catalog's access to the bucket is also stored encrypted, with a key of the
 old machine, and the old bucket key may be cancelled. So give the catalog the new
-one. This uses the values in Secret `fairtier-storage`:
+one. This uses the values in Secret `fairtier-storage`.
+
+On Cloudflare R2 the catalog hands out temporary keys through Cloudflare's API,
+which needs an API token for the whole Cloudflare account. If the Secret has one
+(`cloudflareApiToken`), the block uses it. If it has none, as on a workspace that
+FairTier runs for you, the block changes nothing for that warehouse and says so:
+the catalog's key then comes from whoever holds the token (see below).
 
 ```bash
 kf apply -f - <<'EOF'
@@ -406,7 +412,10 @@ warehouses=$(api http://lakekeeper:8181/management/v1/warehouse | jq -ec '.wareh
 while read -r w; do
   id=$(jq -r '.id // .["warehouse-id"]' <<< "$w")
   # Cloudflare R2 hands out temporary keys through its own API, other storage through STS
-  if [[ $s3Endpoint == *.r2.cloudflarestorage.com* ]]; then
+  if [[ $s3Endpoint == *.r2.cloudflarestorage.com* && -z ${cloudflareApiToken:-} ]]; then
+    echo "warehouse $(jq -r .name <<< "$w"): no Cloudflare API token on this machine, key left to its holder"
+    continue
+  elif [[ $s3Endpoint == *.r2.cloudflarestorage.com* ]]; then
     cred=$(jq -n '{type:"s3","credential-type":"cloudflare-r2","access-key-id":env.s3AccessKeyId,"secret-access-key":env.s3SecretAccessKey,"account-id":env.cloudflareAccountId,token:env.cloudflareApiToken}')
   else
     cred=$(jq -n '{type:"s3","credential-type":"access-key","access-key-id":env.s3AccessKeyId,"secret-access-key":env.s3SecretAccessKey}')
@@ -418,9 +427,17 @@ EOF
 kf delete pod catalog-key
 ```
 
-It must say `new bucket key accepted` for every warehouse. If it says `STOP`
-or the line is missing for one, the catalog can't read the bucket yet. Look at
-`kf logs deployment/lakekeeper` and run the block again.
+It must say `new bucket key accepted` for every warehouse, or `key left to its
+holder`. If it says `STOP` or the line is missing for one, the catalog can't read
+the bucket yet. Look at `kf logs deployment/lakekeeper` and run the block again.
+
+**`key left to its holder`:** the token for the whole Cloudflare account is not on
+this machine, so the catalog's key has to be set from where it is. On a workspace
+FairTier runs, that is FairTier: change any setting of the workspace in the
+management console, or ask support, and FairTier sets the key with its next update of the workspace.
+Until then the catalog can't read the bucket, and opening a table in step 8 fails.
+If you run R2 yourself, put your own token into `fairtier-storage` as
+`cloudflareApiToken` and run the block again.
 
 Catalogs and DuckFlight keep answers for a while, so restart DuckFlight.
 Restart workspace-api with it, so that it reads Casdoor's keys again:
