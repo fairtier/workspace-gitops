@@ -281,7 +281,9 @@ baseDomain: "fairtier.com"
 # them with current_setting() and S3/R2/GCS reads without their own key were
 # signed with them. An extension outside the baked set now fails the run
 # instead of warning. A pipeline that read a local file in its query fails
-# with a Permission Error. No new setting; 0.24.2 is a clean rollback, but it
+# with a Permission Error, and one that read an s3/r2/gcs path without a
+# secret of its own (so on the worker's keys) now sends it unsigned and will
+# most likely be refused by the store: give it its own secret. No new setting; 0.24.2 is a clean rollback, but it
 # reopens the key exposure.
 image: ghcr.io/fairtier/dlt-worker:0.24.3
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
