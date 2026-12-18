@@ -688,6 +688,18 @@ every sync, as PostgreSQL 17.12 asks (`reindex-trgm.sql` in
 [postgres/databases-configmap.yaml](./charts/postgres/databases-configmap.yaml)),
 so that 17.12 step needs no manual work on a box.
 
+17.12's other REINDEX advice, btree indexes on `bpchar` (btree de-duplication
+disabled for it), applies only to columns declared `bpchar` **without**
+a length; `char(n)` is not affected. No database on a box has such a column,
+checked on 2026-12-18 in the sources at the pinned versions (Casdoor 4.29.0,
+Gitea 1.27.3, OpenFGA v1.23.0, Lakekeeper v0.12.4, workspace-api 0.41.0, the
+workspace-db migrations) and in the catalog of a running box. Gitea is the
+only one with `char` columns, and every one of them has a length
+(`character(16)` to `character(128)`), so nothing is reindexed for it. A new
+component, or a version that adds a column or index expression of type
+`bpchar` without a length, reopens the question (a plain `char` is
+`char(1)` and not at risk).
+
 Casdoor keeps an audit record of every request that changes something, request
 body included. Triggers in its database mask passwords, client secrets and tokens
 before such a record is written, whatever the Casdoor version masks itself, and
