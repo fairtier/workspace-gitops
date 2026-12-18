@@ -260,7 +260,18 @@ baseDomain: "fairtier.com"
 # names an unquoted column like a write keyword (load, set, ...) fails with
 # "may not contain" until the column is double-quoted. No new setting;
 # 0.24.0 is a clean rollback.
-image: ghcr.io/fairtier/dlt-worker:0.24.1
+#
+# 0.24.2 also refuses functions a SELECT can call that write: mssql_scan*
+# committed an INSERT and a CREATE TABLE through the READ_ONLY attach,
+# mysql_query's preliminary_queries ran DDL, and write_blob, remove_file,
+# move_file and write_pdf wrote, deleted and moved files in the image; plus
+# the other mssql_*/mysql_* entry points, the pdf_* tools with an output
+# path, query(), engine-state functions and duckdb_secrets. A pipeline that
+# read through mssql_scan or mysql_query fails with "may not call ...()";
+# read src.<table> instead. The image build fails if a baked extension adds a
+# function classified neither as a read nor a write. No new setting; 0.24.1
+# is a clean rollback.
+image: ghcr.io/fairtier/dlt-worker:0.24.2
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
