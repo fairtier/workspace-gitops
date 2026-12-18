@@ -271,7 +271,19 @@ baseDomain: "fairtier.com"
 # read src.<table> instead. The image build fails if a baked extension adds a
 # function classified neither as a read nor a write. No new setting; 0.24.1
 # is a clean rollback.
-image: ghcr.io/fairtier/dlt-worker:0.24.2
+#
+# 0.24.3 locks the duckdb source's DuckDB once the extensions are loaded, the
+# secret created and the source attached: no local file but the run's spill
+# directory and the CA bundle (so not /proc/self/environ or the service-account
+# token), only remote schemes, no autoinstall or autoload, configuration
+# locked. It also clears httpfs's s3_* key settings, which it fills from the
+# worker's own AWS_* storage keys: on 0.24.2 a duckdb-source query could read
+# them with current_setting() and S3/R2/GCS reads without their own key were
+# signed with them. An extension outside the baked set now fails the run
+# instead of warning. A pipeline that read a local file in its query fails
+# with a Permission Error. No new setting; 0.24.2 is a clean rollback, but it
+# reopens the key exposure.
+image: ghcr.io/fairtier/dlt-worker:0.24.3
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
