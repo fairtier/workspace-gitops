@@ -373,23 +373,26 @@ It connects as `dlt_worker` (`workspaceDb.user` in
 
 | Database | Table | Privileges | Why |
 |---|---|---|---|
-| `workspace_api` (local plane), `workspace` (standalone store) | `pipeline_runs`, `transformation_runs` | `SELECT`, `INSERT`, `UPDATE` | the run upserts, the stale-run sweep, the startup claim (`UPDATE ... RETURNING`) |
+| `workspace_api` | `pipeline_runs`, `transformation_runs` | `SELECT`, `INSERT`, `UPDATE` | the run upserts, the stale-run sweep, the startup claim (`UPDATE ... RETURNING`) |
 | `workspace_api` | `workflow_runs`, `workflow_step_runs` | `SELECT` | the startup check for orphaned workflow runs |
 
-Plus `CONNECT` on those databases and `USAGE` on `public`. No `DELETE`, no
+Plus `CONNECT` on it and `USAGE` on `public`. Only the local plane
+(`workspacePlaneLocal: true`, the only working setting) is covered; the chart
+refuses to render the role with the standalone `workspace` store, which keeps
+the superuser. No `DELETE`, no
 `TRUNCATE`, no other table (`pipelines`, the source credentials, the access
 tokens), no DDL, no other database's tables, no superuser functions. A foreign
 key is checked as the table's owner, so the reference to `pipelines` needs no
 grant. Not closed: like any role, it can still connect to the box's other
-databases, because Postgres grants `CONNECT` to `PUBLIC` by default, and see
-their catalogs there, but it has no privilege on their tables.
+databases, because Postgres grants `CONNECT`, `TEMP` and `EXECUTE` on ordinary
+functions to `PUBLIC` by default: it can see their catalogs and make temporary
+tables there, but it has no privilege on their tables.
 
 Who makes it ([dlt/templates/worker-db.yaml](./charts/dlt/templates/worker-db.yaml)):
 a Sync hook in the dlt app, before the StatefulSet, creates Secret
 `dlt-worker-db` with a random password if absent (generated on the machine,
 never in git), creates the role if absent, sets the password only when signing
-in with it fails, and grants the table above in whichever of the two databases
-exists. The tables of `workspace_api` are created by workspace-api, a later
+in with it fails, and grants the tables above when `workspace_api` exists. The tables of `workspace_api` are created by workspace-api, a later
 app, so its own PostSync hook
 ([worker-db-grants-job.yaml](./charts/workspace-api/templates/worker-db-grants-job.yaml))
 runs the same grants after it has migrated; a table that doesn't exist yet is
@@ -403,6 +406,14 @@ on the way forward. A table the worker starts using needs a line in the
 `grants.sql` there in the same change as the worker release that uses it;
 until then its writes fail with `permission denied` in the worker's log,
 and run history is what goes missing, not the runs.
+
+Only a dlt sync re-makes the role and its grants. The role lives in
+PostgreSQL's globals, which the nightly dump doesn't hold, but a restore
+([RESTORE.md](./RESTORE.md)) runs on a new machine whose first sync has
+already made it, so the dump's grants to it load. Anything else that empties
+PostgreSQL in place, or a deleted Secret `dlt-worker-db`, needs a sync of the
+dlt app and then a restart of the worker (it reads the password when it
+starts).
 
 <a id="who-may-call-openfga"></a>
 #### Who may call OpenFGA

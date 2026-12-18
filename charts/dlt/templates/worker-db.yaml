@@ -3,6 +3,9 @@
 {{- if not (regexMatch "^[a-z_][a-z0-9_]*$" $user) }}
 {{- fail "workspaceDb.user must be a plain lower-case Postgres role name" }}
 {{- end }}
+{{- if not .Values.workspacePlaneLocal }}
+{{- fail "workspaceDb.user other than postgres needs workspacePlaneLocal: the grants cover the workspace_api database only" }}
+{{- end }}
 # The worker's own database role (ARCHITECTURE.md#worker-database-role):
 # it records runs, so it may read and write the two run tables and read the
 # workflow ones, and nothing else, instead of connecting as the superuser.
@@ -24,8 +27,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 data:
   grants.sql: |
-    -- Run in each run-recording database (workspace_api, or the standalone
-    -- workspace store). What workspace_db.py in dlt-worker does: upserts
+    -- Run in the workspace_api database. What workspace_db.py in dlt-worker does: upserts
     -- into pipeline_runs and transformation_runs (INSERT ... ON CONFLICT DO
     -- UPDATE, UPDATE ... RETURNING: SELECT, INSERT, UPDATE), and reads
     -- workflow_runs and workflow_step_runs at startup. Foreign keys are
@@ -53,7 +55,9 @@ data:
   password.sql: |
     -- Run only when the role can't sign in with the Secret's password: on
     -- the first run, or to repair a drifted one. psql reads the password
-    -- from the environment, never from an argument.
+    -- from the environment, never from an argument. It still reaches the
+    -- server as SQL text, so it would be logged with log_statement=ddl/all
+    -- (off on the box) or if this statement failed.
     \getenv pw WORKER_PASSWORD
     ALTER ROLE {{ $user }} WITH PASSWORD :'pw';
 ---
@@ -134,12 +138,11 @@ spec:
                 psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /config/password.sql
                 PGPASSWORD=$WORKER_PASSWORD psql -U {{ $user }} -d postgres -tAc 'SELECT 1' >/dev/null
               fi
-              for db in {{ .Values.workspaceDb.database }} {{ .Values.workspaceDb.localPlaneDatabase }}; do
-                has=$(psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'")
-                if [ "$has" = 1 ]; then
-                  psql -U postgres -d "$db" -v ON_ERROR_STOP=1 -f /config/grants.sql
-                fi
-              done
+              db={{ .Values.workspaceDb.localPlaneDatabase }}
+              has=$(psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'")
+              if [ "$has" = 1 ]; then
+                psql -U postgres -d "$db" -v ON_ERROR_STOP=1 -f /config/grants.sql
+              fi
           env:
             - name: PGPASSWORD
               valueFrom:

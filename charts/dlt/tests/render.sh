@@ -108,9 +108,16 @@ expect "worker egress: extra rule" "$out" "cidr: 10.20.0.0/16"
 out=$(render)
 expect "db role: worker connects as its role" "$out" 'postgres://dlt_worker:$(PGPASSWORD)@'
 expect "db role: password from its own Secret" "$out" $'name: dlt-worker-db\n                  key: password'
-expect "db role: hook before the StatefulSet" "$out" $'name: dlt-worker-db-role\n  labels:\n    app: dlt-worker-db\n  annotations:\n    argocd.argoproj.io/hook: Sync'
+expect "db role: hook before the StatefulSet" "$out" $'name: dlt-worker-db-role\n  labels:\n    app: dlt-worker-db\n  annotations:\n    argocd.argoproj.io/hook: Sync\n    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation\n    argocd.argoproj.io/sync-wave: "-1"'
+expect "db role: grants ConfigMap before the hook" "$out" $'name: dlt-worker-db-grants\n  labels:\n    app: dlt-worker-db\n  annotations:\n    argocd.argoproj.io/sync-wave: "-2"'
 expect "db role: run tables only" "$out" "GRANT SELECT, INSERT, UPDATE ON public.%I TO dlt_worker"
-expect "db role: grants in both databases" "$out" "for db in workspace workspace_api; do"
+expect "db role: grants in the API database" "$out" "db=workspace_api"
+fails "db role: needs the local plane" "needs workspacePlaneLocal" --set workspacePlaneLocal=false
+out=$(render --set workspacePlaneLocal=false --set workspaceDb.user=postgres)
+expect "db role: standalone store on the superuser" "$out" 'postgres://postgres:$(PGPASSWORD)@postgresql.fairtier-system.svc.cluster.local:5432/workspace?'
+out=$(helm template t "$chart/../workspace-api" -n fairtier-system 2>&1)
+expect "db role: API re-grants after its migration" "$out" "argocd.argoproj.io/hook: PostSync"
+expect "db role: API grant hook needs no ConfigMap" "$out" "optional: true"
 out=$(render --set workspaceDb.user=postgres)
 expect "db role rollback: superuser again" "$out" 'postgres://postgres:$(PGPASSWORD)@'
 expect "db role rollback: superuser password" "$out" "key: postgres-password"

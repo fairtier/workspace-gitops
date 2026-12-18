@@ -433,8 +433,10 @@ workspaceDb:
   localPlaneDatabase: workspace_api
   # The role the worker connects as (templates/worker-db.yaml): created on
   # the machine with its own password (Secret dlt-worker-db), allowed only
-  # the run tables. "postgres" connects as the superuser again, which is the
-  # rollback; the role and its Secret stay and are reused.
+  # the run tables of workspace_api, so it needs workspacePlaneLocal (the
+  # standalone `workspace` store is the superuser's). "postgres" connects as
+  # the superuser again, which is the rollback; the role and its Secret stay
+  # and are reused.
   user: dlt_worker
 
 # Was shared-path parity (1Gi/256Mi) — pipeline runs normalize data in memory.

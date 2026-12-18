@@ -25,6 +25,7 @@ spec:
         app: workspace-api-worker-db-grants
     spec:
       restartPolicy: OnFailure
+      automountServiceAccountToken: false
       containers:
         - name: grants
           image: postgres:17.12-alpine
