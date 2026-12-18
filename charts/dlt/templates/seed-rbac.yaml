@@ -21,7 +21,8 @@ metadata:
 rules:
   # `get` is name-scoped; `create` cannot be (K8s RBAC limitation) but the
   # Job only ever creates dlt-git, transformations-git, pipelines-git and
-  # dlt-age. gitea-secrets is read for the Gitea admin credentials (repo +
+  # dlt-age; the dlt-worker-db-role Job (worker-db.yaml) runs as the same
+  # account and creates dlt-worker-db. gitea-secrets is read for the Gitea admin credentials (repo +
   # token seeding); dlt-oidc for the age-public-key deposit (step 4);
   # dlt-age to read the deposited public key back. Every Secret the Job
   # gets MUST be listed here: a missing name reads as "absent", which
@@ -29,7 +30,7 @@ rules:
   # dead-token trap secret_absent guards against.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git", "dlt-age", "dlt-oidc"]
+    resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git", "dlt-age", "dlt-oidc", "dlt-worker-db"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]

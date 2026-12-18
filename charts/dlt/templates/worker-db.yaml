@@ -1,0 +1,171 @@
+{{- if and .Values.workspaceDb.enabled (ne .Values.workspaceDb.user "postgres") }}
+{{- $user := .Values.workspaceDb.user }}
+{{- if not (regexMatch "^[a-z_][a-z0-9_]*$" $user) }}
+{{- fail "workspaceDb.user must be a plain lower-case Postgres role name" }}
+{{- end }}
+{{- if not .Values.workspacePlaneLocal }}
+{{- fail "workspaceDb.user other than postgres needs workspacePlaneLocal: the grants cover the workspace_api database only" }}
+{{- end }}
+# The worker's own database role (ARCHITECTURE.md#worker-database-role):
+# it records runs, so it may read and write the two run tables and read the
+# workflow ones, and nothing else, instead of connecting as the superuser.
+#
+# The grants live in this normal, diffed ConfigMap rather than inside the
+# hook (Argo CD doesn't diff hooks, see charts/postgres/databases-configmap.yaml).
+# They are run by the hook below on every dlt sync, and by workspace-api's
+# PostSync hook (charts/workspace-api/templates/worker-db-grants-job.yaml)
+# after it has migrated, because on a new machine the dlt app syncs before
+# workspace-api has created the tables. Idempotent; a table that doesn't
+# exist yet is skipped, and so is everything while the role doesn't exist.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dlt-worker-db-grants
+  labels:
+    app: dlt-worker-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  grants.sql: |
+    -- Run in the workspace_api database. What workspace_db.py in dlt-worker
+    -- does: upserts into pipeline_runs and transformation_runs (INSERT ...
+    -- ON CONFLICT DO UPDATE, UPDATE ... RETURNING: SELECT, INSERT, UPDATE),
+    -- and reads
+    -- workflow_runs and workflow_step_runs at startup. Foreign keys are
+    -- checked as the table owner, so pipelines needs no grant.
+    SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = {{ $user | squote }}) AS has_role \gset
+    \if :has_role
+    SELECT format('GRANT CONNECT ON DATABASE %I TO {{ $user }}', current_database()) \gexec
+    GRANT USAGE ON SCHEMA public TO {{ $user }};
+    SELECT format('GRANT SELECT, INSERT, UPDATE ON public.%I TO {{ $user }}', t)
+      FROM unnest(ARRAY['pipeline_runs', 'transformation_runs']) AS t
+     WHERE to_regclass('public.' || t) IS NOT NULL \gexec
+    SELECT format('GRANT SELECT ON public.%I TO {{ $user }}', t)
+      FROM unnest(ARRAY['workflow_runs', 'workflow_step_runs']) AS t
+     WHERE to_regclass('public.' || t) IS NOT NULL \gexec
+    \else
+    \echo 'no role {{ $user }} yet: nothing to grant'
+    \endif
+  role.sql: |
+    -- Run in the postgres database. Create-if-absent, then make it a plain
+    -- login role whatever it was before.
+    SELECT 'CREATE ROLE {{ $user }} LOGIN'
+     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = {{ $user | squote }}) \gexec
+    ALTER ROLE {{ $user }} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+      NOREPLICATION NOBYPASSRLS INHERIT;
+  password.sql: |
+    -- Run only when the role can't sign in with the Secret's password: on
+    -- the first run, or to repair a drifted one. psql reads the password
+    -- from the environment, never from an argument. It still reaches the
+    -- server as SQL text, so it would be logged with log_statement=ddl/all
+    -- (off on the box) or if this statement failed.
+    \getenv pw WORKER_PASSWORD
+    ALTER ROLE {{ $user }} WITH PASSWORD :'pw';
+---
+# Before the StatefulSet (wave 0): the role, its password Secret and the
+# grants exist before a worker that uses them starts, so the switch from the
+# superuser loses no write. The init container creates Secret dlt-worker-db
+# if absent (a random password, generated here and kept only in it); the
+# main one applies role.sql and grants.sql as the superuser.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dlt-worker-db-role
+  labels:
+    app: dlt-worker-db
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: dlt-worker-db
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: dlt-seed
+      initContainers:
+        - name: secret
+          image: {{ .Values.seedImage }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              # Only NotFound counts as absent: any other error must not take
+              # the create path (a new password would lock the worker out).
+              if out=$(kubectl get secret dlt-worker-db 2>&1 >/dev/null); then
+                echo "dlt-worker-db exists"
+                exit 0
+              fi
+              echo "$out" | grep -qi notfound || { echo "get dlt-worker-db: $out" >&2; exit 1; }
+              umask 077
+              # Finite read: an endless one dies with SIGPIPE under pipefail.
+              dd if=/dev/urandom bs=1024 count=1 2>/dev/null \
+                | tr -dc 'A-Za-z0-9' | head -c 40 > /tmp/password
+              [ "$(wc -c < /tmp/password)" -eq 40 ]
+              kubectl create secret generic dlt-worker-db --from-file=password=/tmp/password
+              rm -f /tmp/password
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      containers:
+        - name: role
+          image: postgres:17.12-alpine
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              export PGHOST={{ .Values.workspaceDb.host }} PGPORT={{ .Values.workspaceDb.port }}
+              # Bounded: a hook that never ends would hold the whole sync.
+              i=0
+              until pg_isready -U postgres; do
+                i=$((i + 1)); [ "$i" -lt 150 ] || exit 1
+                echo "Waiting for PostgreSQL..."; sleep 2
+              done
+              psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /config/role.sql
+              # Set the password only when signing in with it fails, so it is
+              # not sent on every sync.
+              if PGPASSWORD=$WORKER_PASSWORD psql -U {{ $user }} -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then
+                echo "{{ $user }} signs in with its Secret"
+              else
+                psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /config/password.sql
+                PGPASSWORD=$WORKER_PASSWORD psql -U {{ $user }} -d postgres -tAc 'SELECT 1' >/dev/null
+              fi
+              db={{ .Values.workspaceDb.localPlaneDatabase }}
+              has=$(psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'")
+              if [ "$has" = 1 ]; then
+                psql -U postgres -d "$db" -v ON_ERROR_STOP=1 -f /config/grants.sql
+              fi
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: postgres-password
+            - name: WORKER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dlt-worker-db
+                  key: password
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      volumes:
+        - name: config
+          configMap:
+            name: dlt-worker-db-grants
+{{- end }}

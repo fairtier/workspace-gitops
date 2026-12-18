@@ -1,0 +1,62 @@
+# Grants the dlt worker's database role its tables in this API's database,
+# after the API has migrated it (PostSync runs once the Deployment is
+# healthy, and the API migrates before it is ready). The role, its password
+# and the grants are the dlt chart's (charts/dlt/templates/worker-db.yaml);
+# this hook only re-runs that chart's grants.sql here, because on a new
+# machine the dlt app syncs before this one has created the tables, and a
+# later migration may add a table the worker uses.
+#
+# Nothing to do, and no failure, when the dlt chart doesn't use a role (its
+# ConfigMap is absent) or the role doesn't exist yet (grants.sql skips).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: workspace-api-worker-db-grants
+  labels:
+    app: workspace-api-worker-db-grants
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: workspace-api-worker-db-grants
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      containers:
+        - name: grants
+          image: postgres:17.12-alpine
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              if [ ! -f /config/grants.sql ]; then
+                echo "no dlt-worker-db-grants ConfigMap: the worker uses no role of its own"
+                exit 0
+              fi
+              export PGHOST={{ .Values.postgres.host }} PGPORT={{ .Values.postgres.port }}
+              psql -U postgres -d {{ .Values.postgres.database }} -v ON_ERROR_STOP=1 -f /config/grants.sql
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: postgres-password
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      volumes:
+        - name: config
+          configMap:
+            name: dlt-worker-db-grants
+            optional: true
