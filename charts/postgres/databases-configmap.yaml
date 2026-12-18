@@ -54,10 +54,14 @@ data:
   # Every sync rather than once: a box may have been provisioned on any minor
   # before 17.12, so there is no reliable "already done" marker short of
   # writing state into Lakekeeper's database. The indexes are a few pages on
-  # a workspace, and the hook runs only when the postgres app syncs, so the
-  # cost is a write lock on those tables for milliseconds per sync.
-  # lock_timeout keeps a long Lakekeeper transaction from turning that into
-  # a queue that blocks its readers; the hook retries if it times out.
+  # a workspace, and the hook runs only when the postgres app syncs. A plain
+  # REINDEX locks the index exclusively, and the planner touches every index
+  # of a table, so reads and writes of those tables wait for the few
+  # milliseconds the rebuild takes. lock_timeout caps how long a REINDEX
+  # queued behind a long Lakekeeper transaction can hold up readers that
+  # arrive after it (5 s per attempt); the hook then fails and retries.
+  # Not CONCURRENTLY: a failed concurrent rebuild leaves an invalid
+  # *_ccnew index behind that nothing here would drop.
   # Before 17.12 a REINDEX rebuilds the same flawed entries, so it is skipped.
   reindex-trgm.sql: |
     SET lock_timeout = '5s';

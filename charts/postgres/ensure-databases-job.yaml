@@ -59,7 +59,9 @@ spec:
               # reindex-trgm.sql in databases-configmap.yaml). Skipped where no
               # lakekeeper database exists; a lock timeout fails the Job, which
               # retries (backoffLimit).
-              if psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'lakekeeper'" | grep -q 1; then
+              # set -e: a failed probe fails the Job rather than skipping.
+              has_lakekeeper=$(psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'lakekeeper'")
+              if [ "$has_lakekeeper" = 1 ]; then
                 psql -U postgres -d lakekeeper -v ON_ERROR_STOP=1 -e -f /config/reindex-trgm.sql
               fi
           env:
