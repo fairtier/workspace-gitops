@@ -1,0 +1,84 @@
+# Laid over values.yaml when charts/root sets `r2SignerEnabled`.
+#
+# r2-sts answers Lakekeeper's STS calls with temporary R2 keys it signs itself,
+# from the workspace's own bucket key:
+# https://github.com/fairtier/workspace-api/blob/master/docs/r2-temporary-keys.md
+#
+# A sidecar, not a Service: the catalog cannot hand out a key without it, so the
+# two live and die together, and the keys stay on localhost. As an init container
+# with restartPolicy Always it runs before Lakekeeper starts and until after it
+# stops. The pod learns nothing new: Lakekeeper keeps the same key pair for the
+# warehouse.
+#
+# It reads the key when it starts, so after changing `fairtier-storage` restart
+# Lakekeeper, together with changing the warehouse's credential.
+catalog:
+  extraInitContainers:
+    # Helm replaces lists, so this is the entry of values.yaml again. Keep the two
+    # the same: the catalog's start gate needs it.
+    - name: stage-tools
+      image: busybox:1.38-musl
+      command: ["/bin/cp", "/bin/busybox", "/tools/busybox"]
+      securityContext: &securityContext
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65534
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: tools
+          mountPath: /tools
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
+    - name: r2-sts
+      # The first release with /bin/r2_sts. Not tied to the workspace-api Deployment's
+      # tag: bump it only when the signer changes, because it restarts Lakekeeper.
+      image: ghcr.io/fairtier/workspace-api:0.40.0
+      command: ["/bin/r2_sts"]
+      restartPolicy: Always
+      # Lakekeeper waits for it. Without this a signer that exits at once, on a wrong
+      # endpoint for example, counts as started, and the rollout replaces a catalog
+      # that works. exec: the kubelet cannot reach the pod's localhost.
+      startupProbe:
+        exec:
+          command: ["/bin/r2_sts", "check"]
+        periodSeconds: 1
+        failureThreshold: 30
+      securityContext:
+        <<: *securityContext
+        readOnlyRootFilesystem: true
+      env:
+        - name: R2_STS_S3_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3Endpoint
+        - name: R2_STS_S3_BUCKET
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3Bucket
+        - name: R2_STS_S3_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3AccessKeyId
+        - name: R2_STS_S3_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3SecretAccessKey
+      # Measured: 8 MB in use, 13 MB after 300 requests at once.
+      resources:
+        requests:
+          cpu: 5m
+          memory: 16Mi
+        limits:
+          cpu: 200m
+          memory: 32Mi
