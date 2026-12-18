@@ -285,7 +285,16 @@ baseDomain: "fairtier.com"
 # secret of its own (so on the worker's keys) now sends it unsigned and will
 # most likely be refused by the store: give it its own secret. No new setting; 0.24.2 is a clean rollback, but it
 # reopens the key exposure.
-image: ghcr.io/fairtier/dlt-worker:0.24.3
+#
+# 0.24.4 sets the duckdb source's DuckDB threads from its memory limit (one per
+# 64 MiB: 7 at the default 512MB), so a spilling sort spills instead of
+# running out of memory; and refuses, before anything connects, connection
+# and secret options that read a file on the worker or start Kerberos (mysql
+# ssl_* and socket, mssql krb5_*, authenticator, integrated/trusted auth; ssl_ca
+# may name the system CA bundle) and a local path in any other non-credential
+# parameter. A pipeline using one fails with "reads a file on the worker" or
+# "names a file on the worker". No new setting; 0.24.3 is a clean rollback.
+image: ghcr.io/fairtier/dlt-worker:0.24.4
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
@@ -582,6 +591,22 @@ dbtRun:
   #     ports:
   #       - {port: 9000, protocol: TCP}
   extraEgress: []
+
+# What the worker pod may connect to (templates/worker-egress.yaml,
+# ARCHITECTURE.md#worker-egress): its own services, the API server, and
+# public addresses on any TCP port but the node's own services.
+workerEgress:
+  enabled: true
+  # More, as NetworkPolicy egress rules. Needed when the lake's own storage
+  # (AWS_ENDPOINT_URL, Secret fairtier-storage) is not on a public address:
+  # MinIO in the cluster or S3 on a private network fails every load until
+  # it is allowed here. Also for a source on a private network or on a port
+  # left out (22, ...):
+  #   - to:
+  #       - ipBlock: {cidr: 10.20.0.0/16}
+  #     ports:
+  #       - {port: 5432, protocol: TCP}
+  extra: []
 
 # git operations on state.json + schemas are cheap; rill sidecar parity.
 sidecarResources:
