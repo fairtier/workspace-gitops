@@ -241,6 +241,24 @@ pg 'psql -X -v ON_ERROR_STOP=1 -d postgres -c "CREATE ROLE \"<role>\" LOGIN PASS
 
 Whatever signs in as that role needs the new password.
 
+**The worker's role.** The pipeline worker connects as its own role, which the
+new machine made on its first sync, with grants on a few tables of
+`workspace_api`. A backup from before that role existed carries no grants to it,
+and nothing syncs the worker's app again in step 7, so give them back now. The
+grants are already on the machine; running them again changes nothing when the
+backup had them:
+
+```bash
+kf get configmap dlt-worker-db-grants -o jsonpath='{.data.grants\.sql}' \
+  | kf exec -i restore -c pg -- psql -X -v ON_ERROR_STOP=1 -d workspace_api -f -
+```
+
+`configmaps "dlt-worker-db-grants" not found` means the worker uses the
+superuser on this machine, and there is nothing to do. The other way round, a
+backup that has the grants on a machine without the role stops step 3 at
+`role "dlt_worker" does not exist`: make it with the block above, then run
+step 3 again.
+
 ## 4. Make the services' own passwords fit again
 
 The services on the new machine use passwords it generated itself. The restored

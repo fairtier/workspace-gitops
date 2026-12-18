@@ -27,9 +27,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 data:
   grants.sql: |
-    -- Run in the workspace_api database. What workspace_db.py in dlt-worker does: upserts
-    -- into pipeline_runs and transformation_runs (INSERT ... ON CONFLICT DO
-    -- UPDATE, UPDATE ... RETURNING: SELECT, INSERT, UPDATE), and reads
+    -- Run in the workspace_api database. What workspace_db.py in dlt-worker
+    -- does: upserts into pipeline_runs and transformation_runs (INSERT ...
+    -- ON CONFLICT DO UPDATE, UPDATE ... RETURNING: SELECT, INSERT, UPDATE),
+    -- and reads
     -- workflow_runs and workflow_step_runs at startup. Foreign keys are
     -- checked as the table owner, so pipelines needs no grant.
     SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = {{ $user | squote }}) AS has_role \gset
