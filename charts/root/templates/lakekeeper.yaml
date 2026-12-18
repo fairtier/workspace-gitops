@@ -29,6 +29,11 @@ spec:
           # same value's discovery document, read back from the container env.
           - name: auth.oauth2.providerUri
             value: "https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}"
+          # The catalog's own audience for Kubernetes tokens, which the API
+          # server doesn't accept. The dlt chart derives dbt's token from the
+          # same namespace (dlt.catalogAudience).
+          - name: auth.k8s.audience
+            value: "lakekeeper.{{ .Values.stackNamespace }}.svc"
     - repoURL: "{{ .Values.repoURL }}"
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values

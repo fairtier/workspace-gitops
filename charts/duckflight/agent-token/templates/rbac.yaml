@@ -1,0 +1,39 @@
+# Wave -2: must exist before the wave -1 hook pod starts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: duckflight-agent-token
+  labels:
+    app: duckflight-agent-token
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: duckflight-agent-token
+  labels:
+    app: duckflight-agent-token
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ .Values.secretName | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: duckflight-agent-token
+  labels:
+    app: duckflight-agent-token
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: duckflight-agent-token
+subjects:
+  - kind: ServiceAccount
+    name: duckflight-agent-token

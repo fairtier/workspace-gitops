@@ -1,6 +1,8 @@
 # One-shot seeding — local admin + Casdoor OIDC auth source. Runs as an
 # ArgoCD Sync hook (openfga migrate-job pattern) so the immutable Job is
-# recreated on every sync; every step below is idempotent. The gitea CLI
+# recreated on every sync; every step below is idempotent. The server starts a
+# wave later (statefulset.yaml), because it reads the login source's URL only at
+# startup: after a domain change it must come up with the new one. The gitea CLI
 # talks to the database directly (no running server needed), so the pod
 # only carries throwaway emptyDirs for config/work dirs.
 apiVersion: batch/v1
@@ -37,6 +39,22 @@ spec:
                 echo "Waiting for PostgreSQL..."
                 sleep 2
               done
+              # The login source as it is now, for the init container below:
+              # the gitea CLI can change one but not show its URL. Empty on a
+              # new workspace, where the table does not exist yet.
+              psql -h postgresql.fairtier-system.svc.cluster.local -U postgres -d gitea -tA -F ' ' -c \
+                "SELECT id, cfg::json->>'OpenIDConnectAutoDiscoveryURL', two_factor_policy
+                   FROM login_source WHERE name = 'casdoor'" > /login-source/casdoor \
+                || echo "no login source to read yet"
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: postgres-password
+          volumeMounts:
+            - name: login-source
+              mountPath: /login-source
       containers:
         - name: init
           image: {{ .Values.image }}
@@ -68,19 +86,42 @@ spec:
                   --must-change-password=false
               fi
 
-              if gitea admin auth list | grep -qw casdoor; then
-                echo "casdoor auth source already exists"
-              else
-                # Auth-source creation fetches the discovery document, so
-                # wait for on-box Casdoor (wave 1) to answer first; the
-                # Job's backoff covers the remainder of a slow first boot.
-                DISCOVERY="https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/.well-known/openid-configuration"
+              DISCOVERY="https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/.well-known/openid-configuration"
+              # Creating or changing the source fetches the discovery document,
+              # so wait for on-box Casdoor (wave 1) to answer first; the Job's
+              # backoff covers the remainder of a slow first boot.
+              wait_for_discovery() {
                 i=0
                 until wget -q --spider "$DISCOVERY" || [ "$i" -ge 30 ]; do
                   echo "Waiting for Casdoor OIDC discovery..."
                   i=$((i + 1))
                   sleep 5
                 done
+              }
+
+              if gitea admin auth list | grep -qw casdoor; then
+                src_id="" src_url="" src_2fa=""
+                read -r src_id src_url src_2fa < /login-source/casdoor || true
+                case "$src_url" in
+                  "$DISCOVERY")
+                    echo "casdoor auth source already points at $DISCOVERY" ;;
+                  "https://auth.customer-{{ .Values.slug }}."*"/.well-known/openid-configuration")
+                    # This workspace's own Casdoor under a previous domain. A
+                    # login source holds one URL, so unlike the redirects this
+                    # is a replacement. The CLI resets the 2FA policy unless it
+                    # is passed along.
+                    wait_for_discovery
+                    set --
+                    if [ "$src_2fa" = "skip" ]; then set -- --skip-local-2fa; fi
+                    gitea admin auth update-oauth --id "$src_id" \
+                      --auto-discover-url "$DISCOVERY" "$@"
+                    echo "casdoor auth source moved from $src_url to $DISCOVERY" ;;
+                  *)
+                    # Someone pointed it at another identity provider: theirs.
+                    echo "casdoor auth source points at ${src_url:-an unreadable URL}; left as it is" ;;
+                esac
+              else
+                wait_for_discovery
                 gitea admin auth add-oauth \
                   --name casdoor \
                   --provider openidConnect \
@@ -122,6 +163,9 @@ spec:
               mountPath: /etc/gitea
             - name: work
               mountPath: /var/lib/gitea
+            - name: login-source
+              mountPath: /login-source
+              readOnly: true
           resources:
             requests:
               cpu: 50m
@@ -133,4 +177,6 @@ spec:
         - name: config
           emptyDir: {}
         - name: work
+          emptyDir: {}
+        - name: login-source
           emptyDir: {}

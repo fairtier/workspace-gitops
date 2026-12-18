@@ -31,6 +31,11 @@
 # box's issuer and binds the tenant slug from the issuer host. The same
 # token authenticates the on-box Lakekeeper catalog (writer principal
 # oidc~admin/dlt-worker, granted by the platform worker).
+{{- $pod := eq .Values.dbtRun.mode "pod" }}
+{{- if not (has .Values.dbtRun.mode (list "pod" "container")) }}
+{{- fail (printf "dbtRun.mode %q: pod or container" .Values.dbtRun.mode) }}
+{{- end }}
+{{- $container := and .Values.dbtContainer.enabled (not $pod) }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -56,8 +61,27 @@ spec:
       terminationGracePeriodSeconds: 300
       # No container in this pod talks to the K8s API.
       automountServiceAccountToken: false
+      # No *_SERVICE_HOST / *_PORT variables: nothing here reads them, and they
+      # would show dbt every service of the namespace.
+      enableServiceLinks: false
+      {{- if $pod }}
+      # For the worker's token to the Kubernetes API, mounted in the dlt-worker
+      # container only. Its rights: Jobs and Pods in fairtier-transform
+      # (dbt-run.yaml).
+      serviceAccountName: dlt-worker
+      {{- else if and $container .Values.dbtContainer.catalogIdentity.enabled }}
+      # For the token of the dbt container below. An account without any rights.
+      serviceAccountName: dlt-dbt
+      {{- else }}
+      # Written out, because leaving the field out doesn't reset it: after
+      # switching off, the pod would ask for an account that is gone.
+      serviceAccountName: default
+      {{- end }}
       # uid 1000 = the dlt user in ghcr.io/fairtier/dlt-worker (shared-path
-      # parity); fsGroup makes the PVC writable.
+      # parity); fsGroup makes the PVC writable. It is pod-wide, so the dbt
+      # container below has gid 1000 as well, and that is how it reads its
+      # token: the kubelet writes it 0640, group 1000. It reaches nothing else
+      # as long as dbt shares no volume with another container, the rule there.
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -148,6 +172,8 @@ spec:
               value: {{ .Values.pipelineRun.maxRetries | quote }}
             - name: PIPELINE_RETRY_BASE_DELAY
               value: {{ .Values.pipelineRun.retryBaseDelaySeconds | quote }}
+            - name: TRANSFORMATION_RUN_TIMEOUT_SECONDS
+              value: {{ .Values.transformationRunTimeoutSeconds | quote }}
             # Drop a load package's staged parquet once the package is fully
             # loaded. dlt's default is to KEEP it, forever, under
             # load/loaded/<load_id>/completed_jobs — so the PVC grows by one
@@ -176,8 +202,45 @@ spec:
             # container's cgroup. This is what keeps the run under the memory
             # limit; the limit itself is only the backstop behind it. Full
             # derivation of the number in values.yaml (dbtDuckdbMemoryLimit).
+            {{- if $pod }}
+            # The run pod's DuckDB, derived from its memory limit.
+            - name: DBT_DUCKDB_MEMORY_LIMIT
+              value: {{ include "dlt.dbtRunDuckdbLimit" . | quote }}
+            # Every dbt run in a Job of its own (dbt-run.yaml; dlt-worker's
+            # dbt_job.py). The worker passes these on to the run pod.
+            - name: DBT_RUN_MODE
+              value: pod
+            - name: DBT_RUN_NAMESPACE
+              value: fairtier-transform
+            - name: DBT_RUN_IMAGE
+              value: {{ .Values.image | quote }}
+            - name: DBT_RUN_SERVICE_ACCOUNT
+              value: dbt-run
+            - name: DBT_RUN_TOKEN_AUDIENCE
+              value: {{ include "dlt.catalogAudience" . | quote }}
+            - name: DBT_RUN_LAKEKEEPER_URL
+              value: "http://lakekeeper.{{ .Release.Namespace }}.svc.cluster.local:8181"
+            - name: DBT_RUN_MEMORY_LIMIT
+              value: {{ .Values.dbtRun.memoryLimit | quote }}
+            - name: DBT_RUN_MEMORY_REQUEST
+              value: {{ .Values.dbtRun.memoryRequest | quote }}
+            - name: DBT_RUN_TMP_SIZE
+              value: {{ .Values.dbtRun.tmpSizeLimit | quote }}
+            # /tmp plus a gibibyte for logs and the writable layer.
+            - name: DBT_RUN_STORAGE_LIMIT
+              value: {{ include "dlt.dbtRunStorageLimit" . | quote }}
+            - name: DBT_RUN_NETWORK_CHECK
+              value: {{ include "dlt.dbtRunNetworkCheck" . | quote }}
+            {{- else }}
             - name: DBT_DUCKDB_MEMORY_LIMIT
               value: {{ .Values.dbtDuckdbMemoryLimit | quote }}
+            {{- end }}
+            {{- if $container }}
+            # Send dbt runs to the `dbt` container below instead of running
+            # them here, where a project could read this container's secrets.
+            - name: DBT_RUNNER_ADDR
+              value: "127.0.0.1:8090"
+            {{- end }}
             # Definitions + local scheduling from the checkout; the poll
             # carries only triggers, the last-run watermark and the
             # credentials no .age file covers (pipelines-as-files Phase 2).
@@ -315,6 +378,13 @@ spec:
               mountPath: /age
               readOnly: true
             {{- end }}
+            {{- if $pod }}
+            # Where a client of the Kubernetes API looks. In this container
+            # only: the sidecars don't get it.
+            - name: kube-api
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           readinessProbe:
@@ -324,6 +394,69 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 30
             failureThreshold: 3
+        {{- if $container }}
+        # Runs dbt, which is foreign code: a project's SQL, macros and packages
+        # can read every file and every environment variable in here. So it
+        # gets only the catalog's address and a way in, and mounts nothing but its
+        # own token for that and an empty /tmp. Don't add a volume or a secret to
+        # it, and don't turn on shareProcessNamespace for this pod: /proc would
+        # show dbt the worker's environment, and the runner would no longer be
+        # PID 1, which it has to be to kill what a run leaves running. Its own
+        # uid is the second lock behind that. It shares the pod's network, so
+        # no NetworkPolicy can limit dbt alone (ARCHITECTURE.md#what-the-dbt-container-does-not-stop).
+        # The worker sends it the checkout over the pod's loopback
+        # (dlt_worker/dbt_runner.py). No probe: an exec probe would start a
+        # Python every time, and the kubelet can't reach loopback. If the
+        # process dies the container restarts.
+        - name: dbt
+          image: {{ .Values.image }}
+          command: ["python", "-m", "dlt_worker.dbt_runner"]
+          securityContext:
+            runAsUser: 1001
+            runAsGroup: 1001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DBT_RUNNER_ADDR
+              value: "127.0.0.1:8090"
+            - name: LAKEKEEPER_URL
+              value: "http://lakekeeper:8181"
+            - name: LAKEKEEPER_WAREHOUSE
+              value: {{ .Values.warehouse | quote }}
+            - name: DBT_DUCKDB_MEMORY_LIMIT
+              value: {{ .Values.dbtDuckdbMemoryLimit | quote }}
+            {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+            - name: DBT_CATALOG_TOKEN_FILE
+              value: /var/run/catalog/token
+            {{- else }}
+            # The same client as the worker's, for now.
+            - name: OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: dlt-oidc
+                  key: client-id
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: dlt-oidc
+                  key: client-secret
+            - name: OIDC_TOKEN_URL
+              value: "https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/api/login/oauth/access_token"
+            {{- end }}
+          volumeMounts:
+            # Where a run unpacks, builds and spills; emptied after each run.
+            - name: dbt-tmp
+              mountPath: /tmp
+            {{- if .Values.dbtContainer.catalogIdentity.enabled }}
+            - name: dbt-catalog-token
+              mountPath: /var/run/catalog
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.dbtContainer.resources | nindent 12 }}
+        {{- end }}
         # save/sync sidecar: the worker triggers a save after every
         # successful run (SNAPSHOT_URL above); autosave and the SIGTERM save
         # are the backstop. The sync loop fast-forwards remote edits
@@ -394,6 +527,47 @@ spec:
         # carries no machine-owned truth, so no PVC.
         - name: pipelines
           emptyDir: {}
+        {{- if $container }}
+        # On the node's disk, like the root file system it replaces: DuckDB
+        # spills here, up to 4GB (DBT_DUCKDB_MAX_TEMP_SIZE). The limit keeps a
+        # run from filling the disk the database and the catalog share; a run
+        # that goes past it gets the pod evicted, and the StatefulSet starts it
+        # again.
+        - name: dbt-tmp
+          emptyDir:
+            sizeLimit: {{ .Values.dbtContainer.tmpSizeLimit }}
+        {{- end }}
+        {{- if and $container .Values.dbtContainer.catalogIdentity.enabled }}
+        - name: dbt-catalog-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ include "dlt.catalogAudience" . | quote }}
+                  expirationSeconds: {{ .Values.dbtContainer.catalogIdentity.tokenSeconds }}
+        {{- end }}
+        {{- if $pod }}
+        # The worker's token for the Kubernetes API, what the pod would get
+        # with automountServiceAccountToken, but for one container.
+        - name: kube-api
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  # 3600, not 3607: the API server stretches a 3607 s token to a
+                  # year for old clients that don't reread it.
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+        {{- end }}
         {{- if .Values.ageCredentials.enabled }}
         # The box age identity (dlt-seed step 4). optional: the pod must
         # schedule on a fresh box before the seed has ever run — the worker

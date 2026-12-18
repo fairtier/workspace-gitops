@@ -1,7 +1,7 @@
 # DuckFlight chart values for a dedicated-VM box.
 #
 # Chart: OCI ghcr.io/fairtier/charts/duckflight, pinned in
-# charts/root/values.yaml (0.0.8). Values shape mirrors the frozen
+# charts/root/values.yaml (0.0.11). Values shape mirrors the frozen
 # shared-cluster Application.
 # Hostname/slug-dependent values (tenant, iceberg.oauth2URI,
 # otel.serviceName) are injected as Application helm parameters.
@@ -10,13 +10,11 @@
 #   duckflight-auth-secrets:    auth-tokens, auth-users, basic-username,
 #                               basic-password (cloud-init — the token is
 #                               centrally known, shown in the Console).
-#                               No `auth-readonly-tokens` key: chart 0.0.8
-#                               maps it (optional) to AUTH_READONLY_TOKENS,
-#                               and adding it is what turns read-only
-#                               sessions on — see readOnly below.
 #   duckflight-iceberg-secrets: client-id, client-secret (Casdoor app for
 #                               DuckFlight — generated ON THE BOX by the
 #                               casdoor-seed Job)
+#   duckflight-agent-token:     token (only while charts/root mcpEnabled is
+#                               true; generated ON THE BOX by agent-token/)
 #
 # No s3 block: the box default is credential vending (R2) — Lakekeeper vends
 # temporary credentials via the Iceberg REST protocol.
@@ -84,7 +82,51 @@ image:
   # 0.0.8 (charts/root/values.yaml), whose default image.tag is `latest` —
   # this pin is what keeps it off a moving tag; move the two together.
   # 0.2.5 + chart 0.0.7 is a clean rollback.
-  tag: "0.3.0"
+  #
+  # 0.4.0 fixes a hang. After any query had spilled to tempDir, each ended
+  # session took its connection out of the pool, so about poolSize queries
+  # later every query waited forever with the pod still Ready. In since 0.2.0;
+  # a restart cleared it. Failed replacements are now retried too.
+  #
+  # It also stops large queries from taking the whole server down: DuckDB gives
+  # freed memory back (before, the process grew until the container was
+  # killed), and spilling has a limit (tempDir.maxMiB below). A query that
+  # needs more gets an error. A client that logs in with a token and does not
+  # return cookies no longer has a session: temp tables, SET and USE last for
+  # one call, and a separate BEGIN is refused. ADBC needs
+  # adbc.flight.sql.rpc.with_cookie_middleware=true; JDBC does it by itself.
+  # workspace-api never relied on sessions.
+  #
+  # With chart 0.0.9 a stall of the machine no longer restarts the server:
+  # health checks allow 10 seconds, and 5 minutes without an answer. At start
+  # it waits for the catalog and Casdoor instead of exiting.
+  # Also dependency updates (arrow-go 18.9.0, jwt 5.4.0); same DuckDB.
+  #
+  # Rollback to 0.3.0 goes with memoryLimit 998MiB below: it does not accept a
+  # percentage and would not start.
+  #
+  # 0.5.0 moves the engine from DuckDB 1.5 to 2.0.1, with chart 0.0.10 (same
+  # templates as 0.0.9). Any error inside an explicit transaction now aborts
+  # it, syntax errors included: later statements fail until a ROLLBACK, and a
+  # COMMIT of it returns ABORTED. NaN filters keep working
+  # (parquet_can_have_nan), tables it creates stay Iceberg format v2, and the
+  # read-only engine admits the catalog endpoint and the token URL by itself.
+  # Before a machine moves, check its partition-evolved tables: rows a DuckDB
+  # 1.5 DELETE removed from them can read as live on 2.0 (duckflight README,
+  # "Upgrading from DuckDB 1.5", and its scripts/). dbt wrote through DuckDB
+  # 1.5 until dlt-worker 0.23.0, so check tables dbt deleted from with an
+  # older worker too. The scripts are untested with catalog-vended
+  # credentials, which this machine uses.
+  # 0.4.0 + chart 0.0.9 is the rollback.
+  #
+  # 0.5.1, with chart 0.0.11 (same templates), makes ADBC bulk ingest
+  # (adbc_ingest) work: it failed for every table while the lake is attached.
+  # Rows now reach the table through DuckDB's appender, with one Iceberg
+  # commit per 102,400 rows or 64 MiB rather than per Arrow batch, and a new
+  # table gets the types DuckDB gives the Arrow columns. Same DuckDB; no
+  # schema change.
+  # 0.5.0 + chart 0.0.10 is the rollback.
+  tag: "0.5.1"
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
@@ -104,7 +146,13 @@ rejectClientExtensions: true
 # the pod at the cap — bounded blast radius on the shared box disk).
 tempDir:
   path: /tmp/duckdb
-  sizeLimit: 2Gi
+  # 3Gi fits the smallest machine (40 GB disk, about 7 GB free). k3s evicts
+  # pods when less than 5% of the disk is left.
+  sizeLimit: 3Gi
+  # All queries together. Below sizeLimit on purpose: here a query fails with
+  # an error, at sizeLimit Kubernetes evicts the pod. Joining and sorting two
+  # 8-million-row tables spills about 900.
+  maxMiB: 2560
 
 auth:
   existingSecret: duckflight-auth-secrets
@@ -121,9 +169,11 @@ iceberg:
   oauth2URI: http://casdoor:8000/api/login/oauth/access_token
 
 resources:
-  # DuckDB engine settings — memoryLimit ~65% of the container limit,
-  # matching the shared path's derivation (1536Mi * 0.65 = 998MiB).
-  memoryLimit: 998MiB
+  # Share of limits.memory below that DuckDB may use, worked out by the server
+  # (921MiB of 1536Mi), so a larger limit is enough on a larger machine. It was
+  # 65%. The process needs 350 to 400MiB on top under full load, and at 65%
+  # that came within 10% of the limit.
+  memoryLimit: "60%"
   maxThreads: 2
   queryTimeout: 60s
   poolSize: 4
@@ -138,6 +188,16 @@ resources:
   # avg 42Mi, p95 80Mi, **max 80Mi**: the reservation was 60% above the highest
   # value the container reached all week. 96Mi covers that max with margin.
   # Net-neutral sizing rule: charts/argocd/templates/helmchartconfig.yaml.
+  #
+  # Agent access (charts/root mcpEnabled) does not raise this limit. It adds a
+  # second engine whose buffers are taken out of the share (memoryLimit drops
+  # to 55%, a quarter of it for agents) but whose threads, caches and result
+  # streams are not bounded by it, so values-agent-sql.yaml lowers the share
+  # to leave room for them: while it is on, the editor's engine has 633MiB
+  # instead of 921MiB and large editor queries fail sooner. Kept at 1536Mi on
+  # purpose while the demo machine has 4 GB (2.8Gi allocatable, 87% of it
+  # already requested); 2Gi gives both engines more on a machine with the
+  # memory to spare.
   requests:
     cpu: 25m
     memory: 96Mi
@@ -162,18 +222,8 @@ otel:
   endpoint: alloy.observability.svc.cluster.local:4317
   insecure: true
 
-# Read-only sessions (chart 0.0.8 / image 0.3.0) stay OFF: readOnly is left at
-# the chart defaults and duckflight-auth-secrets carries no
-# `auth-readonly-tokens`. They exist for workspace-api's MCP agent SQL, which
-# is off too (charts/root mcpEnabled). Turning them on is not a values-only
-# change on a box, because that Secret is written by cloud-init, not by this
-# tree. What it takes:
-#   - a random token under `auth-readonly-tokens` in duckflight-auth-secrets,
-#     and the same value to workspace-api as
-#     WORKSPACE_DUCKFLIGHT_READONLY_AUTH_TOKEN (secretKeyRef, optional);
-#   - memory: the read-only instance has its own buffer pool, so the pod
-#     needs resources.memoryLimit + readOnly.memoryLimit inside the 1536Mi
-#     limit above — e.g. memoryLimit 640MiB + readOnly.memoryLimit 256MiB,
-#     or a higher limit;
-#   - readOnly.allowedDirectories narrowed to the warehouse bucket;
-#   - then MCP_REQUIRE_READONLY_ENGINE=true on workspace-api.
+# Read-only sessions are off in this file. They serve the SQL of a person's
+# agent (workspace-api's MCP endpoint) and come on with charts/root `mcpEnabled`
+# (on since 2026-12),
+# which adds values-agent-sql.yaml on top of this file and the token Secret
+# from agent-token/.

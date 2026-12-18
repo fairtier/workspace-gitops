@@ -1,0 +1,179 @@
+# What makes `kubectl -n argocd delete application box-release` last.
+#
+# box-root renders this Application and self-heals, so on its own a deletion
+# would be undone within seconds. This Job runs when the Application is
+# deleted, and records the decision where box-root reads it: as the helm
+# parameter releaseAgentEnabled=false on box-root itself, which its own render
+# then reproduces on every later sync.
+#
+# PostDelete and not PreDelete, for the direction it fails in: it runs after the
+# agent, its schedule and its RBAC are gone, and while ArgoCD holds the deletion
+# open, box-root cannot create a new one.
+#
+# Do NOT rely on that hold, though. ArgoCD before 3.4.18 often drops it before
+# the Job has finished: a second pass finds the hooks "already existing" but not
+# yet in its cache, counts none as running, and lets the Application go.
+# box-root then re-creates the agent. So the Job is written to finish on its
+# own: nothing owns it, it keeps going after the Application is gone, and once
+# the parameter is recorded box-root prunes whatever came back.
+#
+# The same early exit skips ArgoCD's cleanup of these objects, hence the two
+# things that look redundant: the Job has a TTL (a finished one left behind
+# would count as "hook already ran" at the next deletion), and its last act is
+# to delete its own RoleBinding, so that no write grant on box-root outlives the
+# act of taking one away.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: box-release-on-delete
+  labels:
+    app: box-release
+  annotations:
+    argocd.argoproj.io/hook: PostDelete
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: box-release-on-delete
+  namespace: {{ .Values.rootApp.namespace | quote }}
+  labels:
+    app: box-release
+  annotations:
+    argocd.argoproj.io/hook: PostDelete
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    resourceNames: [{{ .Values.rootApp.name | quote }}]
+    verbs: ["get", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    resourceNames: ["box-release-on-delete"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: box-release-on-delete
+  namespace: {{ .Values.rootApp.namespace | quote }}
+  labels:
+    app: box-release
+  annotations:
+    argocd.argoproj.io/hook: PostDelete
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: box-release-on-delete
+subjects:
+  - kind: ServiceAccount
+    name: box-release-on-delete
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: box-release-on-delete
+  labels:
+    app: box-release
+  annotations:
+    argocd.argoproj.io/hook: PostDelete
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 30
+  template:
+    metadata:
+      labels:
+        app: box-release
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: box-release-on-delete
+      containers:
+        - name: record
+          image: {{ .Values.image }}
+          # Inline, unlike sync.sh: the ConfigMap is already deleted by now.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              APP="{{ .Values.rootApp.name }}"
+              APP_NS="{{ .Values.rootApp.namespace }}"
+              PARAM=releaseAgentEnabled
+
+              finish() {
+                echo "$1"
+                kubectl -n "$APP_NS" delete rolebinding box-release-on-delete --ignore-not-found --wait=false || :
+                exit 0
+              }
+
+              give_up=$(( $(date +%s) + 600 ))
+              patience=$(( $(date +%s) + 60 ))
+              while [ "$(date +%s)" -lt "$give_up" ]; do
+                if ! kubectl -n "$APP_NS" get application "$APP" -o json >/tmp/root.json 2>/tmp/err; then
+                  if grep -qi notfound /tmp/err; then
+                    finish "$APP is gone; nothing can bring the agent back"
+                  fi
+                  cat /tmp/err; sleep 5; continue
+                fi
+                # The whole workspace is being torn down: do not hold it up.
+                if jq -e '.metadata.deletionTimestamp' /tmp/root.json >/dev/null; then
+                  finish "$APP is being deleted too; nothing to record"
+                fi
+
+                value=$(jq -r --arg p "$PARAM" \
+                  '[.spec.source.helm.parameters[]? | select(.name == $p) | .value][0] // ""' /tmp/root.json)
+
+                if [ "$value" != "false" ]; then
+                  idx=$(jq --arg p "$PARAM" \
+                    '(.spec.source.helm.parameters // []) | map(.name == $p) | index(true)' /tmp/root.json)
+                  # `test` so that a list which changed since it was read fails
+                  # the patch instead of writing into someone else's slot.
+                  if [ "$idx" = "null" ]; then
+                    patch="[{\"op\":\"add\",\"path\":\"/spec/source/helm/parameters/-\",\"value\":{\"name\":\"$PARAM\",\"value\":\"false\"}}]"
+                  else
+                    patch="[{\"op\":\"test\",\"path\":\"/spec/source/helm/parameters/$idx/name\",\"value\":\"$PARAM\"},
+                            {\"op\":\"replace\",\"path\":\"/spec/source/helm/parameters/$idx\",\"value\":{\"name\":\"$PARAM\",\"value\":\"false\"}}]"
+                  fi
+                  kubectl -n "$APP_NS" patch application "$APP" --type json -p "$patch" >/dev/null \
+                    && echo "recorded $PARAM=false on $APP"
+                  sleep 3; continue
+                fi
+
+                # Recorded is not yet settled. A sync of box-root carries the
+                # parameters it started with, and retries without limit: one
+                # from before the patch would later write the old ones back and
+                # re-create the agent. So wait until ArgoCD has compared WITH the
+                # parameter and no older sync is in flight. A newer one is fine,
+                # and expected: it is box-root pruning this very Application.
+                older_sync=$(jq -r --arg p "$PARAM" '
+                  .status.operationState as $s
+                  | if .operation == null and (($s.phase // "") | IN("Running", "Terminating") | not) then "no"
+                    else (.operation.sync.source // $s.operation.sync.source // $s.syncResult.source)
+                      | if any(.helm.parameters[]?; .name == $p and .value == "false") then "no" else "yes" end
+                    end' /tmp/root.json)
+                seen=$(jq -r --arg p "$PARAM" \
+                  '[.status.sync.comparedTo.source.helm.parameters[]? | select(.name == $p) | .value][0] // ""' /tmp/root.json)
+                if [ "$older_sync" = "no" ] && [ "$seen" = "false" ]; then
+                  finish "done: $APP runs without the agent, and keeps doing so"
+                fi
+                # One that does not finish by itself is stopped; ArgoCD then
+                # starts a fresh sync.
+                if [ "$older_sync" = "yes" ] && [ "$(date +%s)" -gt "$patience" ]; then
+                  echo "stopping a sync of $APP that still carries the old parameters"
+                  kubectl -n "$APP_NS" patch application "$APP" --type json -p '[
+                    {"op":"test","path":"/status/operationState/phase","value":"Running"},
+                    {"op":"replace","path":"/status/operationState/phase","value":"Terminating"}]' >/dev/null || :
+                fi
+                sleep 5
+              done
+              echo "not settled in time; ArgoCD retries this Job"
+              exit 1
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi

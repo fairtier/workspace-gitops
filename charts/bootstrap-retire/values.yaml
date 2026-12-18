@@ -10,7 +10,7 @@ manifestsDir: /var/lib/rancher/k3s/server/manifests
 
 # Daily convergence, deliberately BEFORE the 03:30 unattended-upgrades
 # reboot window (cloud-init's 52fairtier-unattended) and clear of
-# iceberg-maintenance (02:30) and box-backup (03:30). The Sync-hook Job
+# iceberg-maintenance (01:17) and box-backup (02:41). The Sync-hook Job
 # covers the immediate case (a ring rollout, an edit to the script); this
 # covers the one it cannot — a box whose guards were not yet satisfied at
 # the sync that created this app, which would otherwise wait for the next

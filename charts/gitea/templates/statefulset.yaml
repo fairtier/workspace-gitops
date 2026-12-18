@@ -9,6 +9,10 @@ metadata:
   labels:
     app: gitea
     tier: box
+  annotations:
+    # After gitea-init (wave 0): the server reads the login source's URL only
+    # when it starts, and that Job is what moves it when the domain changes.
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   serviceName: gitea
   replicas: 1
