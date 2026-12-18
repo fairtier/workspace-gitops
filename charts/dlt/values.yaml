@@ -285,7 +285,16 @@ baseDomain: "fairtier.com"
 # secret of its own (so on the worker's keys) now sends it unsigned and will
 # most likely be refused by the store: give it its own secret. No new setting; 0.24.2 is a clean rollback, but it
 # reopens the key exposure.
-image: ghcr.io/fairtier/dlt-worker:0.24.3
+#
+# 0.24.4 sets the duckdb source's DuckDB threads from its memory limit (one per
+# 64 MiB: 7 at the default 512MB), so a spilling sort spills instead of
+# running out of memory; and refuses, before anything connects, connection
+# and secret options that read a file on the worker or start Kerberos (mysql
+# ssl_* and socket, mssql krb5_*, authenticator, integrated/trusted auth; ssl_ca
+# may name the system CA bundle) and a local path in any other non-credential
+# parameter. A pipeline using one fails with "reads a file on the worker" or
+# "names a file on the worker". No new setting; 0.24.3 is a clean rollback.
+image: ghcr.io/fairtier/dlt-worker:0.24.4
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
