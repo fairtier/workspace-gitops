@@ -3,31 +3,25 @@
 slug: ""
 baseDomain: "fairtier.com"
 
-# v0.91.3 — the last patch on the 0.91 line, and a LINE change from 0.87.8.
-# The line is what matters: the DuckDB/iceberg conn_init_sql in
-# configmap.yaml was hand-validated against v0.87.2 on the (frozen) shared
-# path, and what that validation really pins is the bundled DuckDB/iceberg
-# build. This move changes it: DuckDB 1.5.2 -> 1.5.5 (duckdb-go
-# v2.10502.0 -> v2.10505.0; iceberg extension 11fea8ed -> 45163a28). 1.5.5
-# is one patch behind DuckFlight's 1.5.6, so Rill now reads the lake through
-# nearly the same engine. Still DuckDB 1.x: Rill on DuckDB 2.0 is the LAST
-# step of the 2.0 migration, after DuckFlight/dlt-worker/dbt.
+# v0.92.2 — the last patch on the 0.92 line. Same engine as v0.91.3: DuckDB
+# 1.5.5 (duckdb-go v2.10505.0). DuckFlight is on DuckDB 2.0.1 since 0.5.0:
+# its tables stay Iceberg format v2, so Rill on 1.5.5 should still read them
+# (not yet checked from Rill). On a partition-evolved table the two disagree
+# until the repair script has run: DuckFlight shows rows a 1.5 DELETE removed,
+# Rill still hides them. Rill on DuckDB 2.0 is the LAST step of the 2.0
+# migration, after DuckFlight/dlt-worker/dbt.
 #
-# Checked before pinning (release notes 0.88.0 -> 0.91.3 + source diff):
-# `rill start --no-open` / `--preview` unchanged; duckdb connector still
-# takes init_sql/conn_init_sql (conn_init_sql now runs on a non-cancellable
-# ctx — a fix for pooled connections, not a behaviour we rely on);
-# connectors may still use `.env` (0.91.1 forbids it only in canvas,
-# component, alert, report and API templates); the "Deploy" button the
-# rill-deploy-shim intercepts still has the exact label "Deploy". Run
-# locally on the image: init_sql + the full conn_init_sql (secret token
-# fetch, ATTACH, namespace listing) against a stub REST catalog, memory
-# limit applied.
+# Checked before pinning v0.92.2: the `rill start` flags and the "Deploy"
+# button the rill-deploy-shim intercepts are unchanged from v0.91.3. 0.92.2
+# fixes Rill Developer behind an auth proxy (a foreign Authorization JWT hid
+# admin-only resources). New in 0.92.1 is a lock file in /project/tmp, held
+# by the running process; editor and viewer have their own PVCs, so they
+# never contend for it.
 #
-# Rollback to v0.87.8 is clean: the only on-PVC change is three ADDITIVE
-# metastore migrations in /project/tmp/meta.db (42-44), which 0.87.8 skips
-# past, and 0.87.8 was started on a dir 0.91.3 had written. /project/tmp is
-# a rebuildable cache either way.
+# Rollback to v0.91.3 is clean: the only on-PVC change is one ADDITIVE
+# metastore migration in /project/tmp/meta.db (45). Run locally: the same
+# project dir started on v0.91.3, v0.92.2 and v0.91.3 again, every resource
+# reconciled each time. /project/tmp is a rebuildable cache either way.
 #
 # The one check that is tag-specific and is NOT re-run by any edit here: Rill
 # ATTACHes the box warehouse on VENDED Lakekeeper credentials, omitting the
@@ -38,7 +32,7 @@ baseDomain: "fairtier.com"
 # the cloud-init R2 credentials already in fairtier-system.
 #
 # No :latest.
-image: rilldata/rill:v0.91.3
+image: rilldata/rill:v0.92.2
 # Copies the ConfigMap project files onto the PVC (shared-path pattern), and
 # stages its static busybox for the catalog gate — the rill image has no
 # curl/wget.
@@ -46,7 +40,7 @@ copyImage: busybox:1.38
 # OIDC gate in front of Rill (`rill start` has no auth of its own; the
 # shared path used an Envoy SecurityPolicy — Traefik OSS has no OIDC
 # filter, so the box fronts Rill with oauth2-proxy instead).
-oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.4
+oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
 # Deploy-button interceptor proxy. Sits between oauth2-proxy and rill:9009;
 # when enabled, oauth2-proxy's --upstream points at it (else straight at
 # rill:9009). Source + build live in their own GitHub repo
@@ -72,9 +66,11 @@ oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.4
 # CI changes behind it; 0.0.3 is a clean rollback.
 # 0.0.5 is the next one, on Go 1.27.4 (GO-2026-6859); 0.0.4 is a clean
 # rollback.
+# 0.0.6 rebuilds on Go 1.27.5 and is the first multi-arch image; 0.0.5 is a
+# clean rollback.
 deployShim:
   enabled: true
-  image: ghcr.io/fairtier/rill-deploy-shim:0.0.5
+  image: ghcr.io/fairtier/rill-deploy-shim:0.0.6
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed project persistence (SNAPSHOT_BACKEND=git): restore init
@@ -88,7 +84,19 @@ seedImage: alpine/k8s:1.36.4
 # 0.3.4 rebuilds on Go 1.27.4 (GO-2026-6859) with batched dependabot
 # updates, 0.3.5 moves x/net to 0.62.0 and x/crypto to 0.59.0 (govulncheck
 # binary-mode clean). No behaviour change; 0.3.3 is a clean rollback.
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.3.5
+#
+# 0.3.6 is deps only: Go 1.27.5, aws-sdk-go-v2, OTel 1.48 and go-git
+# 6.0.0-beta.2. 0.3.5 is a clean rollback.
+#
+# 0.4.0 changes git-mode restore: it now FAILS (the init container blocks the
+# pod) on an unborn branch or a missing index next to a remote with commits,
+# where 0.3.x exited 0 and the app started on an empty or partial project.
+# It resumes on its own only an adoption it started itself (marker
+# .git/snapshot-sidecar-adopting). For a volume it refuses, follow "Manual
+# recovery" in the snapshot-sidecar README; do not just delete .git. An empty
+# remote no longer fails restore, and fetch prunes. 0.3.6 is a clean rollback
+# (it ignores the marker).
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.4.0
 
 # Lakekeeper warehouse to ATTACH — box convention, same as DuckFlight
 # (charts/duckflight/values.yaml iceberg.warehouse).

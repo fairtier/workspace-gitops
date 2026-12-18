@@ -14,7 +14,9 @@
 #   2. create Casdoor application `gitea` if absent, authenticated with the
 #      `web` application's client credentials from casdoor-init-data
 #      (Casdoor management API accepts clientId:clientSecret Basic auth —
-#      hand-validation item; fallback is an org-admin /api/login session).
+#      hand-validation item; fallback is an org-admin /api/login session);
+#      if present, add this workspace's current callback to it, which is what
+#      keeps Gitea sign-in working when baseDomain changes.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -78,10 +80,30 @@ spec:
                 sleep 5
               done
 
+              REDIRECT="https://git.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/user/oauth2/casdoor/callback"
               existing=$(curl -sf -u "$API_ID:$API_SECRET" \
-                "$CASDOOR/api/get-application?id=admin/gitea" | jq -r '.data')
+                "$CASDOOR/api/get-application?id=admin/gitea" | jq -c '.data')
               if [ "$existing" != "null" ]; then
-                echo "Casdoor application gitea already exists"
+                if echo "$existing" | jq -e --arg u "$REDIRECT" '.redirectUris // [] | index($u)' >/dev/null; then
+                  echo "Casdoor application gitea already registers $REDIRECT"
+                  exit 0
+                fi
+                # ADD, never replace: the callback of the previous domain and
+                # any the owner registered stay. `columns` confines the write
+                # to this one field, and "***" is how Casdoor is told to leave
+                # the client secret alone.
+                body=$(echo "$existing" | jq -c --arg u "$REDIRECT" \
+                  '{owner, name, organization, clientId, clientSecret: "***",
+                    redirectUris: ((.redirectUris // []) + [$u])}')
+                resp=$(curl -sf -u "$API_ID:$API_SECRET" \
+                  -H "Content-Type: application/json" \
+                  -d "$body" \
+                  "$CASDOOR/api/update-application?id=admin/gitea&columns=redirectUris")
+                if [ "$(echo "$resp" | jq -r '.status')" != "ok" ]; then
+                  echo "update-application failed: $resp" >&2
+                  exit 1
+                fi
+                echo "Casdoor application gitea: added $REDIRECT"
                 exit 0
               fi
 
@@ -92,7 +114,7 @@ spec:
                 --arg name "$CUSTOMER_NAME" \
                 --arg clientId "$CLIENT_ID" \
                 --arg clientSecret "$CLIENT_SECRET" \
-                --arg redirect "https://git.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/user/oauth2/casdoor/callback" \
+                --arg redirect "$REDIRECT" \
                 '{
                   owner: "admin",
                   name: "gitea",

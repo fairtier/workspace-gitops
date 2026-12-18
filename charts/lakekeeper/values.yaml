@@ -20,6 +20,8 @@
 #   lakekeeper-audiences: LAKEKEEPER__OPENID_AUDIENCE (comma-separated
 #                         client IDs of the seeded Casdoor applications —
 #                         computed ON THE BOX by the casdoor-seed Job)
+#   openfga-auth:         LAKEKEEPER__OPENFGA__API_KEY (generated ON THE BOX by
+#                         the openfga-seed Job)
 #
 # R2/S3 storage is NOT configured here: warehouses (incl. R2 credentials)
 # are created by the FairTier API's worker over the public Lakekeeper URL,
@@ -54,11 +56,15 @@ authz:
     store: lakekeeper
 
 auth:
-  # Kept from the shared path for in-cluster bootstrap tooling; the worker
-  # bootstraps this instance over the public URL with OIDC.
+  # Kubernetes tokens: only dbt's (dbtContainer.catalogIdentity in
+  # charts/dlt/values.yaml) carries this audience. Not the chart's default,
+  # https://kubernetes.default.svc, which the API server itself accepts on many
+  # distributions, so a token for the catalog would work there too.
+  # charts/root/templates/lakekeeper.yaml sets it from the namespace; this is
+  # what that gives with the default one.
   k8s:
     enabled: true
-    audience: https://kubernetes.default.svc
+    audience: lakekeeper.fairtier-system.svc
   oauth2:
     # Injected via Application helm parameter (hostname-dependent).
     providerUri: ""
@@ -108,6 +114,10 @@ catalog:
   extraEnvFrom:
     - secretRef:
         name: lakekeeper-audiences
+    # The key for OpenFGA (LAKEKEEPER__OPENFGA__API_KEY), generated on the
+    # machine by charts/openfga/seed-job.yaml. Reaches the migration Job too.
+    - secretRef:
+        name: openfga-auth
 
   # Do not start Lakekeeper until Casdoor is serving a discovery document it
   # can actually parse — on EVERY container start, not just the pod's first.

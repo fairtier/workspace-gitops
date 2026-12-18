@@ -1,0 +1,57 @@
+# Installs the record guard (record-guard-configmap.yaml) at every sync, so also
+# after a restore. Idempotent.
+#
+# Wave 1: Casdoor creates its tables when it starts, and ArgoCD waits for the
+# wave-0 Deployment to be healthy. On a new workspace that is before the seed
+# (wave -1) signs in for the first time, which needs a running Casdoor and so
+# happens at the next sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: casdoor-record-guard
+  labels:
+    app: casdoor-record-guard
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: casdoor-record-guard
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      containers:
+        - name: record-guard
+          image: {{ .Values.initImage }}
+          command:
+            - psql
+            - --no-psqlrc
+            - --host=postgresql.fairtier-system.svc.cluster.local
+            - --username=postgres
+            - --dbname=casdoor
+            - --file=/config/record-guard.sql
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: postgres-password
+          volumeMounts:
+            - name: sql
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+      volumes:
+        - name: sql
+          configMap:
+            name: casdoor-record-guard

@@ -3,8 +3,16 @@
 slug: ""
 baseDomain: "fairtier.com"
 
-# Image pin mirrors the central Casdoor. No :latest.
-image: casbin/casdoor:3.153.0
+# Image pin mirrors the central Casdoor. No :latest. Exactly 4.29.0, not a
+# later 4.x: from 4.30.0 the image also contains code under the Casdoor
+# Enterprise License (`ee/`), which the exit story cannot carry.
+# 3.153.0 -> 4.29.0 (2026-12): a fresh database gives built-in/admin no
+# password until somebody sets one, so the Deployment now passes
+# initAdminPassword from Secret casdoor-builtin-admin, which the seed creates
+# before Casdoor first starts (templates/seed-job.yaml step 2b). Going back to
+# 3.153.0 on a database 4.29.0 has touched works; ARCHITECTURE.md,
+# "Casdoor 3.153.0 -> 4.29.0", has the order and the checks.
+image: casbin/casdoor:4.29.0
 initImage: postgres:17-alpine
 # kubectl + curl + jq + bash for the seed Job (same pin as gitea/values.yaml).
 seedImage: alpine/k8s:1.36.4
@@ -35,8 +43,24 @@ resources:
 #
 # Per entry:
 #   host/callbackPath  → redirectUris: https://<host>.customer-<slug>.<baseDomain><callbackPath>
+#                        (no host: no redirect URI, for an application nobody
+#                        signs in through)
 #   credentialsSecret  → Secret (keys client-id/client-secret) the seed reads
 #                        the OIDC client pair from
+#   tags               → Casdoor application tags. ["dcr"] for an application
+#                        that only ever fetches tokens: from Casdoor 4.x an
+#                        untagged application's client pair, and any
+#                        client_credentials token it gets, administers the
+#                        users of this organization (update-user, set-password,
+#                        providers); with "dcr" both reach only the token
+#                        endpoints and get-application. Token contents (sub,
+#                        aud) do not change. Added to existing applications by
+#                        the seed (step 7b), never removed. NOT on `web` (the
+#                        rill, gitea and workspace-api seeds and the
+#                        audience-sync CronJob create and list applications
+#                        with it) nor on `lakekeeper` (the FairTier API
+#                        administers the workspace's users and federation
+#                        provider with it).
 #   generated          → true: the seed creates the secret on the box if
 #                        absent (box-local credential). false: the credential
 #                        is CENTRAL (worker/Console use it) — it must be
@@ -67,6 +91,7 @@ initDataApplications:
     host: duckflight
     callbackPath: /oauth2/callback
     grantTypes: ["client_credentials"]
+    tags: ["dcr"]
     enablePassword: false
     credentialsSecret: duckflight-iceberg-secrets
     generated: true
@@ -82,6 +107,7 @@ initDataApplications:
     host: dlt-worker
     callbackPath: /oauth2/callback
     grantTypes: ["client_credentials"]
+    tags: ["dcr"]
     enablePassword: false
     credentialsSecret: dlt-oidc
     generated: true
@@ -96,6 +122,21 @@ initDataApplications:
     host: rill
     callbackPath: /oauth2/callback
     grantTypes: ["client_credentials"]
+    tags: ["dcr"]
     enablePassword: false
     credentialsSecret: rill-iceberg-secrets
+    generated: true
+  # workspace-api's client for token introspection (RFC 7662): /mcp asks
+  # Casdoor whether an OAuth access token is still active. It needs nothing
+  # else, hence "dcr". Every application here signs with cert-<slug>, the
+  # Console's cert, which is what introspection needs: Casdoor checks the
+  # token with the introspecting client's cert. Created on every workspace,
+  # used where workspace-api's mcp.enabled is on.
+  - name: mcp-introspection
+    displayName: MCP token introspection
+    description: workspace-api token introspection for /mcp
+    grantTypes: ["client_credentials"]
+    tags: ["dcr"]
+    enablePassword: false
+    credentialsSecret: mcp-introspection-oidc
     generated: true

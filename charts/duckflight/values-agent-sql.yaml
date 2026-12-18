@@ -1,0 +1,45 @@
+# Read-only DuckFlight for an agent's SQL (workspace-api's MCP endpoint).
+# Applied on top of values.yaml only while charts/root `mcpEnabled` is true
+# (charts/root/templates/duckflight.yaml). Off, DuckFlight gets none of this
+# and runs one engine, as before.
+#
+# With the token, DuckFlight starts a second, locked-down DuckDB instance
+# beside the normal one: the lake attached read-only, no files or network
+# outside the list below, SELECT only. The token decides who gets it; the
+# normal credentials keep the normal engine, with a smaller memory share.
+#
+# Needs chart 0.0.9 or later (charts/root/values.yaml duckflightChartVersion): 0.0.8
+# knows neither Secret reference and would ignore both.
+
+auth:
+  # Made on the machine by agent-token/. Without it DuckFlight still starts,
+  # with no read-only engine, and workspace-api then refuses agent SQL.
+  readOnlyTokensSecret:
+    name: duckflight-agent-token
+    key: token
+
+resources:
+  # Lower than values.yaml's 60%, because a second engine costs more than its
+  # buffer pool. memoryLimit bounds only DuckDB's buffer memory; each engine
+  # also has its own threads (DuckFlight 0.4.0 and later run the read-only
+  # one with resources.maxThreads too: it has no thread setting of its own),
+  # allocator caches, extension and Iceberg metadata state, and result streams, and there
+  # is no GOMEMLIMIT and no result cap. values.yaml records 350-400MiB on top of
+  # the buffers under full load with ONE engine; at 60% the editor at full load
+  # plus two agent scans came to about 1.4-1.5GiB against the 1536Mi limit, and
+  # an OOM kill drops every session. 55% of 1536Mi is 844MiB of buffers: 633MiB
+  # for the normal engine (921MiB while agent access is off) and 211MiB for
+  # agents, which leaves about 690MiB of the limit for everything else.
+  memoryLimit: "55%"
+
+readOnly:
+  # No memoryLimit here: the agents' engine then gets a quarter of
+  # resources.memoryLimit above and of tempDir.maxMiB, taken out of them and
+  # not added. With resources.limits.memory at 2Gi both engines get more;
+  # worth it on a machine that has the memory to spare.
+  poolSize: 2
+  # s3://<this machine's bucket>/ and nothing else; the default is every
+  # bucket the key reaches.
+  warehouseBucketSecret:
+    name: fairtier-storage
+    key: s3Bucket

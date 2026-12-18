@@ -285,7 +285,31 @@ baseDomain: "fairtier.com"
 # postgres/migrations) against the workspace_api database. That drops the
 # workflow run history and every access token; workflow definitions survive
 # as workflows/*.yaml in the repository. Take a backup first.
-image: ghcr.io/fairtier/workspace-api:0.39.0
+#
+# 0.39.1 is deps only: Go 1.27.5, x/net 0.65.0, golang-jwt 5.4.0 and the MCP
+# and Casdoor SDKs. No migration, so rollback to 0.39.0 is clean.
+#
+# 0.39.2 lists every table and column: the catalog tree, the MCP tools and the
+# SQL assistant silently stopped at 1000. First image for arm64 as well as
+# amd64. No migration, so rollback to 0.39.0 is clean.
+#
+# 0.39.3 closes its DuckFlight session after every statement, so queries no
+# longer hold connections of the engine. Works with DuckFlight 0.3.0 to 0.5.0.
+# New pipelines can't use the dataset names backups, uploads and _dlt_*, which
+# are folders of the workspace itself; existing ones keep running.
+# No migration, so rollback to 0.39.2 is clean.
+#
+# 0.41.0 adds the schemas a transformation writes to (docs/transformation-schemas.md
+# in workspace-api): it creates them in the catalog as the catalog admin, grants
+# the role `transformations` create+modify on each, and checks them hourly and at
+# startup. The first pass also takes over namespaces dbt already wrote (the starter
+# project's marts and staging) into the transformations that build them, but only
+# while the role has no member yet, that is before dbt gets its own catalog
+# identity; after that the takeover stays off for good. Pipelines can no longer use
+# those names. Migration 000010 is additive (a column and two tables). Rolling back
+# to 0.40.0 needs its down migration first (golang-migrate `down 1`), which drops
+# the record of which schemas belong to transformations.
+image: ghcr.io/fairtier/workspace-api:0.41.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 
@@ -374,18 +398,6 @@ corsAllowedOrigins: ""
 # or used.
 demoPublicBaseURL: "https://demo-data.fairtier.com"
 
-# Bind Console sessions to the `console` Casdoor app by audience
-# (AUTH_EXPECTED_AUDIENCES). Without it any token this box's Casdoor issues
-# reaches the workspace API — including the ones minted for `rill`,
-# `duckflight` and the dlt-worker, which are handed to other software and
-# have no business carrying a user's product session.
-#
-# Safe to leave on: only the public :8080 mux checks it. The internal :8081
-# mux authenticates the worker through BoxIssuerTrust and is not touched, so
-# turning this on cannot break the dlt poll. False is the rollback if a
-# legitimate caller turns out to hold a different audience.
-enforceConsoleAudience: true
-
 # AI drafting through the FairTier assist relay (0.22.0): the deployment
 # template sets FAIRTIER_ASSIST_URL so this box drafts with centrally held
 # LLM keys, authenticated with the shared FAIRTIER_RELAY_* identity (the
@@ -415,16 +427,26 @@ alertRelay: true
 #   - The image above (0.39.0) is the first that reads MCP_ENABLED; while
 #     this is false it serves none of the above, and the bootstrap document
 #     tells the Console so (the AI agents page then explains it is off).
-#   - Its `run_query` tool is guarded lexically only on a box: no read-only
-#     DuckFlight credential is wired here, so agent SQL runs on the
-#     read-write engine with full access (writes, local files, network) —
-#     workspace-api's `guard_only` mode. Read workspace-api's docs/mcp.md
-#     "Threat model" before turning it on for anyone but yourself.
-# The root chart passes this per fleet (charts/root/values.yaml mcpEnabled);
-# false — or removing the parameter — is the rollback and changes nothing
-# else.
+#   - Agent SQL runs only on DuckFlight's read-only engine, with a token made
+#     on this machine (charts/duckflight/agent-token): no writes, and no files
+#     or network outside the warehouse bucket. Without that engine or token,
+#     agents get no SQL at all (MCP_REQUIRE_READONLY_ENGINE). Other tools do
+#     write. Read workspace-api's docs/mcp.md "Threat model" before turning it
+#     on for anyone but yourself.
+# The root chart passes this per fleet (charts/root/values.yaml mcpEnabled,
+# on since 2026-12). false there is the rollback: it turns this off, removes
+# DuckFlight's read-only engine (its memory share goes back to 60%) and
+# deletes the agent token Secret; access tokens stay in the database. false
+# here alone would only turn this off.
 mcp:
   enabled: false
+  # The first workspace-api release with workspace-api#90 (OAuth client
+  # allow-list, authorization server metadata). With enabled true, the chart
+  # refuses to render an `image` below it (templates/deployment.yaml): an image
+  # with OAuth sign-in (#88) but without #90 would accept a /mcp token issued
+  # to any application on the workspace's Casdoor. PLACEHOLDER until #90 is
+  # released: set it to that tag in the same change as `image`.
+  oauthMinImage: "0.40.0"
 
 # At-rest encryption of this box's stored credentials. The key is generated on
 # the box and never leaves it, so a rotation here is the box's own business:

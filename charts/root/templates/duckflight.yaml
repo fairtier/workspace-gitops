@@ -23,6 +23,10 @@ spec:
         releaseName: duckflight
         valueFiles:
           - $values/charts/duckflight/values.yaml
+          {{- if include "root.switchOn" .Values.mcpEnabled }}
+          # The read-only engine for agent SQL, and nothing while it is off.
+          - $values/charts/duckflight/values-agent-sql.yaml
+          {{- end }}
         parameters:
           - name: tenant
             value: "{{ .Values.slug }}"
@@ -44,6 +48,13 @@ spec:
             value: "{{ .Values.slug }}"
           - name: baseDomain
             value: "{{ .Values.baseDomain }}"
+    {{- if include "root.switchOn" .Values.mcpEnabled }}
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.targetRevision }}"
+      path: charts/duckflight/agent-token
+      helm:
+        releaseName: duckflight-agent-token
+    {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: "{{ .Values.stackNamespace }}"

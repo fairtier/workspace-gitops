@@ -1,0 +1,361 @@
+{{- $pod := eq .Values.dbtRun.mode "pod" }}
+{{- if or $pod .Values.dbtContainer.catalogIdentity.enabled }}
+{{- if not $pod }}
+{{- if not .Values.dbtContainer.enabled }}
+{{- fail "dbtContainer.catalogIdentity needs dbtContainer.enabled: the token is mounted in that container only" }}
+{{- end }}
+{{- $limit := int .Values.transformationRunTimeoutSeconds }}
+{{- $shortest := sub (div (int .Values.dbtContainer.catalogIdentity.tokenSeconds) 5) 600 }}
+{{- if or (le $limit 0) (gt $limit (int $shortest)) }}
+{{- fail (printf "a dbt run may take transformationRunTimeoutSeconds=%d (0 = no limit), but its catalog token is only sure to last %d: raise dbtContainer.catalogIdentity.tokenSeconds to 5 * (limit + 600)" $limit (int $shortest)) }}
+{{- end }}
+{{- end }}
+{{- /* Whose token dbt uses: the run pods' account, or the dbt container's. The
+other one is an earlier account and is deleted. */}}
+{{- $account := ternary (dict "ns" "fairtier-transform" "name" "dbt-run") (dict "ns" .Release.Namespace "name" "dlt-dbt") $pod }}
+{{- $other := ternary (dict "ns" .Release.Namespace "name" "dlt-dbt") (dict "ns" "fairtier-transform" "name" "dbt-run") $pod }}
+{{- if hasKey .Values.dbtContainer.catalogIdentity "namespaces" }}
+{{- fail "dbtContainer.catalogIdentity.namespaces is gone: list the schemas in each transformation's Schemas setting (workspace-api docs/transformation-schemas.md)" }}
+{{- end }}
+# dbt's own identity for the catalog: a ServiceAccount whose short-lived token
+# only Lakekeeper accepts, and the job that lets it read the warehouse and makes
+# it the one member of the role `transformations`, which holds its writes. With dbtRun.mode pod that is fairtier-transform/dbt-run, whose
+# token each run pod gets (dbt-run.yaml); otherwise dlt-dbt, whose token
+# statefulset.yaml mounts in the dbt container.
+#
+# Lakekeeper knows a ServiceAccount by its UID. The UID is new on a rebuilt
+# machine while the catalog's database may come from a backup, so the grant has
+# to follow: hence a job that looks the UID up, not a list of grants in git.
+#
+# ServiceAccounts, RBAC and script at wave -2, before the Sync hook that uses
+# them.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dlt-dbt
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    # Stays when the chart no longer has it, without showing as OutOfSync. A pod
+    # spec keeps naming an account after a manifest stops doing so, so a rollback
+    # to a version without this file needs it, or the worker pod can't be created.
+    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+# No Role and no RoleBinding, on purpose: this account may do nothing in
+# Kubernetes.
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["dlt-dbt"]
+    verbs: ["get"]
+---
+{{- if $pod }}
+# The UID of the run pods' account, in their namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dbt-catalog-access
+  namespace: fairtier-transform
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["dbt-run"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dbt-catalog-access
+  namespace: fairtier-transform
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dbt-catalog-access
+subjects:
+  - kind: ServiceAccount
+    name: dbt-catalog-access
+    namespace: {{ .Release.Namespace }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dbt-catalog-access
+subjects:
+  - kind: ServiceAccount
+    name: dbt-catalog-access
+---
+# An ordinary resource, not inline in the hook: Argo CD doesn't compare hooks,
+# so a change to the script alone would never start a sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  grant.sh: |
+    #!/bin/bash
+    # Give dbt's ServiceAccount what a build needs in the catalog and delete
+    # earlier accounts. Writes only what differs.
+    #
+    # On the warehouse: describe and select, so dbt reads every table. Not
+    # create: it would let dbt make any namespace, one a pipeline loads into
+    # later included. Not modify: in Lakekeeper that also deletes the warehouse,
+    # changes its storage and credentials, and reaches every namespace and table
+    # in it, the pipelines' too.
+    #
+    # dbt writes through the role `transformations`: workspace-api creates the
+    # schemas the transformations list and gives the role create and modify on
+    # each (its docs/transformation-schemas.md). This job makes dbt's account the
+    # role's only member; the grants are not its business.
+    set -euo pipefail
+    umask 077
+    cd /tmp
+    LK=http://lakekeeper:8181
+    WAREHOUSE={{ .Values.warehouse | squote }}
+    NAME="system:serviceaccount:{{ $account.ns }}:{{ $account.name }}"
+    # The account of the other mode: what it owned moves to this one.
+    OTHER="system:serviceaccount:{{ $other.ns }}:{{ $other.name }}"
+    WANT='["describe","select"]'
+    ROLE=transformations
+
+    uid=$(kubectl -n {{ $account.ns }} get serviceaccount {{ $account.name }} -o jsonpath='{.metadata.uid}')
+    id="kubernetes~$uid"
+
+    if ! [ -s /admin/client-id ] || ! [ -s /admin/client-secret ]; then
+      echo "Secret lakekeeper-oidc doesn't exist yet" >&2
+      exit 1
+    fi
+
+    # Credentials go from file to file, never into an argument. In-cluster
+    # Casdoor: it stamps the public issuer whatever name it is called by.
+    curl -sSf --max-time 20 -X POST http://casdoor:8000/api/login/oauth/access_token \
+      -d grant_type=client_credentials \
+      --data-urlencode client_id@/admin/client-id \
+      --data-urlencode client_secret@/admin/client-secret > /tmp/login
+    jq -je '"Authorization: Bearer " + (.access_token // error("no access token"))' \
+      /tmp/login > /tmp/auth
+
+    # call <what for> <curl arguments>: the answer is in /tmp/answer.
+    call() {
+      what=$1; shift
+      status=$(curl -sS --max-time 20 -o /tmp/answer -w '%{http_code}' \
+        -H @/tmp/auth -H 'Content-Type: application/json' "$@") || status=none
+      case "$status" in
+        2*) ;;
+        *) echo "$what: Lakekeeper answered $status: $(head -c 300 /tmp/answer 2>/dev/null || :)" >&2
+           return 1 ;;
+      esac
+    }
+
+    # list <what for> <url with a query> <jq filter> <file>: every page's lines.
+    # Lakekeeper may send a next-page-token with the last page; an empty page
+    # ends the list too.
+    list() {
+      : > "$4"
+      page=""
+      while :; do
+        call "$1" "$2${page:+&pageToken=$page}"
+        jq -r "$3" /tmp/answer >> "$4"
+        page=$(jq -r '."next-page-token" // empty | @uri' /tmp/answer)
+        [ -n "$page" ] || break
+        # Nothing on this page: the end, whatever the token says.
+        jq -e '[.[] | arrays | length] | add // 0 | . > 0' /tmp/answer >/dev/null || break
+      done
+    }
+
+    # change <what for> <assignments url> <file with {writes, deletes}>
+    changes=0
+    change() {
+      if jq -e '.writes == [] and .deletes == []' "$3" >/dev/null; then
+        return 0
+      fi
+      call "$1" -X POST "$2" -d @"$3"
+      jq -r --arg what "$1" '"\($what): " + ([(.writes[] | "+\(.type) \(.user // .role)"), (.deletes[] | "-\(.type) \(.user // .role)")] | join(", "))' "$3"
+      changes=$((changes + 1))
+    }
+
+    call "list warehouses" "$LK/management/v1/warehouse"
+    warehouse=$(jq -r --arg n "$WAREHOUSE" '.warehouses[] | select(.name == $n) | .id' /tmp/answer)
+    if [ -z "$warehouse" ]; then
+      echo "warehouse $WAREHOUSE doesn't exist yet" >&2
+      exit 1
+    fi
+    call "read the catalog's config" "$LK/catalog/v1/config?warehouse=$(jq -rn --arg w "$WAREHOUSE" '$w | @uri')"
+    prefix=$(jq -r '.overrides.prefix // .defaults.prefix // empty' /tmp/answer)
+    [ -n "$prefix" ] || { echo "the catalog named no prefix for $WAREHOUSE" >&2; exit 1; }
+
+    # Registered under its name, so that this job recognises it after a rebuild.
+    jq -n --arg id "$id" --arg name "$NAME" \
+      '{id: $id, name: $name, "user-type": "application", "update-if-exists": true}' > /tmp/user
+    call "register dbt's account" -X POST "$LK/management/v1/user" -d @/tmp/user
+
+    # Earlier accounts: ServiceAccounts of this name with another UID, from before
+    # a rebuild or a switch off and on, and the account of the other mode
+    # (dbtRun.mode). They are deleted right away.
+    : > /tmp/users
+    for n in "$NAME" "$OTHER"; do
+      list "list users" "$LK/management/v1/user?pageSize=1000&name=$(jq -rn --arg n "$n" '$n | @uri')" \
+        '.users[] | tojson' /tmp/named
+      cat /tmp/named >> /tmp/users
+    done
+    jq -s --arg id "$id" --arg name "$NAME" --arg other "$OTHER" \
+      '[.[] | select((.name == $name or .name == $other) and (.id | startswith("kubernetes~")) and .id != $id) | .id] | unique' \
+      /tmp/users > /tmp/earlier
+
+    # They go first, with all that is still theirs: nothing of theirs is
+    # handed over, and a step below that fails mustn't leave them their rights.
+    # Tables they made stay; the role's modify on a schema covers them.
+    for other in $(jq -r '.[]' /tmp/earlier); do
+      call "delete the earlier account $other" -X DELETE "$LK/management/v1/user/$other"
+      echo "deleted the earlier account $other"
+      changes=$((changes + 1))
+    done
+
+    # An account from before the role (it has create or modify on the
+    # warehouse) still owns every namespace and table it made with them, and
+    # holds modify on namespaces listed by hand. Delete it once, which takes
+    # all of that, and register it again: what it writes now comes from the
+    # role alone.
+    grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
+    call "read the warehouse's grants" "$grants"
+    if jq -e --arg id "$id" 'any(.assignments[]; .user == $id and (.type == "create" or .type == "modify"))' /tmp/answer >/dev/null; then
+      call "delete dbt's account from before the role" -X DELETE "$LK/management/v1/user/$id"
+      call "register dbt's account again" -X POST "$LK/management/v1/user" -d @/tmp/user
+      echo "reset $id: it had rights from before the role"
+      changes=$((changes + 1))
+      call "read the warehouse's grants" "$grants"
+    fi
+
+    # The warehouse: exactly WANT, nothing more.
+    jq --arg id "$id" --argjson want "$WANT" '
+      [.assignments[] | select(.user == $id) | .type] as $have
+      | {writes: [($want - $have)[] | {type: ., user: $id}],
+         deletes: [($have - $want)[] | {type: ., user: $id}]}' /tmp/answer > /tmp/change
+    change "warehouse $WAREHOUSE" "$grants" /tmp/change
+
+    # find_role: the role's id in /tmp/role, empty if there is none. Names are
+    # unique per project without regard to case.
+    find_role() {
+      list "list roles" "$LK/management/v1/role?pageSize=1000&name=$ROLE" \
+        '.roles[] | select(.name | ascii_downcase == env.ROLE) | .id' /tmp/roles
+      head -n1 /tmp/roles > /tmp/role
+    }
+    export ROLE
+    find_role
+    if ! [ -s /tmp/role ]; then
+      # workspace-api makes it too; whoever is second gets a 409 and reads it.
+      jq -n --arg n "$ROLE" '{name: $n, description: "Writes of dbt transformations: create and modify on the schemas they list. Managed by workspace-api; members are managed on the machine."}' > /tmp/newrole
+      if call "create role $ROLE" -X POST "$LK/management/v1/role" -d @/tmp/newrole; then
+        echo "created role $ROLE"
+        changes=$((changes + 1))
+      fi
+      find_role
+      [ -s /tmp/role ] || { echo "role $ROLE doesn't exist and couldn't be made" >&2; exit 1; }
+    fi
+
+    # Its members: exactly this account. Whoever else is a member writes where
+    # dbt writes, an earlier account included. Ownership is left alone.
+    members="$LK/management/v1/permissions/role/$(cat /tmp/role)/assignments"
+    call "read the members of role $ROLE" "$members"
+    jq --arg id "$id" '
+      [.assignments[] | select(.type == "assignee")] as $now
+      | {writes: (if any($now[]; .user == $id) then [] else [{type: "assignee", user: $id}] end),
+         deletes: [$now[] | select(.user != $id)]}' /tmp/answer > /tmp/change
+    change "role $ROLE" "$members" /tmp/change
+
+    if [ "$changes" -eq 0 ]; then
+      echo "unchanged: dbt ($id) has what it needs in warehouse $WAREHOUSE"
+    fi
+---
+# Before the StatefulSet, so that the first run with the token finds its grant.
+# Never blocks the sync: on a new machine the warehouse is created later, and a
+# hook that can't finish would hold Argo CD at this commit. The CronJob goes on
+# trying, and until then a dbt run fails and says why.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dbt-catalog-access-initial
+  labels:
+    app: dbt-catalog-access
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 1
+  # The script gives up after about three minutes; the rest is for pulling
+  # the image.
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: dbt-catalog-access
+    spec:
+      {{- include "dlt.dbtCatalogAccessPod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 120 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob tries again'") | nindent 6 }}
+---
+# A rebuilt ServiceAccount, a restored catalog or a new warehouse needs the grant
+# again without anything changing in git. Once a day: it holds the catalog's
+# administrator, so it runs no more often than that buys.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dbt-catalog-access
+  labels:
+    app: dbt-catalog-access
+spec:
+  schedule: {{ .Values.dbtContainer.catalogIdentity.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: dbt-catalog-access
+        spec:
+          {{- include "dlt.dbtCatalogAccessPod" (dict "root" . "command" "/bin/bash /config/grant.sh") | nindent 10 }}
+{{- end }}

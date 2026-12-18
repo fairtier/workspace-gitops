@@ -10,7 +10,8 @@
 #      → legacy cloud-init casdoor-init-data (pre-rework boxes) → generate
 #      (box-local apps only; missing CENTRAL credentials fail hard);
 #   2. resolve the org admin password the same way (box-local only — the
-#      platform never holds it);
+#      platform never holds it), and create the built-in/admin password
+#      Casdoor is started with (step 2b);
 #   3. fill the template, write Secret casdoor-init-data, and restart the
 #      casdoor Deployment if the rendered JSON changed (Casdoor reads the
 #      file at startup; initDataNewOnly=true makes re-reads create-if-absent);
@@ -120,6 +121,24 @@ spec:
               fi
               sed -i "s|%ADMIN_PASSWORD%|${admin_pw}|g" "$rendered"
 
+              # --- 2b. built-in/admin password (box-local only) ----------
+              # Created here, before Casdoor first starts, because the
+              # Deployment hands it to Casdoor as initAdminPassword: Casdoor
+              # 4.x creates built-in/admin with that password, and with none
+              # at all otherwise (step 5). Create-if-absent, like every pair
+              # above: an existing Secret is the truth.
+              if secret_absent casdoor-builtin-admin; then
+                kubectl create secret generic casdoor-builtin-admin \
+                  --from-literal=username="admin" \
+                  --from-literal=password="$(rand 32)"
+                echo "casdoor-builtin-admin created"
+              fi
+              builtin_pw=$(kubectl get secret casdoor-builtin-admin -o jsonpath='{.data.password}' | base64 -d)
+              if [ "${#builtin_pw}" -lt 24 ]; then
+                echo "FATAL: casdoor-builtin-admin holds no usable password" >&2
+                exit 1
+              fi
+
               # Inject the display name via jq (may contain arbitrary
               # characters) — this also validates the rendered JSON.
               jq --arg name "$CUSTOMER_NAME" \
@@ -167,17 +186,25 @@ spec:
 
               # --- 5. harden the built-in Casdoor admin ------------------
               # built-in/admin is Casdoor's OWN bootstrap account, created
-              # by Casdoor at first startup with a well-known stock default
-              # password. Our init_data never touches it (initDataNewOnly
-              # skips existing objects), so it is the one credential on the
-              # box that no seeded value covers, and it carries full admin
-              # rights. Rotate it to a strong random password persisted in
-              # Secret casdoor-builtin-admin
-              # (break-glass access only). Idempotent: once the stored password
-              # logs in there is nothing to do. On first boot casdoor is a
-              # later sync-wave and this account does not exist yet — the
-              # health probe below fails and hardening defers to the first
-              # day-2 sync after casdoor is serving.
+              # by Casdoor at first startup. Our init_data never touches it
+              # (initDataNewOnly skips existing objects), so it is the one
+              # credential on the box that no seeded value covers, and it
+              # carries full admin rights. It must end up with the strong
+              # random password of Secret casdoor-builtin-admin (step 2b,
+              # break-glass access only). How it gets there depends on who
+              # created the account:
+              #   - Casdoor 4.x on an empty database: with initAdminPassword
+              #     (the Deployment sets it from that Secret), so the stored
+              #     password already logs in;
+              #   - Casdoor 4.x without it: no password, and the public
+              #     welcome page sets the first one. Should not happen any
+              #     more, so it is set here and logged;
+              #   - Casdoor 3.x: the stock default `123`, rotated here.
+              # Idempotent: once the stored password logs in there is nothing
+              # to do. On first boot casdoor is a later sync-wave, the health
+              # probe below fails and this defers to the first day-2 sync
+              # after casdoor is serving; on 4.x there is nothing left to do
+              # by then.
               CAS=http://casdoor:8000
               cas_login() {
                 curl -s -c /tmp/casjar -X POST "$CAS/api/login" \
@@ -193,16 +220,20 @@ spec:
               if [ -z "$cas_up" ]; then
                 echo "casdoor not serving yet — built-in/admin hardening deferred to next sync"
               else
-                if kubectl get secret casdoor-builtin-admin >/dev/null 2>&1; then
-                  builtin_pw=$(kubectl get secret casdoor-builtin-admin -o jsonpath='{.data.password}' | base64 -d)
-                else
-                  builtin_pw=$(rand 32)
-                  kubectl create secret generic casdoor-builtin-admin \
-                    --from-literal=username="admin" \
-                    --from-literal=password="$builtin_pw"
-                fi
+                # 4.x only; 3.x has no such endpoint, which reads as false.
+                init_pending=$(curl -s --max-time 5 "$CAS/api/get-init-admin-status" 2>/dev/null \
+                  | jq -r '.data == true' 2>/dev/null || echo false)
                 if [ "$(cas_login "$builtin_pw")" = "ok" ]; then
                   echo "built-in/admin already hardened"
+                elif [ "$init_pending" = "true" ]; then
+                  st=$(curl -s -X POST "$CAS/api/init-admin-password" \
+                    --data-urlencode "password=$builtin_pw" \
+                    2>/dev/null | jq -r '.status // "error"' 2>/dev/null || echo error)
+                  if [ "$st" = "ok" ] && [ "$(cas_login "$builtin_pw")" = "ok" ]; then
+                    echo "WARNING: built-in/admin had no password (Casdoor started without initAdminPassword); set from casdoor-builtin-admin" >&2
+                  else
+                    echo "WARNING: built-in/admin has no password and setting it did not verify (init-admin-password: $st) — manual check needed" >&2
+                  fi
                 elif [ "$(cas_login 123)" = "ok" ]; then
                   st=$(curl -s -b /tmp/casjar -X POST "$CAS/api/set-password" \
                     --data-urlencode "userOwner=built-in" \
@@ -268,10 +299,93 @@ spec:
                 else
                   echo "WARNING: no admin session to converge org languages/email" >&2
                 fi
+
+                # --- 7. converge redirect URIs -----------------------------
+                # For the applications people sign in through (web,
+                # lakekeeper). init_data reaches Casdoor only when an
+                # application is created, so a workspace whose baseDomain
+                # changes would keep the callbacks of the old one and refuse
+                # every sign-in. ADD, never replace: the previous callbacks and
+                # any the owner registered stay. `columns` confines the write
+                # to this field; "***" leaves the client secret alone.
+                #
+                # Retried with a fresh session, because the change that needs
+                # this also re-rendered init_data and so restarted Casdoor in
+                # step 3: the session above may belong to the pod going away.
+                jq -c '.applications[]
+                       | select(.grantTypes | index("authorization_code"))
+                       | {name, want: .redirectUris}' "$rendered.final" > /tmp/redirects
+                add_redirects() {   # add_redirects <{name, want}>; fails if not registered afterwards
+                  app="admin/$(echo "$1" | jq -r '.name')"
+                  live=$(curl -sf -b /tmp/casjar "$CAS/api/get-application?id=$app" | jq -ce '.data') || return 1
+                  add=$(echo "$live" | jq -c --argjson l "$1" '$l.want - (.redirectUris // [])') || return 1
+                  if [ "$add" = "[]" ]; then
+                    echo "application $app: redirects registered"
+                    return 0
+                  fi
+                  body=$(echo "$live" | jq -c --argjson add "$add" \
+                    '{owner, name, organization, clientId, clientSecret: "***",
+                      redirectUris: ((.redirectUris // []) + $add)}') || return 1
+                  resp=$(curl -sf -b /tmp/casjar -X POST "$CAS/api/update-application?id=$app&columns=redirectUris" \
+                    -H 'Content-Type: application/json' -d "$body") || return 1
+                  echo "application $app: adding $add: $(echo "$resp" | jq -r '.status + " " + .msg')"
+                  return 1   # read it back on the next round
+                }
+                while read -r entry; do
+                  i=0
+                  until add_redirects "$entry"; do
+                    i=$((i + 1))
+                    if [ "$i" -ge 24 ]; then
+                      echo "WARNING: redirects not registered: $entry" >&2
+                      break
+                    fi
+                    if [ "$i" -gt 1 ]; then sleep 5; fi
+                    cas_login "$builtin_pw" >/dev/null
+                  done
+                done < /tmp/redirects
+
+                # --- 7b. converge application tags -------------------------
+                # init_data tags an application only when it creates it, so a
+                # workspace seeded before the tags existed gets them here.
+                # Why the token-only applications carry "dcr": values.yaml,
+                # `tags`. ADD, never remove, so a tag the owner set stays.
+                # Same columns-scoped, "***"-secret write as step 7, and the
+                # same retry with a fresh session.
+                jq -c '.applications[]
+                       | select((.tags // []) | length > 0)
+                       | {name, want: .tags}' "$rendered.final" > /tmp/tags
+                add_tags() {   # add_tags <{name, want}>; fails if not tagged afterwards
+                  app="admin/$(echo "$1" | jq -r '.name')"
+                  live=$(curl -sf -b /tmp/casjar "$CAS/api/get-application?id=$app" | jq -ce '.data') || return 1
+                  add=$(echo "$live" | jq -c --argjson l "$1" '$l.want - (.tags // [])') || return 1
+                  if [ "$add" = "[]" ]; then
+                    echo "application $app: tags in place"
+                    return 0
+                  fi
+                  body=$(echo "$live" | jq -c --argjson add "$add" \
+                    '{owner, name, organization, clientId, clientSecret: "***",
+                      tags: ((.tags // []) + $add)}') || return 1
+                  resp=$(curl -sf -b /tmp/casjar -X POST "$CAS/api/update-application?id=$app&columns=tags" \
+                    -H 'Content-Type: application/json' -d "$body") || return 1
+                  echo "application $app: adding tags $add: $(echo "$resp" | jq -r '.status + " " + .msg')"
+                  return 1   # read it back on the next round
+                }
+                while read -r entry; do
+                  i=0
+                  until add_tags "$entry"; do
+                    i=$((i + 1))
+                    if [ "$i" -ge 24 ]; then
+                      echo "WARNING: tags not in place: $entry" >&2
+                      break
+                    fi
+                    if [ "$i" -gt 1 ]; then sleep 5; fi
+                    cas_login "$builtin_pw" >/dev/null
+                  done
+                done < /tmp/tags
                 rm -f /tmp/casjar
               fi
 
-              # --- 7. federation client: mint here, deposit to central ---
+              # --- 8. federation client: mint here, deposit to central ---
               # The OAuth client this box's Casdoor federates through ("sign
               # in with FairTier") is minted HERE and deposited, so the
               # secret that ends up in this box's database is the box's own
