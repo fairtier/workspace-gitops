@@ -82,4 +82,26 @@ fails "unknown mode" "pod or container" --set dbtRun.mode=job
 fails "namespaces value is gone" "catalogIdentity.namespaces is gone" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set-json 'dbtContainer.catalogIdentity.namespaces=["marts"]'
 fails "pod: audience of the API server" "the Kubernetes API accepts" --set dbtRun.mode=pod --set image=ghcr.io/fairtier/dlt-worker:0.22.0 --set dbtContainer.catalogIdentity.audience=https://kubernetes.default.svc
 
+
+# The worker's own egress (templates/worker-egress.yaml).
+out=$(render)
+for policy in dlt-worker-egress-cluster dlt-worker-egress-api-server dlt-worker-egress-public; do
+  expect "worker egress: NetworkPolicy $policy" "$out" "name: $policy"
+done
+expect "worker egress: pod opts out of the namespace policy" "$out" "fairtier.com/egress: own"
+expect "worker egress: run pod reachable in pod mode" "$out" $'app: dbt-run\n      ports:\n        - {port: 8090'
+expect "worker egress: node ports left out" "$out" "- {port: 2381, endPort: 10248, protocol: TCP}"
+expect "worker egress: no metadata address" "$out" "- 169.254.0.0/16"
+refuse "worker egress: no extra unless set" "$out" "name: dlt-worker-egress-extra"
+out=$(render --set dbtRun.mode=container)
+refuse "worker egress: no run pod in container mode" "$out" $'app: dbt-run\n      ports:'
+out=$(render --set workspaceDb.enabled=false)
+refuse "worker egress: no database without one" "$out" $'app: postgresql\n      ports:'
+out=$(render --set workerEgress.enabled=false)
+refuse "worker egress off: no policy" "$out" "dlt-worker-egress"
+refuse "worker egress off: no opt-out label" "$out" "fairtier.com/egress"
+out=$(render --set-json 'workerEgress.extra=[{"to":[{"ipBlock":{"cidr":"10.20.0.0/16"}}],"ports":[{"port":5432,"protocol":"TCP"}]}]')
+expect "worker egress: extra" "$out" "name: dlt-worker-egress-extra"
+expect "worker egress: extra rule" "$out" "cidr: 10.20.0.0/16"
+
 exit $failed

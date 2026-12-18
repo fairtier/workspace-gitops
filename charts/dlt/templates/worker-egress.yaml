@@ -1,0 +1,191 @@
+{{- if .Values.workerEgress.enabled }}
+{{- $selector := dict "app" "dlt-worker" "tier" "box" }}
+# Where the worker pod may connect: its own services, the API server, and
+# public addresses on every port but the node's own services. The pod runs SQL
+# and HTTP requests a pipeline's author wrote, next to the worker's secrets, so
+# what that code can reach in the cluster is what this allows
+# (ARCHITECTURE.md#worker-egress). Same pattern as the dbt run pod's
+# (dbt-run.yaml): each policy allows one thing, they add up, and what none
+# allows is refused. Every container of the pod is covered: the worker, the
+# dbt container, the git sidecars and their init containers.
+#
+# The pod carries fairtier.com/egress: own, which takes it out of the
+# namespace-wide no-link-local-egress (charts/root), since policies add up
+# and that one allows everything else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dlt-worker-egress-cluster
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels: {{- toYaml $selector | nindent 6 }}
+  policyTypes: ["Egress"]
+  egress:
+    # DNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    # The catalog.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: lakekeeper
+              app.kubernetes.io/instance: lakekeeper
+      ports:
+        - {port: 8181, protocol: TCP}
+    # workspace-api's worker port (FAIRTIER_API_URL).
+    - to:
+        - podSelector:
+            matchLabels:
+              app: workspace-api
+      ports:
+        - {port: 8081, protocol: TCP}
+    # Gitea: pipeline definitions, dlt state, the transformations repo.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: gitea
+      ports:
+        - {port: 3000, protocol: TCP}
+    {{- if .Values.workspaceDb.enabled }}
+    # The workspace database (run records).
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgresql
+      ports:
+        - {port: 5432, protocol: TCP}
+    {{- end }}
+    # The box's own public hostnames (OIDC_TOKEN_URL on auth.<...>): from a
+    # pod, the node's address on 80/443 lands on Traefik's pods, or on
+    # servicelb's, before this policy sees it.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - {port: 8000, protocol: TCP}
+        - {port: 8443, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
+      ports:
+        - {port: 80, protocol: TCP}
+        - {port: 443, protocol: TCP}
+    {{- if eq .Values.dbtRun.mode "pod" }}
+    # The dbt run pod it starts, to send the run.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: fairtier-transform
+          podSelector:
+            matchLabels:
+              app: dbt-run
+      ports:
+        - {port: 8090, protocol: TCP}
+    {{- end }}
+---
+# The API server: the worker starts and deletes the dbt run Jobs. A pod
+# reaches it at kubernetes.default, which the node rewrites to the node's
+# own address on 6443 before this policy sees it, and that address may be a
+# private or a public one. Without a token the API server refuses everything.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dlt-worker-egress-api-server
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels: {{- toYaml $selector | nindent 6 }}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock: {cidr: "0.0.0.0/0"}
+        - ipBlock: {cidr: "::/0"}
+      ports:
+        - {port: 6443, protocol: TCP}
+---
+# Pipeline sources: public addresses, on any TCP port, as a database or an
+# API may listen anywhere. Not private ranges (the cluster's pods and
+# services, the node's private address), not link-local (the cloud metadata
+# service), not loopback. A machine's own address is public, so the ports
+# its own services listen on are left out: SSH (22), etcd (2379-2380) and
+# the kubelet and the other k3s components (10249-10260). That also refuses
+# those ports on the internet, which no source uses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dlt-worker-egress-public
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels: {{- toYaml $selector | nindent 6 }}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+              - 0.0.0.0/8
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+              - ::1/128
+              - ::/128
+              # NAT64 to private IPv4 addresses.
+              - 64:ff9b::/96
+      ports:
+        - {port: 1, endPort: 21, protocol: TCP}
+        - {port: 23, endPort: 2378, protocol: TCP}
+        - {port: 2381, endPort: 10248, protocol: TCP}
+        - {port: 10261, endPort: 65535, protocol: TCP}
+{{- with .Values.workerEgress.extra }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dlt-worker-egress-extra
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels: {{- toYaml $selector | nindent 6 }}
+  policyTypes: ["Egress"]
+  egress:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+{{- end }}

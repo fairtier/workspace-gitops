@@ -55,6 +55,10 @@ spec:
       labels:
         app: dlt-worker
         tier: box
+        {{- if .Values.workerEgress.enabled }}
+        # Its egress is its own (worker-egress.yaml), not the namespace's.
+        fairtier.com/egress: own
+        {{- end }}
     spec:
       # Shared-path parity: an in-flight pipeline run gets time to finish and
       # the sidecar does a final save on SIGTERM.

@@ -300,7 +300,9 @@ Pods don't need link-local addresses, so `fairtier-system` can't reach
 `169.254.0.0/16` and `fe80::/10`
 ([egress-policy.yaml](./charts/root/templates/egress-policy.yaml)). Everything
 else is open: DNS, services, the API server, the node and the public internet on
-every port. k3s enforces it with its built-in NetworkPolicy controller, so
+every port. Not for a pod labelled `fairtier.com/egress: own`, which brings a
+narrower policy of its own (since policies add up, this one would undo it): the
+dlt worker ([What the worker pod reaches](#worker-egress)). k3s enforces it with its built-in NetworkPolicy controller, so
 `--disable-network-policy` would switch it off. A refused connection fails at
 once. Not covered: other namespaces, `hostNetwork` pods, the host, and the first
 moment of a new pod, before k3s has added its rules.
@@ -320,6 +322,36 @@ To roll back:
    deploy agent returns to the newer commit as soon as it can reach out again.
 
 Deleting the policy by hand helps only until Argo CD restores it.
+
+<a id="worker-egress"></a>
+#### What the worker pod reaches
+
+The worker runs what a pipeline's author wrote: SQL in the `duckdb` source, a
+REST source's requests, a connection string. It does so next to the worker's
+secrets, so its pod gets its own egress
+([worker-egress.yaml](./charts/dlt/templates/worker-egress.yaml)), for every
+container in it (the worker, the dbt container, the git sidecars). Policies that
+add up:
+
+| Policy | Allows |
+|---|---|
+| `dlt-worker-egress-cluster` | CoreDNS; Lakekeeper 8181; workspace-api 8081; Gitea 3000; Postgres 5432 (with `workspaceDb.enabled`); Traefik 8000/8443 and servicelb 80/443, which is where the box's own hostnames (the token URL on `auth.…`) land from a pod; the dbt run pod 8090 (pod mode) |
+| `dlt-worker-egress-api-server` | TCP 6443 anywhere: the worker starts the run Jobs, and `kubernetes.default` is rewritten to the node's address, private or public, before the rule is checked. Without a token the API server answers nothing |
+| `dlt-worker-egress-public` | public addresses (the same exceptions as the run pod's), every TCP port but 22, 2379-2380 and 10249-10260: a source can listen on any port, but the node's own address is public and those are its SSH, etcd and kubelet ports |
+| `dlt-worker-egress-extra` | `workerEgress.extra`, raw egress rules: a source on a private network, MinIO in the cluster, a source on a left-out port |
+
+So no Casdoor, Argo CD, OpenFGA, DuckFlight or Rill directly, no kubelet, no
+metadata address, no other namespace. Measured on k3s v1.36.4 with the node on a
+public address: the matrix above holds for the worker, and a pod without the
+label still reaches everything (including the node's 10250); without the
+Traefik rules the box's own hostname on 443 is refused. What stays open is the
+public internet, so a pipeline can still send what it reads anywhere; and the
+first moment of a new pod, before k3s has added its rules.
+
+`workerEgress.enabled: false` drops the policies and the label, and the pod is
+back under the namespace's. Rolling back is pinning the previous commit. If the
+worker can't reach something it needs, runs fail with a connection error
+while everything else on the box keeps working, the deploy agent included.
 
 <a id="who-may-call-openfga"></a>
 #### Who may call OpenFGA

@@ -18,7 +18,11 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  podSelector: {}
+  # Not the pods with an egress policy of their own (the dlt worker): this one
+  # allows everything else, and policies add up.
+  podSelector:
+    matchExpressions:
+      - {key: fairtier.com/egress, operator: NotIn, values: ["own"]}
   policyTypes: ["Egress"]
   egress:
     - to:

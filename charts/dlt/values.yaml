@@ -583,6 +583,19 @@ dbtRun:
   #       - {port: 9000, protocol: TCP}
   extraEgress: []
 
+# What the worker pod may connect to (templates/worker-egress.yaml,
+# ARCHITECTURE.md#worker-egress): its own services, the API server, and
+# public addresses on any TCP port but the node's own services.
+workerEgress:
+  enabled: true
+  # More, as NetworkPolicy egress rules: a source on a private network, S3
+  # inside the cluster (MinIO), a source on a port left out (22, ...):
+  #   - to:
+  #       - ipBlock: {cidr: 10.20.0.0/16}
+  #     ports:
+  #       - {port: 5432, protocol: TCP}
+  extra: []
+
 # git operations on state.json + schemas are cheap; rill sidecar parity.
 sidecarResources:
   requests:
