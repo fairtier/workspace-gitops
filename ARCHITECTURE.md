@@ -682,7 +682,11 @@ every sync by the idempotent
 [postgres/ensure-databases-job.yaml](./charts/postgres/ensure-databases-job.yaml)
 (day-2 safe — adding a database reaches existing boxes on their next pin
 move); the DSNs above may use the `postgres` superuser (MVP) or
-per-service users — that choice lives in cloud-init, not here.
+per-service users — that choice lives in cloud-init, not here. The same hook
+reindexes the `gist_trgm_ops` GiST indexes in the `lakekeeper` database on
+every sync, as PostgreSQL 17.12 asks (`reindex-trgm.sql` in
+[postgres/databases-configmap.yaml](./charts/postgres/databases-configmap.yaml)),
+so that 17.12 step needs no manual work on a box.
 
 Casdoor keeps an audit record of every request that changes something, request
 body included. Triggers in its database mask passwords, client secrets and tokens

@@ -115,7 +115,7 @@ spec:
         - {name: S3_BUCKET, valueFrom: {secretKeyRef: {name: fairtier-storage, key: s3Bucket}}}
       volumeMounts: [{name: work, mountPath: /work}]
     - name: pg
-      image: postgres:17-alpine
+      image: postgres:17.12-alpine # the server's tag (charts/postgres/statefulset.yaml)
       command: ["sleep", "86400"]
       env:
         - {name: PGHOST, value: postgresql}

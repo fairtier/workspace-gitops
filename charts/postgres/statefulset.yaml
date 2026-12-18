@@ -29,10 +29,12 @@ spec:
           # 17.12: ICU reports the same collation version (153.136) and the
           # databases use libc collation, so nothing needs a reindex for
           # that. 17.12 does ask for a REINDEX of GiST indexes on
-          # gist_trgm_ops, which Lakekeeper has (its name search):
-          #   REINDEX INDEX users_name_email_gist_idx, and the same for
-          #   tabular_name_namespace_name_gist_index and
-          #   role_project_name_gist_idx, in the lakekeeper database.
+          # gist_trgm_ops, which Lakekeeper has (its name search); the
+          # ensure-databases hook does it on every sync (reindex-trgm.sql in
+          # databases-configmap.yaml), so no box needs a manual step for it.
+          # 17.12 also asks for a REINDEX of btree indexes on char(n)
+          # (bpchar) columns; not checked against the four applications'
+          # schemas, and not automated.
           image: postgres:17.12-alpine
           env:
             - name: POSTGRES_PASSWORD
