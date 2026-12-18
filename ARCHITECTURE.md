@@ -280,6 +280,18 @@ ArgoCD runs with concurrency caps sized for a two-core box
 so a big release queues inside ArgoCD rather than rendering and applying
 everything in parallel.
 
+A release also moves the pin that every child Application tracks, so without
+help ArgoCD renders all of them again even when one changed. The
+`argocd.argoproj.io/manifest-generate-paths` annotation names the directory an
+app is built from, and ArgoCD skips the render when nothing under it changed.
+**Do not put it on an app that also has an external Helm chart as a source**
+(cert-manager, duckflight, lakekeeper, observability, betterstack-collector).
+ArgoCD 3.4 then tries to resolve the chart version as a git revision, and a
+release that changes that version fails with "failed to compare revisions …
+unable to resolve git revision". box-root has no annotation either: it was not
+tested. A chart that starts using files outside its own directory must list
+those paths too.
+
 Version pins and their sources are recorded in
 [charts/root/values.yaml](./charts/root/values.yaml) (chart versions) and the component
 values files (image tags). **Pin everything; no `:latest`.**
