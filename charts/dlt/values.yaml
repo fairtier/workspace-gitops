@@ -254,9 +254,12 @@ baseDomain: "fairtier.com"
 # 0.24.1 refuses a `duckdb`-source query that is not exactly one read,
 # before it opens a connection (DuckDB's parser decides; a WITH clause that
 # writes, such as COPY or INSERT, is refused too), and runs every query nested
-# in a subquery. Before, an INSERT, COPY or ATTACH ran once and its one-row
-# result was loaded. A pipeline whose query was not a read now fails with
-# "query must be a read". No new setting; 0.24.0 is a clean rollback.
+# in a subquery. Before, an INSERT, COPY or ATTACH ran, and whatever it
+# returned (a Count row, or nothing) was loaded. A pipeline whose query was
+# not a read now fails with "query must be a read"; a PIVOT without IN that
+# names an unquoted column like a write keyword (load, set, ...) fails with
+# "may not contain" until the column is double-quoted. No new setting;
+# 0.24.0 is a clean rollback.
 image: ghcr.io/fairtier/dlt-worker:0.24.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
