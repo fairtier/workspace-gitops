@@ -104,4 +104,19 @@ out=$(render --set-json 'workerEgress.extra=[{"to":[{"ipBlock":{"cidr":"10.20.0.
 expect "worker egress: extra" "$out" "name: dlt-worker-egress-extra"
 expect "worker egress: extra rule" "$out" "cidr: 10.20.0.0/16"
 
+# The worker's database role (templates/worker-db.yaml).
+out=$(render)
+expect "db role: worker connects as its role" "$out" 'postgres://dlt_worker:$(PGPASSWORD)@'
+expect "db role: password from its own Secret" "$out" $'name: dlt-worker-db\n                  key: password'
+expect "db role: hook before the StatefulSet" "$out" $'name: dlt-worker-db-role\n  labels:\n    app: dlt-worker-db\n  annotations:\n    argocd.argoproj.io/hook: Sync'
+expect "db role: run tables only" "$out" "GRANT SELECT, INSERT, UPDATE ON public.%I TO dlt_worker"
+expect "db role: grants in both databases" "$out" "for db in workspace workspace_api; do"
+out=$(render --set workspaceDb.user=postgres)
+expect "db role rollback: superuser again" "$out" 'postgres://postgres:$(PGPASSWORD)@'
+expect "db role rollback: superuser password" "$out" "key: postgres-password"
+refuse "db role rollback: no role hook" "$out" "name: dlt-worker-db-role"
+out=$(render --set workspaceDb.enabled=false)
+refuse "db role: none without the database" "$out" "name: dlt-worker-db-role"
+fails "db role: plain name only" "plain lower-case Postgres role name" --set 'workspaceDb.user=a;b'
+
 exit $failed

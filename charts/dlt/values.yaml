@@ -409,9 +409,7 @@ workspacePlaneLocal: true
 # makes it safe to point at a database another lineage owns.
 workspaceDb:
   enabled: true
-  # Box-local Postgres (same StatefulSet as gitea/casdoor/etc.). MVP uses the
-  # superuser from the postgres-credentials Secret; a dedicated
-  # workspace_worker role is a tracked hardening follow-up.
+  # Box-local Postgres (same StatefulSet as gitea/casdoor/etc.).
   host: postgresql.fairtier-system.svc.cluster.local
   port: 5432
   # Pre-cutover: the standalone store, schema owned by charts/workspace-db.
@@ -433,6 +431,11 @@ workspaceDb:
   # An older API would mint its own id for scheduled runs and the customer
   # would see every run twice.
   localPlaneDatabase: workspace_api
+  # The role the worker connects as (templates/worker-db.yaml): created on
+  # the machine with its own password (Secret dlt-worker-db), allowed only
+  # the run tables. "postgres" connects as the superuser again, which is the
+  # rollback; the role and its Secret stay and are reused.
+  user: dlt_worker
 
 # Was shared-path parity (1Gi/256Mi) — pipeline runs normalize data in memory.
 # **Parity is deliberately broken here since 2026-08-11.** The shared

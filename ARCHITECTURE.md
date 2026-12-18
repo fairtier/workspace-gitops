@@ -349,8 +349,9 @@ So no Casdoor, Argo CD, OpenFGA, DuckFlight or Rill directly, no kubelet, no
 metadata address, no other namespace. Not closed: a `hostNetwork` listener on the
 node on some other port (the Better Stack collector when it is on, anything the
 host itself runs) is reachable through the node's public address; and the
-workspace database, which the worker reaches as its superuser, is reachable to a
-pipeline's code that has that password (a dedicated role is the follow-up). Measured on k3s v1.36.4 with the node on a
+workspace database is reachable to a pipeline's code, as the
+[worker's own role](#worker-database-role): the run tables, nothing else.
+Measured on k3s v1.36.4 with the node on a
 public address: the matrix above holds for the worker, and a pod without the
 label still reaches everything (including the node's 10250); without the
 Traefik rules the box's own hostname on 443 is refused. What stays open is the
@@ -361,6 +362,47 @@ first moment of a new pod, before k3s has added its rules.
 back under the namespace's. Rolling back is pinning the previous commit. If the
 worker can't reach something it needs, runs fail with a connection error
 while everything else on the box keeps working, the deploy agent included.
+
+<a id="worker-database-role"></a>
+#### The worker's database role
+
+The worker records runs in the box's Postgres, and a pipeline's code runs in
+the same pod, so whatever the worker's credential may do, a pipeline may too.
+It connects as `dlt_worker` (`workspaceDb.user` in
+[dlt/values.yaml](./charts/dlt/values.yaml)), not as the superuser:
+
+| Database | Table | Privileges | Why |
+|---|---|---|---|
+| `workspace_api` (local plane), `workspace` (standalone store) | `pipeline_runs`, `transformation_runs` | `SELECT`, `INSERT`, `UPDATE` | the run upserts, the stale-run sweep, the startup claim (`UPDATE ... RETURNING`) |
+| `workspace_api` | `workflow_runs`, `workflow_step_runs` | `SELECT` | the startup check for orphaned workflow runs |
+
+Plus `CONNECT` on those databases and `USAGE` on `public`. No `DELETE`, no
+`TRUNCATE`, no other table (`pipelines`, the source credentials, the access
+tokens), no DDL, no other database's tables, no superuser functions. A foreign
+key is checked as the table's owner, so the reference to `pipelines` needs no
+grant. Not closed: like any role, it can still connect to the box's other
+databases, because Postgres grants `CONNECT` to `PUBLIC` by default, and see
+their catalogs there, but it has no privilege on their tables.
+
+Who makes it ([dlt/templates/worker-db.yaml](./charts/dlt/templates/worker-db.yaml)):
+a Sync hook in the dlt app, before the StatefulSet, creates Secret
+`dlt-worker-db` with a random password if absent (generated on the machine,
+never in git), creates the role if absent, sets the password only when signing
+in with it fails, and grants the table above in whichever of the two databases
+exists. The tables of `workspace_api` are created by workspace-api, a later
+app, so its own PostSync hook
+([worker-db-grants-job.yaml](./charts/workspace-api/templates/worker-db-grants-job.yaml))
+runs the same grants after it has migrated; a table that doesn't exist yet is
+skipped. Everything is idempotent and re-runs on every sync.
+
+Switching a box over loses no write: the hook finishes before the StatefulSet
+rolls, so the new pod starts with a role that already has its grants. Rolling
+back is `workspaceDb.user: postgres` (or pinning an earlier commit): the
+worker uses the superuser again; the role and its Secret stay and are reused
+on the way forward. A table the worker starts using needs a line in the
+`grants.sql` there in the same change as the worker release that uses it;
+until then its writes fail with `permission denied` in the worker's log,
+and run history is what goes missing, not the runs.
 
 <a id="who-may-call-openfga"></a>
 #### Who may call OpenFGA
@@ -723,7 +765,9 @@ every sync by the idempotent
 [postgres/ensure-databases-job.yaml](./charts/postgres/ensure-databases-job.yaml)
 (day-2 safe — adding a database reaches existing boxes on their next pin
 move); the DSNs above may use the `postgres` superuser (MVP) or
-per-service users — that choice lives in cloud-init, not here. The same hook
+per-service users — that choice lives in cloud-init, not here. The dlt worker
+is the exception: its role is made on the box, by its own chart
+([The worker's database role](#worker-database-role)). The same hook
 reindexes the `gist_trgm_ops` GiST indexes in the `lakekeeper` database on
 every sync, as PostgreSQL 17.12 asks (`reindex-trgm.sql` in
 [postgres/databases-configmap.yaml](./charts/postgres/databases-configmap.yaml)),

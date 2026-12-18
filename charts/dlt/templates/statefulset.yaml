@@ -337,8 +337,7 @@ spec:
             # lever = workspaceDb.enabled). PGPASSWORD must precede
             # WORKSPACE_DB_URL so the k8s $(VAR) interpolation keeps the
             # password out of the rendered manifest (no plaintext secret in
-            # git). Superuser for the MVP; a dedicated workspace_worker role
-            # is a hardening follow-up.
+            # git).
             #
             # WHICH database follows workspacePlaneLocal, the same lever that
             # decides where the worker reports (Phase 3D):
@@ -357,14 +356,24 @@ spec:
             # Pointing a NON-cut-over box at workspace_api would be wrong in
             # a quiet way: the Console would still read central, so the two
             # halves of one run would sit in different databases.
+            #
+            # The worker connects as its own role (workspaceDb.user,
+            # worker-db.yaml), which may only touch the run tables. "postgres"
+            # puts it back on the superuser: the rollback lever.
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
+                  {{- if eq .Values.workspaceDb.user "postgres" }}
                   # Written by cloud-init into fairtier-system.
                   name: postgres-credentials
                   key: postgres-password
+                  {{- else }}
+                  # Created on the machine by the dlt-worker-db-role Job.
+                  name: dlt-worker-db
+                  key: password
+                  {{- end }}
             - name: WORKSPACE_DB_URL
-              value: "postgres://postgres:$(PGPASSWORD)@{{ .Values.workspaceDb.host }}:{{ .Values.workspaceDb.port }}/{{ if .Values.workspacePlaneLocal }}{{ .Values.workspaceDb.localPlaneDatabase }}{{ else }}{{ .Values.workspaceDb.database }}{{ end }}?sslmode=disable"
+              value: "postgres://{{ .Values.workspaceDb.user }}:$(PGPASSWORD)@{{ .Values.workspaceDb.host }}:{{ .Values.workspaceDb.port }}/{{ if .Values.workspacePlaneLocal }}{{ .Values.workspaceDb.localPlaneDatabase }}{{ else }}{{ .Values.workspaceDb.database }}{{ end }}?sslmode=disable"
             {{- end }}
           ports:
             - containerPort: 8080
