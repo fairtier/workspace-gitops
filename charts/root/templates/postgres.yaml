@@ -1,4 +1,4 @@
-# On-box PostgreSQL — plain postgres:17-alpine StatefulSet, house style
+# On-box PostgreSQL — plain postgres:17.12-alpine StatefulSet, house style
 # mirrored from the central platform Postgres (no Bitnami).
 apiVersion: argoproj.io/v1alpha1
 kind: Application

@@ -35,7 +35,7 @@ spec:
       restartPolicy: OnFailure
       initContainers:
         - name: wait-for-postgres
-          image: postgres:17-alpine
+          image: postgres:17.12-alpine
           command:
             - /bin/sh
             - -c
@@ -46,7 +46,7 @@ spec:
               done
       containers:
         - name: ensure-databases
-          image: postgres:17-alpine
+          image: postgres:17.12-alpine
           command:
             - /bin/sh
             - -c

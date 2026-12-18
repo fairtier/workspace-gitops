@@ -20,8 +20,20 @@ spec:
     spec:
       containers:
         - name: postgresql
-          # Same image as the shared platform instances. No Bitnami.
-          image: postgres:17-alpine
+          # A full minor, not `17-alpine`: that tag floats, a node keeps
+          # whichever image it pulled first, and two boxes on the same commit
+          # can then run different minors. No Bitnami.
+          #
+          # A minor is a pin move in both directions; what to check is the
+          # release notes' REINDEX entries and the collation library. 17.10 ->
+          # 17.12: ICU reports the same collation version (153.136) and the
+          # databases use libc collation, so nothing needs a reindex for
+          # that. 17.12 does ask for a REINDEX of GiST indexes on
+          # gist_trgm_ops, which Lakekeeper has (its name search):
+          #   REINDEX INDEX users_name_email_gist_idx, and the same for
+          #   tabular_name_namespace_name_gist_index and
+          #   role_project_name_gist_idx, in the lakekeeper database.
+          image: postgres:17.12-alpine
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
