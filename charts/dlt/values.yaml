@@ -242,7 +242,15 @@ baseDomain: "fairtier.com"
 # out of memory on 0.23.0 (0.22.1 took 397 MiB for stg_trips alone). A row
 # count bounds memory only for narrow rows: a model of ~1 KB a row still needs
 # more than this pod. 0.22.1 is the rollback, with the caveat above.
-image: ghcr.io/fairtier/dlt-worker:0.23.1
+#
+# 0.24.0 moves the worker's own Python duckdb (the `duckdb` source type
+# only; dbt's driver is unchanged at 2.0.1) from 1.5.6 to 2.0.1, reading
+# through a relation so a source still streams (on 2.0.1, 20M rows, a 512MB
+# memory_limit: 1,709 MB peak on the old cursor path, 173 MB through the
+# relation). It writes no Iceberg. A source's `query` is now DuckDB 2.0 SQL:
+# a few 1.5 expressions change meaning or fail (`~`, `!`, `X'…'`, `->`
+# lambdas; dlt-worker README). No new setting; 0.23.1 is a clean rollback.
+image: ghcr.io/fairtier/dlt-worker:0.24.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
