@@ -245,10 +245,11 @@ baseDomain: "fairtier.com"
 #
 # 0.24.0 moves the worker's own Python duckdb (the `duckdb` source type
 # only; dbt's driver is unchanged at 2.0.1) from 1.5.6 to 2.0.1, reading
-# through a relation so a source still streams (1,709 MB against 173 MB peak
-# for 20M rows on the old path under 2.0). It writes no Iceberg. A source's
-# `query` now meets DuckDB 2.0 semantics. No new setting; 0.23.1 is a clean
-# rollback.
+# through a relation so a source still streams (on 2.0.1, 20M rows, a 512MB
+# memory_limit: 1,709 MB peak on the old cursor path, 173 MB through the
+# relation). It writes no Iceberg. A source's `query` is now DuckDB 2.0 SQL:
+# a few 1.5 expressions change meaning or fail (`~`, `!`, `X'…'`, `->`
+# lambdas; dlt-worker README). No new setting; 0.23.1 is a clean rollback.
 image: ghcr.io/fairtier/dlt-worker:0.24.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
