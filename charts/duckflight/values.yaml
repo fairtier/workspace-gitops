@@ -1,7 +1,7 @@
 # DuckFlight chart values for a dedicated-VM box.
 #
 # Chart: OCI ghcr.io/fairtier/charts/duckflight, pinned in
-# charts/root/values.yaml (0.0.12). Values shape mirrors the frozen
+# charts/root/values.yaml (0.0.13). Values shape mirrors the frozen
 # shared-cluster Application.
 # Hostname/slug-dependent values (tenant, iceberg.oauth2URI,
 # otel.serviceName) are injected as Application helm parameters.
@@ -133,7 +133,15 @@ image:
   # changes the JSON shape of the stderr log lines (nothing here parses them;
   # the OTLP export is unchanged). Same DuckDB 2.0.1; no schema change.
   # 0.5.1 + chart 0.0.11 is the rollback.
-  tag: "0.5.2"
+  #
+  # 0.5.3, with chart 0.0.13 (same templates), links DuckDB without its tpch
+  # and tpcds extensions: their data generators are under the TPC's EULA, not
+  # an open source license, and nothing used them. The rest of the link is the
+  # same official DuckDB 2.0.1 archives; iceberg, httpfs and avro are
+  # unchanged. A query calling dbgen()/dsdgen() now autoinstalls the extension
+  # from extensions.duckdb.org (as any other known extension) instead of
+  # finding it built in. No schema change. 0.5.2 + chart 0.0.12 is the rollback.
+  tag: "0.5.3"
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
