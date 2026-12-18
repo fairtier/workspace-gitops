@@ -337,11 +337,20 @@ add up:
 |---|---|
 | `dlt-worker-egress-cluster` | CoreDNS; Lakekeeper 8181; workspace-api 8081; Gitea 3000; Postgres 5432 (with `workspaceDb.enabled`); Traefik 8000/8443 and servicelb 80/443, which is where the box's own hostnames (the token URL on `auth.…`) land from a pod; the dbt run pod 8090 (pod mode) |
 | `dlt-worker-egress-api-server` | TCP 6443 anywhere: the worker starts the run Jobs, and `kubernetes.default` is rewritten to the node's address, private or public, before the rule is checked. Without a token the API server answers nothing |
-| `dlt-worker-egress-public` | public addresses (the same exceptions as the run pod's), every TCP port but 22, 2379-2380 and 10249-10260: a source can listen on any port, but the node's own address is public and those are its SSH, etcd and kubelet ports |
-| `dlt-worker-egress-extra` | `workerEgress.extra`, raw egress rules: a source on a private network, MinIO in the cluster, a source on a left-out port |
+| `dlt-worker-egress-public` | public addresses (the same exceptions as the run pod's), every TCP port but 22, 2379-2380 and 10249-10260: a source can listen on any port, but the node's own address is public and those are its SSH, etcd and kubelet ports; and UDP 1434, SQL Server Browser for a named instance |
+| `dlt-worker-egress-extra` | `workerEgress.extra`, raw egress rules: the lake's storage when it is not public, a source on a private network or a left-out port (SFTP, git over SSH) |
+
+**The lake's own storage must be public or in `extra`.** The worker writes the
+tables to `AWS_ENDPOINT_URL` (Secret `fairtier-storage`). R2 and S3 on the internet
+are public addresses; MinIO in the cluster or S3 on a private network is not, and
+every load fails with a connection error until `workerEgress.extra` allows it.
 
 So no Casdoor, Argo CD, OpenFGA, DuckFlight or Rill directly, no kubelet, no
-metadata address, no other namespace. Measured on k3s v1.36.4 with the node on a
+metadata address, no other namespace. Not closed: a `hostNetwork` listener on the
+node on some other port (the Better Stack collector when it is on, anything the
+host itself runs) is reachable through the node's public address; and the
+workspace database, which the worker reaches as its superuser, is reachable to a
+pipeline's code that has that password (a dedicated role is the follow-up). Measured on k3s v1.36.4 with the node on a
 public address: the matrix above holds for the worker, and a pod without the
 label still reaches everything (including the node's 10250); without the
 Traefik rules the box's own hostname on 443 is refused. What stays open is the

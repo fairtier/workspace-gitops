@@ -171,6 +171,8 @@ spec:
         - {port: 23, endPort: 2378, protocol: TCP}
         - {port: 2381, endPort: 10248, protocol: TCP}
         - {port: 10261, endPort: 65535, protocol: TCP}
+        # SQL Server Browser, which resolves a named instance (host\name).
+        - {port: 1434, protocol: UDP}
 {{- with .Values.workerEgress.extra }}
 ---
 apiVersion: networking.k8s.io/v1

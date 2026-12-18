@@ -19,7 +19,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   # Not the pods with an egress policy of their own (the dlt worker): this one
-  # allows everything else, and policies add up.
+  # allows everything else, and policies add up. The label is only for a pod
+  # whose chart brings that policy: a pod with it and without one has no
+  # egress policy at all, the metadata address included.
   podSelector:
     matchExpressions:
       - {key: fairtier.com/egress, operator: NotIn, values: ["own"]}

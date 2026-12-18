@@ -588,8 +588,11 @@ dbtRun:
 # public addresses on any TCP port but the node's own services.
 workerEgress:
   enabled: true
-  # More, as NetworkPolicy egress rules: a source on a private network, S3
-  # inside the cluster (MinIO), a source on a port left out (22, ...):
+  # More, as NetworkPolicy egress rules. Needed when the lake's own storage
+  # (AWS_ENDPOINT_URL, Secret fairtier-storage) is not on a public address:
+  # MinIO in the cluster or S3 on a private network fails every load until
+  # it is allowed here. Also for a source on a private network or on a port
+  # left out (22, ...):
   #   - to:
   #       - ipBlock: {cidr: 10.20.0.0/16}
   #     ports:
