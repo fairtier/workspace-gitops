@@ -312,7 +312,7 @@ baseDomain: "fairtier.com"
 #
 # 0.42.0 refuses, at save, a duckdb-source table query that starts with a
 # write (INSERT, CREATE, COPY, ATTACH, ...) as early feedback; dlt-worker
-# (0.24.2, pinned in charts/dlt) is what refuses, at run time, statements,
+# (0.24.2 and later, pinned in charts/dlt) is what refuses, at run time, statements,
 # WITH clauses and functions that write. Dependencies: otelconnect 0.12.1,
 # casdoor-go-sdk 1.63.0, jwkset 0.13.0, grpc 1.86.0. No migration, so rollback
 # to 0.41.0 is clean.
