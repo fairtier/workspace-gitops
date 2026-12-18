@@ -1,7 +1,7 @@
 # DuckFlight chart values for a dedicated-VM box.
 #
 # Chart: OCI ghcr.io/fairtier/charts/duckflight, pinned in
-# charts/root/values.yaml (0.0.11). Values shape mirrors the frozen
+# charts/root/values.yaml (0.0.12). Values shape mirrors the frozen
 # shared-cluster Application.
 # Hostname/slug-dependent values (tenant, iceberg.oauth2URI,
 # otel.serviceName) are injected as Application helm parameters.
@@ -126,7 +126,14 @@ image:
   # table gets the types DuckDB gives the Arrow columns. Same DuckDB; no
   # schema change.
   # 0.5.0 + chart 0.0.10 is the rollback.
-  tag: "0.5.1"
+  #
+  # 0.5.2, with chart 0.0.12 (same templates), is licensed under Apache 2.0
+  # and carries LICENSE, NOTICE and THIRD_PARTY_NOTICES in
+  # /usr/share/doc/duckflight/. It also moves OpenTelemetry to 1.48.0, which
+  # changes the JSON shape of the stderr log lines (nothing here parses them;
+  # the OTLP export is unchanged). Same DuckDB 2.0.1; no schema change.
+  # 0.5.1 + chart 0.0.11 is the rollback.
+  tag: "0.5.2"
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
