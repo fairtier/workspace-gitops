@@ -72,7 +72,7 @@ deployShim:
   enabled: true
   image: ghcr.io/fairtier/rill-deploy-shim:0.0.7
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed project persistence (SNAPSHOT_BACKEND=git): restore init
 # container + save/sync sidecar. Same binary the (frozen) shared path runs
 # in S3 mode. 0.2.0 adds the AUTH_TOKEN bearer gate the published

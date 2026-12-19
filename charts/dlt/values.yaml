@@ -296,7 +296,7 @@ baseDomain: "fairtier.com"
 # "names a file on the worker". No new setting; 0.24.3 is a clean rollback.
 image: ghcr.io/fairtier/dlt-worker:0.25.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
 # + save/sync sidecar. Same binary the (frozen) shared path runs in S3 mode.
 # 0.2.0 adds an optional AUTH_TOKEN bearer gate (left unset here — this

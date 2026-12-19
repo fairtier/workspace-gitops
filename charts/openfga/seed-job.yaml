@@ -30,7 +30,7 @@ spec:
       serviceAccountName: openfga-seed
       containers:
         - name: seed
-          image: alpine/k8s:1.36.4
+          image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
           command:
             - /bin/bash
             - -c

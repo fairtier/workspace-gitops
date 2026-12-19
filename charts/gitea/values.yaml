@@ -26,7 +26,7 @@ baseDomain: "fairtier.com"
 image: docker.gitea.com/gitea:1.27.3-rootless
 initImage: postgres:17-alpine
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
 resources:
   requests:

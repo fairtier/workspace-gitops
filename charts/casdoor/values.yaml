@@ -15,7 +15,7 @@ baseDomain: "fairtier.com"
 image: casbin/casdoor:4.29.0
 initImage: postgres:17-alpine
 # kubectl + curl + jq + bash for the seed Job (same pin as gitea/values.yaml).
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
 # Request tracks measured usage (~27Mi / 3m steady), with headroom for login
 # bursts — kept above openfga's because this is the interactive sign-in path
