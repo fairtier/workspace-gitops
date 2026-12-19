@@ -96,6 +96,19 @@ spec:
           # `{{ "{{ .env.X }}" }}` from a project-root `.env` file, not
           # container env). --preview drops the code editor: dashboard-only
           # consumption of the same project.
+          #
+          # rill.stage_changes=true is Rill's production default, which
+          # `rill start` turns off for local development. With it, a metrics
+          # view that stops validating keeps serving its last valid spec, an
+          # explore keeps its own while its metrics view is valid, a canvas or
+          # component is served best-effort instead of blanking, and a
+          # materialized model whose build fails keeps its previous output
+          # (Rill v0.92.2 cli/pkg/local/app.go; runtime/reconcilers/
+          # metrics_view.go, explore.go, canvas.go, model.go). Viewers keep the
+          # last good dashboard while the editor shows the error. The cost: a
+          # materialized model's rebuild holds the old output beside the new
+          # one until it swaps (views over Iceberg cost nothing). The editing
+          # instance keeps the development default on purpose.
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -106,7 +119,7 @@ spec:
                 printf 'LAKEKEEPER_CLIENT_SECRET=%s\n' "$LAKEKEEPER_CLIENT_SECRET"
               } > /project/.env
               {{- include "rill.catalogGate" . | nindent 14 }}
-              exec rill start /project --preview --no-open
+              exec rill start /project --preview --no-open --env rill.stage_changes=true
           ports:
             - containerPort: 9009
               name: http

@@ -70,7 +70,7 @@ oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
 # clean rollback.
 deployShim:
   enabled: true
-  image: ghcr.io/fairtier/rill-deploy-shim:0.0.6
+  image: ghcr.io/fairtier/rill-deploy-shim:0.0.7
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed project persistence (SNAPSHOT_BACKEND=git): restore init
@@ -96,7 +96,7 @@ seedImage: alpine/k8s:1.36.4
 # recovery" in the snapshot-sidecar README; do not just delete .git. An empty
 # remote no longer fails restore, and fetch prunes. 0.3.6 is a clean rollback
 # (it ignores the marker).
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.4.0
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.5.0
 
 # Lakekeeper warehouse to ATTACH — box convention, same as DuckFlight
 # (charts/duckflight/values.yaml iceberg.warehouse).
@@ -134,7 +134,11 @@ git:
   # repo under it and mints the sidecar token (Secret rill-git).
   remoteURL: http://gitea:3000/fairtier-admin/rill.git
   branch: main
-  syncInterval: 1m
+  # How soon a Console or agent save reaches the editing instance, and so how
+  # soon the dashboard status check can say whether Rill loaded it (the
+  # Console waits for that answer). A 10s fetch against the on-box Gitea is
+  # negligible load, as for the viewer below. Was 1m.
+  syncInterval: 10s
   # Background save. On-demand saves come from the Console Save button:
   # the box's own workspace-api calls TriggerSnapshot in-cluster at
   # rill-snapshot:8484 (`rillSnapshotURL` in charts/workspace-api), with the
