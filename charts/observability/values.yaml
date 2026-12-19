@@ -49,6 +49,20 @@ alloy:
         mountPath: /host/sys
         readOnly: true
 
+  # Root, because the pod logs under /var/log/pods are root's 0640 files, but
+  # with no capabilities and no way to gain any: reading files root owns
+  # needs none, and nothing here writes to the host. The host mounts below
+  # are read-only. / stays mounted whole (read-only): the filesystem collector
+  # of prometheus.exporter.unix reports every mount point's space through it,
+  # which is how a box's full disk shows centrally, and the textfile
+  # heartbeats are read under it too.
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+
   # OTLP gRPC receiver — DuckFlight points its OTel SDK at
   # alloy.observability.svc.cluster.local:4317. All three signals are
   # accepted and dropped on the box (v1); accepting them is what stops an
