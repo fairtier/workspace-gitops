@@ -479,6 +479,7 @@ look at one of these ports by hand, port-forward to it.
 | `dlt-worker` | all | nobody: its sidecars' only caller is the worker over localhost | [worker-ingress.yaml](./charts/dlt/templates/worker-ingress.yaml), `workerIngress.enabled` |
 | `rill` (editor) | 9009 runtime API | `rill-oauth2-proxy`, `rill-deploy-shim`, `workspace-api` (dashboard status check) | [network-policy.yaml](./charts/rill/templates/network-policy.yaml), `networkPolicy.enabled` |
 | `rill` (editor) | 8484 snapshot sidecar | `workspace-api` (Console Save), `rill-deploy-shim` (Deploy button), Traefik (the `rill-snapshot.customer-*` route) | same |
+| `rill-deploy-shim` | 9009 | `rill-oauth2-proxy` only: the shim passes requests to Rill without checking sign-in | same |
 | `rill-viewer` | 9009 | `rill-viewer-oauth2-proxy`; nothing on its sidecar's 8484 | same |
 | `workspace-api` | 8080 public mux | everyone: it is published at `api.customer-*` and authenticates itself | [network-policy.yaml](./charts/workspace-api/templates/network-policy.yaml), `networkPolicy.enabled` |
 | `workspace-api` | 8081 internal mux | the `dlt-worker` pod (`FAIRTIER_API_URL`), `box-secrets` (local `FetchBoxSecrets`) | same |
@@ -1145,7 +1146,8 @@ window) and the box pulls it within `syncInterval` (5m), clean-tree only.
 Conflict policy and recovery are identical to Rill's
 ([runbook](#rill-project-git-sync)); use `claimName: state-dlt-worker-0` and
 mount path `/dlt-state` in the git-fix pod, and check
-`dlt-snapshot:8484/debug/sync-status`.
+`dlt-snapshot:8484/debug/sync-status` through `kubectl port-forward
+pod/dlt-worker-0 8484` (no other pod [reaches the worker](#ingress-policies)).
 
 ## dbt's access to the catalog
 
@@ -1993,7 +1995,8 @@ still needs an explicit check.
   in `CreateContainerConfigError` — check the seed log first). First boot:
   the `git-restore` init adopts the PVC (`adopted existing directory` in its
   log) with a clean tree — inspect
-  `rill-snapshot:8484/debug/sync-status` (`state: in-sync`) *before* the
+  `rill-snapshot:8484/debug/sync-status` (`state: in-sync`; today through
+  `kubectl port-forward`, see [ingress policies](#ingress-policies)) *before* the
   first autosave and check `git status`-visible strays; anything non-ignored
   left on the PVC gets committed by the first save. Repo existence confirmed
   live 2026-07-17: the box Gitea holds all three platform repos —
@@ -2043,7 +2046,7 @@ still needs an explicit check.
   seeded + Secret `dlt-git` minted (failure before `dlt-git`/`dlt-oidc`
   leaves the pod in `CreateContainerConfigError` — check the seed logs
   first). `git-restore` adopts the empty PVC; `dlt-snapshot:8484/debug/sync-status`
-  reports `in-sync`.
+  reports `in-sync` (today read through `kubectl port-forward`).
 - ✅ **dlt writer-grant window** (ranked failure #1): until the platform
   worker's next reconcile registers `oidc~admin/dlt-worker` as warehouse
   writer, pipeline runs 403 on the catalog and report `failed` in the

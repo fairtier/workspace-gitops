@@ -64,6 +64,31 @@ spec:
       ports:
         - {port: 8484, protocol: TCP}
 ---
+# The deploy shim proxies everything but /__ft/* to rill:9009 and trusts that
+# its caller has signed in, so it is as open as Rill itself: only
+# oauth2-proxy, whose upstream it is, may reach it. Without this the policy
+# above is bypassed through rill-deploy-shim:9009.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rill-deploy-shim
+  labels:
+    app: rill-deploy-shim
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      app: rill-deploy-shim
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: rill-oauth2-proxy
+      ports:
+        - {port: 9009, protocol: TCP}
+---
 # The read-only viewer: only its own oauth2-proxy. Its pull-only sidecar on
 # 8484 has no caller and no Service.
 apiVersion: networking.k8s.io/v1
