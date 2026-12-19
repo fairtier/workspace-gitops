@@ -1,6 +1,10 @@
-# Supplementary RBAC for the cadvisor scrape: kubelet's webhook authorizer
-# maps /metrics/cadvisor to resource nodes/metrics (verb get), which the
-# upstream alloy chart's discovery-focused ClusterRole does not grant.
+# RBAC for the cadvisor scrape: kubelet's webhook authorizer maps
+# /metrics/cadvisor to resource nodes/metrics (verb get). The scrape dials the
+# kubelet directly (prometheus.scrape "cadvisor" in configmap.yaml), not the
+# API server's node proxy, so nodes/proxy is not needed and not granted: it
+# would open every kubelet endpoint, exec included. The chart's ClusterRole
+# grants nodes/metrics too (rbac.clusterRules in ../values.yaml); this one
+# keeps the scrape working whatever the chart's defaults become.
 # Bound to the chart's default ServiceAccount (release name `alloy`).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -11,7 +15,7 @@ metadata:
     app.kubernetes.io/part-of: observability
 rules:
   - apiGroups: [""]
-    resources: ["nodes/metrics", "nodes/proxy"]
+    resources: ["nodes/metrics"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

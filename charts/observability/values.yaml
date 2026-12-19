@@ -121,3 +121,29 @@ controller:
       - name: host-sys
         hostPath:
           path: /sys
+
+# What Alloy may read through the API server. The chart's default ClusterRole
+# grants get/list/watch on every Secret and ConfigMap in the cluster (for
+# remote.kubernetes.*), plus events, pod logs, ingresses and operator CRDs;
+# the config (config/templates/configmap.yaml) uses none of them. Its only
+# API reads are discovery.kubernetes with role "pod" (pod logs, the ArgoCD,
+# cert-manager and postgres scrapes) and role "node" (the cadvisor target).
+# Pod logs are tailed from /var/log/pods, not through the API.
+#
+# The cadvisor scrape itself goes to the kubelet directly (the node address on
+# 10250, bearer token), not through the API server's node proxy; the kubelet
+# authorizes /metrics/cadvisor as nodes/metrics. So no nodes/proxy, which
+# would let Alloy reach every kubelet endpoint (exec included) through the
+# API server. A component that needs more must add it here.
+rbac:
+  rules:
+    - apiGroups: [""]
+      resources: ["pods"]
+      verbs: ["get", "list", "watch"]
+  clusterRules:
+    - apiGroups: [""]
+      resources: ["nodes"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: [""]
+      resources: ["nodes/metrics"]
+      verbs: ["get"]
