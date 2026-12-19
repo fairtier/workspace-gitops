@@ -1,0 +1,90 @@
+{{- if .Values.networkPolicy.enabled }}
+# Rill's runtime API (9009) has no authentication of its own: whoever reaches
+# it reads the project's files (the .env with the rill-iceberg client secret
+# among them) and can write models. oauth2-proxy is meant to be the only way
+# in, and these two policies make it so for other pods too: before them every
+# pod on the box, DuckFlight's httpfs and pipeline code included, could call
+# rill:9009 and rill-viewer:9009 directly.
+#
+# The editor pod (app: rill) also carries the snapshot sidecar on 8484,
+# bearer-gated (AUTH_TOKEN from Secret rill-snapshot-auth), so its callers are
+# listed too. The kubelet's probes come from the node and are let through.
+# A new caller has to be added here (ARCHITECTURE.md#ingress-policies).
+# Rolling back: networkPolicy.enabled: false, or pin the previous commit.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rill
+  labels:
+    app: rill
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      app: rill
+      tier: box
+  policyTypes: ["Ingress"]
+  ingress:
+    # The runtime API, through the sign-in: oauth2-proxy's upstream is the
+    # deploy shim when it is on, else Rill itself (oauth2-proxy.yaml); both are
+    # admitted so flipping deployShim.enabled needs no change here.
+    # workspace-api calls it for the dashboard status check
+    # (rillRuntimeURL in charts/workspace-api).
+    - from:
+        - podSelector:
+            matchLabels:
+              app: rill-oauth2-proxy
+        - podSelector:
+            matchLabels:
+              app: rill-deploy-shim
+        - podSelector:
+            matchLabels:
+              app: workspace-api
+      ports:
+        - {port: 9009, protocol: TCP}
+    # The snapshot sidecar (TriggerSnapshot, /debug/sync-status): the Console's
+    # Save through workspace-api (rillSnapshotURL), Rill's Deploy button through
+    # the shim, and Traefik for the published rill-snapshot.customer-* route
+    # (ingressroute-snapshot.yaml), which central used before workspace-api
+    # dialed in-cluster.
+    - from:
+        - podSelector:
+            matchLabels:
+              app: workspace-api
+        - podSelector:
+            matchLabels:
+              app: rill-deploy-shim
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - {port: 8484, protocol: TCP}
+---
+# The read-only viewer: only its own oauth2-proxy. Its pull-only sidecar on
+# 8484 has no caller and no Service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rill-viewer
+  labels:
+    app: rill-viewer
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      app: rill-viewer
+      tier: box
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: rill-viewer-oauth2-proxy
+      ports:
+        - {port: 9009, protocol: TCP}
+{{- end }}

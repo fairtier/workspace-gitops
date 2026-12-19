@@ -470,6 +470,9 @@ look at one of these ports by hand, port-forward to it.
 | Pod | Port | Admitted | Policy |
 |---|---|---|---|
 | `dlt-worker` | all | nobody: its sidecars' only caller is the worker over localhost | [worker-ingress.yaml](./charts/dlt/templates/worker-ingress.yaml), `workerIngress.enabled` |
+| `rill` (editor) | 9009 runtime API | `rill-oauth2-proxy`, `rill-deploy-shim`, `workspace-api` (dashboard status check) | [network-policy.yaml](./charts/rill/templates/network-policy.yaml), `networkPolicy.enabled` |
+| `rill` (editor) | 8484 snapshot sidecar | `workspace-api` (Console Save), `rill-deploy-shim` (Deploy button), Traefik (the `rill-snapshot.customer-*` route) | same |
+| `rill-viewer` | 9009 | `rill-viewer-oauth2-proxy`; nothing on its sidecar's 8484 | same |
 
 A new caller of one of these ports has to be added to its policy in the same
 change, or its connections are refused. To roll one back, set its lever to
@@ -1038,7 +1041,8 @@ the two sides touched different paths, then pushes. Only the same path changed
 on both sides is a conflict: the local commit is pushed to
 `conflict/<branch>/<short12>` first, the remote version wins in the working
 tree, and the conflict shows in `GET rill-snapshot:8484/debug/sync-status`
-(`lastConflict`, `lastSyncResult`), in Save's `conflict` status (the Deploy
+(`lastConflict`, `lastSyncResult`; from a shell, through `kubectl port-forward`,
+since [only its callers](#ingress-policies) reach the port), in Save's `conflict` status (the Deploy
 button names the branch) and in the `snapshot.git.conflicts` counter. A box
 left `diverged` by an older sidecar recovers by itself at the next restore or
 sync. No shell is needed; to bring the editor's version back, merge the

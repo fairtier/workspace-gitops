@@ -207,3 +207,10 @@ storage:
   # snapshot-to-S3 sidecar like the shared path needed. Same durability
   # story as the postgres/gitea PVCs (Phase-5 backups).
   projectSize: 2Gi
+
+# Ingress NetworkPolicies on the two Rill pods (templates/network-policy.yaml,
+# ARCHITECTURE.md#ingress-policies): the runtime API only from the sign-in
+# path and workspace-api, the snapshot sidecar only from its callers. false
+# drops both.
+networkPolicy:
+  enabled: true
