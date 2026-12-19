@@ -98,16 +98,17 @@ spec:
           # consumption of the same project.
           #
           # rill.stage_changes=true is Rill's production default, which
-          # `rill start` turns off for local development: a metrics view,
-          # explore, canvas or component that stops validating keeps serving
-          # its last valid spec instead of blanking, and a model whose build
-          # fails keeps its previous output (Rill v0.92.2
-          # cli/pkg/local/app.go; runtime/reconcilers/metrics_view.go,
-          # model.go). Viewers keep the last good dashboard while the editor
-          # shows the error. The cost: a model rebuild holds the old output
-          # next to the new one until it swaps, so the viewer's DuckDB file
-          # briefly needs room for both. The editing instance keeps the
-          # development default on purpose.
+          # `rill start` turns off for local development. With it, a metrics
+          # view that stops validating keeps serving its last valid spec, an
+          # explore keeps its own while its metrics view is valid, a canvas or
+          # component is served best-effort instead of blanking, and a
+          # materialized model whose build fails keeps its previous output
+          # (Rill v0.92.2 cli/pkg/local/app.go; runtime/reconcilers/
+          # metrics_view.go, explore.go, canvas.go, model.go). Viewers keep the
+          # last good dashboard while the editor shows the error. The cost: a
+          # materialized model's rebuild holds the old output beside the new
+          # one until it swaps (views over Iceberg cost nothing). The editing
+          # instance keeps the development default on purpose.
           command: ["/bin/sh", "-c"]
           args:
             - |
