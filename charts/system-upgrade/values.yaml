@@ -2,3 +2,14 @@
 # from the fleet-wide pin in charts/root/values.yaml. The placeholder is
 # never used on a box.
 k3sVersion: ""
+
+# The rancher/k3s-upgrade image the Plan runs, by digest, per k3s version.
+# That image runs privileged on the node and replaces the k3s binary, so a
+# re-pushed tag must not reach it. Bumping k3sVersion (charts/root/values.yaml)
+# needs its line here, or the Plan refuses to render: the digest of the
+# multi-arch index, `docker buildx imagetools inspect
+# rancher/k3s-upgrade:<version with + as ->`. The controller hashes the
+# version, not the image, so adding a digest for the version a box already
+# runs does not start an upgrade.
+k3sUpgradeDigests:
+  v1.36.4+k3s1: sha256:7c07938593a64f13002b8c7c5148d2ebcfb5a4a1d520c21516e1d3cab76a2ef9
