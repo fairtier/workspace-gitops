@@ -985,8 +985,8 @@ the sole writer).
 
 - *Background*: editor autosave (≤5 min) → Gitea → viewer sync (≤15 s).
 - *On demand — the Console Save button*: Console → the box's workspace-api
-  `SnapshotService.TriggerSnapshot` → the box's published
-  `rill-snapshot.customer-<slug>` endpoint (bearer read locally from the
+  `SnapshotService.TriggerSnapshot` → the sidecar in-cluster at
+  `rill-snapshot:8484` (`rillSnapshotURL`; bearer read locally from the
   `rill-snapshot-auth` Secret) → sidecar commits + pushes immediately →
   viewer sync (≤15 s). End-to-end a Save is live on `dashboards.` in
   ~15–20 s (plus model re-run time if the change touches sources/models).
