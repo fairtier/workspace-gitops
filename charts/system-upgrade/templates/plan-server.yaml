@@ -25,4 +25,11 @@ spec:
   serviceAccountName: system-upgrade
   cordon: true
   upgrade:
-    image: rancher/k3s-upgrade
+    # Tag and digest: the controller adds the version as the tag only to a
+    # bare name, and uses any other reference as it is (WithLatestTag in
+    # system-upgrade-controller's pkg/upgrade/container).
+    {{- $digest := index .Values.k3sUpgradeDigests .Values.k3sVersion }}
+    {{- if not $digest }}
+    {{- fail (printf "k3sUpgradeDigests has no digest for k3sVersion %q (charts/system-upgrade/values.yaml)" .Values.k3sVersion) }}
+    {{- end }}
+    image: rancher/k3s-upgrade:{{ .Values.k3sVersion | replace "+" "-" }}@{{ $digest }}

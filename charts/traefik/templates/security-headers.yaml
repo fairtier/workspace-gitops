@@ -1,0 +1,40 @@
+# Response headers every HTTPS answer on the box carries, attached to the
+# websecure entrypoint (helmchartconfig.yaml, ports.websecure.http.middlewares)
+# so no Ingress can forget them, the way the HTTP->HTTPS redirect is:
+#
+# - Strict-Transport-Security, one year, this host only: a browser that has
+#   seen a box's hostname never tries it over http:// again, so the redirect on
+#   :80 is no longer the first hop an attacker on the path could answer. No
+#   includeSubDomains and no preload: both would reach names this box does not
+#   serve.
+# - X-Content-Type-Options: nosniff: a file served as text/plain (a repo file in
+#   Gitea, a dashboard asset) is never run as script or style.
+# - X-Frame-Options: SAMEORIGIN, i.e. frame-ancestors 'self': no other site,
+#   another box's hostnames included, can frame a page here to trick a click.
+#   SAMEORIGIN rather than DENY because nothing has been checked to never frame
+#   itself, and the header rather than a CSP frame-ancestors because Traefik
+#   would replace an app's own Content-Security-Policy with it.
+#
+# No Content-Security-Policy: one policy across Console, Casdoor, Gitea, Rill
+# and the APIs is not provably harmless, and a wrong one breaks sign-in.
+#
+# Lives in kube-system next to Traefik and is referenced there as
+# kube-system-security-headers@kubernetescrd. The traefik Application does not
+# prune (charts/root/templates/traefik.yaml), so a rollback of the
+# HelmChartConfig leaves this object behind, unused, rather than removing it
+# before Traefik stops referring to it. Wave -1: it must exist before Traefik
+# restarts with the reference, or every route on websecure fails.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: kube-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    # The CRD comes with k3s's own Traefik, before Argo CD.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  headers:
+    stsSeconds: 31536000
+    contentTypeNosniff: true
+    customFrameOptionsValue: SAMEORIGIN

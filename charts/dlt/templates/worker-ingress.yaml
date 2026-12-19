@@ -1,0 +1,29 @@
+{{- if .Values.workerIngress.enabled }}
+# Nobody connects to the worker pod. Its listeners are the worker's /healthz
+# (8080, probed by the kubelet only) and the two git sidecars' RPC ports (8484
+# state snapshot, 8485 pipelines sync), whose one caller is the worker itself,
+# over localhost (SNAPSHOT_URL), which no NetworkPolicy sees. The dbt run pod
+# (pod mode) is called by the worker, never the other way round. The kubelet's probes come from the node, which a
+# NetworkPolicy lets through. Before this, any pod could call
+# dlt-snapshot:8484 without a token (the sidecar runs without AUTH_TOKEN here)
+# and make it commit and push or read its sync status.
+#
+# The dbt container shares the pod's network, so it still reaches both ports
+# on localhost: this closes the other pods, not the pod's own containers.
+# Rolling back: workerIngress.enabled: false, or pin the previous commit.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dlt-worker-ingress
+  labels:
+    app: dlt-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      app: dlt-worker
+      tier: box
+  policyTypes: ["Ingress"]
+  ingress: []
+{{- end }}

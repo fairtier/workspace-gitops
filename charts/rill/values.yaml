@@ -32,15 +32,15 @@ baseDomain: "fairtier.com"
 # the cloud-init R2 credentials already in fairtier-system.
 #
 # No :latest.
-image: rilldata/rill:v0.92.2
+image: rilldata/rill:v0.92.2@sha256:e2e70269eabceffa9813f1969dc91cb8a6b64d05902ac5cc4aaf48cce513fa12
 # Copies the ConfigMap project files onto the PVC (shared-path pattern), and
 # stages its static busybox for the catalog gate — the rill image has no
 # curl/wget.
-copyImage: busybox:1.38
+copyImage: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
 # OIDC gate in front of Rill (`rill start` has no auth of its own; the
 # shared path used an Envoy SecurityPolicy — Traefik OSS has no OIDC
 # filter, so the box fronts Rill with oauth2-proxy instead).
-oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
 # Deploy-button interceptor proxy. Sits between oauth2-proxy and rill:9009;
 # when enabled, oauth2-proxy's --upstream points at it (else straight at
 # rill:9009). Source + build live in their own GitHub repo
@@ -72,7 +72,7 @@ deployShim:
   enabled: true
   image: ghcr.io/fairtier/rill-deploy-shim:0.0.7
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed project persistence (SNAPSHOT_BACKEND=git): restore init
 # container + save/sync sidecar. Same binary the (frozen) shared path runs
 # in S3 mode. 0.2.0 adds the AUTH_TOKEN bearer gate the published
@@ -207,3 +207,17 @@ storage:
   # snapshot-to-S3 sidecar like the shared path needed. Same durability
   # story as the postgres/gitea PVCs (Phase-5 backups).
   projectSize: 2Gi
+
+# Ingress NetworkPolicies on the two Rill pods (templates/network-policy.yaml,
+# ARCHITECTURE.md#ingress-policies): the runtime API only from the sign-in
+# path and workspace-api, the snapshot sidecar only from its callers. false
+# drops both.
+networkPolicy:
+  enabled: true
+
+# Refuse POST/PUT/PATCH/DELETE to rill.* and dashboards.* that a page on
+# another origin started (templates/ingressroute-cross-site.yaml): every
+# workspace's hostnames share one site, so cookies alone do not tell them
+# apart. false drops the two IngressRoutes.
+crossSiteGuard:
+  enabled: true

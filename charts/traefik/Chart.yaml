@@ -11,4 +11,4 @@ description: >-
   charts/argocd/templates/helmchartconfig.yaml for the full mechanism and the
   net-neutral sizing rule this must respect.
 type: application
-version: 0.2.0
+version: 0.3.0

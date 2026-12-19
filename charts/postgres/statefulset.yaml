@@ -35,7 +35,7 @@ spec:
           # 17.12's REINDEX advice for btree indexes on bpchar covers only
           # bpchar without a length; no box database has such a column
           # (ARCHITECTURE.md, beside the reindex note), so nothing to do.
-          image: postgres:17.12-alpine
+          image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
@@ -90,7 +90,7 @@ spec:
         #
         # Public image on quay.io — boxes have no registry pull secret.
         - name: postgres-exporter
-          image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
           env:
             # Split URI/USER/PASS rather than one DSN: no URL-escaping trap
             # for the generated per-box password.

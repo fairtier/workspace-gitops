@@ -25,7 +25,7 @@ spec:
       restartPolicy: OnFailure
       initContainers:
         - name: wait-for-database
-          image: postgres:17.12-alpine
+          image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
           command:
             - /bin/sh
             - -c
@@ -43,7 +43,7 @@ spec:
                   key: postgres-password
       containers:
         - name: migrate
-          image: migrate/migrate:v4.20.1
+          image: migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7
           args:
             - -path
             - /migrations

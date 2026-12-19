@@ -23,10 +23,10 @@ baseDomain: "fairtier.com"
 # (ALLOW_ONLY_EXTERNAL_REGISTRATION, auto-registration, ACCOUNT_LINKING) is
 # untouched, but it is config verified by a browser round-trip on the box, so
 # re-run that check on the canary before this reaches stable.
-image: docker.gitea.com/gitea:1.27.3-rootless
-initImage: postgres:17-alpine
+image: docker.gitea.com/gitea:1.27.3-rootless@sha256:1c17ecaead42eb3b5391553d8708103a4beb0e86edf5b9ebc1eb269c318845f2
+initImage: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
 resources:
   requests:

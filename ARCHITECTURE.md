@@ -235,7 +235,7 @@ injection path; nothing reads config from the cluster at render time.
 | `iceberg-maintenance` (2) | [iceberg-maintenance/](./charts/iceberg-maintenance/) (mini chart, image `ghcr.io/fairtier/iceberg-maintenance:0.12.1`, which bakes pyiceberg `0.12.0`) — nightly CronJob: small-file compaction, snapshot expiry (7-day time-travel window) and an orphan-file sweep (Lakekeeper's maintenance task queues are enterprise-only, so the sweep is ours). The sweep runs in `dry-run` on every box whose `orphanSweepMaxDeletes` is 0 — a per-box helm parameter on that box's own `box-root` Application, and [charts/root/values.yaml](./charts/root/values.yaml) records why it is deliberately not a slug-keyed value in this repo — so arming is **per box** and needs that box's own live-set proof first, which the `iceberg_maintenance.verify` module produces; auths as the `dlt-oidc` client                                                                                                       | `fairtier-system` |
 | `box-secrets` (2)         | [box-secrets/](./charts/box-secrets/) (mini chart, `alpine/k8s` Sync-hook Job + 15-minute CronJob) — the central→box credential channel: mints a box Casdoor token, calls `BoxCredentialService.FetchBoxSecrets`, and reconciles the answer into Kubernetes Secrets (into other namespaces too, where the consumer lives — the mapping in [box-secrets/values.yaml](./charts/box-secrets/values.yaml) names one). **Wave 2 is a floor, not a preference**: it authenticates with the `dlt-oidc` client that casdoor seeds at wave 1, so nothing earlier can work and no consumer before wave 3 can read a box secret. A failed or 501 fetch leaves existing Secrets untouched — a central rollback must never blank a live credential. Off with `boxSecretSyncEnabled`, separately from deploys ([how](#turning-off-managed-updates)) | `fairtier-system` |
 | `box-release` (2)         | [box-release/](./charts/box-release/) (mini chart, `alpine/k8s` Sync-hook Job + CronJob) — **the deploy agent, and the whole of it**: mints a box Casdoor token, asks the control plane `release.v1.ReleaseService/GetBoxRevision`, and patches `box-root`'s `targetRevision` and its mirroring helm parameter when the answer differs. RBAC is `get`+`patch` on **one Application by name**, nothing else, and there is no `list`. A non-commit answer is refused rather than applied; an unreachable or silent control plane leaves the pin untouched. On by default (`releaseAgentEnabled`). Deleting this Application removes every path by which anyone but the box's own operator can deploy to it, and [the deletion lasts](#turning-off-managed-updates) — nothing else depends on it | `fairtier-system` |
-| `workspace-api` (3)       | [workspace-api/](./charts/workspace-api/) (mini chart, image `ghcr.io/fairtier/workspace-api:0.42.0` — the public [workspace plane](https://github.com/fairtier/workspace-api) the central FairTier API also imports as a Go module) — the product RPCs served **from the box**: box Postgres (`workspace_api` database, migrated by the binary) + box Gitea as source of truth, box Casdoor as the only trusted issuer, adopt + stuck-run sweeps in-process (the stuck-run sweep waits out the dlt-worker's own run limits — every attempt plus backoff plus 1h — which both Applications take from one place, `pipelineRun` in [charts/root/values.yaml](./charts/root/values.yaml); never override them per chart). The database starts empty and the adopt sweep **hydrates it from the box repos** (0.4.0+, `importFromRepo` lever): untracked `pipelines/*.yaml` / `transformations/*.yaml` are imported as rows keeping the ids the files carry, read-only toward the repos. Public mux published at `api.customer-<slug>.<baseDomain>`; the internal `:8081` (worker poll) is Service-only. **0.6.0 (Phase 3C)** is what lets a browser reach it: `GET /.well-known/fairtier-workspace` (unauthenticated — the Console cannot present a token before it learns which Casdoor to ask) advertises the box's issuer, org and `console` client id, and the seed Job mints that Casdoor app + Secret `console-oidc`; the same client id (`WORKSPACE_CONSOLE_CLIENT_ID`) binds sessions to that app, so tokens minted for `rill`/`duckflight`/`dlt-worker` cannot reach the product RPCs — unconditionally since 0.40.0, which also accepts only Casdoor access tokens of this box's issuer and organization (no lever). Ships **shadow** until the per-customer cutover marker is set (split Phase 3C/3D); fleet lever `workspaceApiEnabled` in [charts/root/values.yaml](./charts/root/values.yaml). The **MCP endpoint** (`/mcp` + `access_token.v1`, a person's own agent operating the workspace with a workspace access token, created on the Console's `/agents` page) is **on** since 2026-12, for the operator's own testing on the demo workspace, then the whole fleet: fleet value `mcpEnabled` in the same file → chart value `mcp.enabled` → `MCP_ENABLED`; 0.39.0 is the first image that reads it, agent SQL would run only on DuckFlight's read-only engine, and its threat model is in workspace-api's `docs/mcp.md`. The same value turns on [OAuth sign-in to `/mcp`](#oauth-sign-in-to-mcp) for claude.ai, which needs an image of at least `mcp.oauthMinImage` (workspace-api#90; the chart refuses to render an older one while `mcp.enabled`). 0.39.0 also brings workflows (migrations 000006–000008; rolling back below it needs their down migrations first); 0.40.0 adds the mass-deletion hold (migration 000009: roll back only with no hold open); 0.41.0 adds the schemas a transformation writes to (migration 000010, additive; rolling back drops the record of which schemas belong to transformations, see [dbt's access to the catalog](#dbts-access-to-the-catalog))                                                                                            | `fairtier-system` |
+| `workspace-api` (3)       | [workspace-api/](./charts/workspace-api/) (mini chart, image `ghcr.io/fairtier/workspace-api:0.42.0` — the public [workspace plane](https://github.com/fairtier/workspace-api) the central FairTier API also imports as a Go module) — the product RPCs served **from the box**: box Postgres (`workspace_api` database, migrated by the binary) + box Gitea as source of truth, box Casdoor as the only trusted issuer, adopt + stuck-run sweeps in-process (the stuck-run sweep waits out the dlt-worker's own run limits — every attempt plus backoff plus 1h — which both Applications take from one place, `pipelineRun` in [charts/root/values.yaml](./charts/root/values.yaml); never override them per chart). The database starts empty and the adopt sweep **hydrates it from the box repos** (0.4.0+, `importFromRepo` lever): untracked `pipelines/*.yaml` / `transformations/*.yaml` are imported as rows keeping the ids the files carry, read-only toward the repos. Public mux published at `api.customer-<slug>.<baseDomain>`; the internal `:8081` (worker poll) is Service-only and [admits only](#ingress-policies) the worker pod and box-secrets. **0.6.0 (Phase 3C)** is what lets a browser reach it: `GET /.well-known/fairtier-workspace` (unauthenticated — the Console cannot present a token before it learns which Casdoor to ask) advertises the box's issuer, org and `console` client id, and the seed Job mints that Casdoor app + Secret `console-oidc`; the same client id (`WORKSPACE_CONSOLE_CLIENT_ID`) binds sessions to that app, so tokens minted for `rill`/`duckflight`/`dlt-worker` cannot reach the product RPCs — unconditionally since 0.40.0, which also accepts only Casdoor access tokens of this box's issuer and organization (no lever). Ships **shadow** until the per-customer cutover marker is set (split Phase 3C/3D); fleet lever `workspaceApiEnabled` in [charts/root/values.yaml](./charts/root/values.yaml). The **MCP endpoint** (`/mcp` + `access_token.v1`, a person's own agent operating the workspace with a workspace access token, created on the Console's `/agents` page) is **on** since 2026-12, for the operator's own testing on the demo workspace, then the whole fleet: fleet value `mcpEnabled` in the same file → chart value `mcp.enabled` → `MCP_ENABLED`; 0.39.0 is the first image that reads it, agent SQL would run only on DuckFlight's read-only engine, and its threat model is in workspace-api's `docs/mcp.md`. The same value turns on [OAuth sign-in to `/mcp`](#oauth-sign-in-to-mcp) for claude.ai, which needs an image of at least `mcp.oauthMinImage` (workspace-api#90; the chart refuses to render an older one while `mcp.enabled`). 0.39.0 also brings workflows (migrations 000006–000008; rolling back below it needs their down migrations first); 0.40.0 adds the mass-deletion hold (migration 000009: roll back only with no hold open); 0.41.0 adds the schemas a transformation writes to (migration 000010, additive; rolling back drops the record of which schemas belong to transformations, see [dbt's access to the catalog](#dbts-access-to-the-catalog))                                                                                            | `fairtier-system` |
 | `backup` (3)              | [backup/](./charts/backup/) (mini chart, `postgres:17.12-alpine` + `ghcr.io/rclone/rclone:1.75.1`) — nightly CronJob: pg_dump of every box database + tar of the Gitea PVCs → the customer's own bucket under `backups/`, 7-day retention (see [Backups](#backups))                                                                                                                                                                                                                                                                         | `fairtier-system` |
 | `observability` (3)       | chart `grafana/alloy` **1.12.1** + [observability/values.yaml](./charts/observability/values.yaml) + [observability/config/](./charts/observability/config/) (mini chart: per-box River config + kubelet-metrics RBAC) — ships pod logs → central Loki (tenant = slug) and node/ArgoCD/cert-manager/cadvisor metrics → central Prometheus, outbound-only through `ingest.<baseDomain>` (see [Fleet telemetry](#fleet-telemetry-alloy--central)); local OTLP `:4317` receiver keeps DuckFlight's exporter target resolvable (traces dropped, v1). Behind `betterstack.enabled` (on since 2026-08-15) the same three signals also go **direct** to this box's own Better Stack source — a second remote_write endpoint, an `otelcol.receiver.loki` bridge for logs, and a real destination for traces instead of the blackhole; credentials arrive through `box-secrets`, never cloud-init. Additive only: the central push is untouched either way | `observability`   |
 | `system-upgrade` (3)      | [system-upgrade/](./charts/system-upgrade/) (vendored rancher/system-upgrade-controller **v0.20.1** manifests + the `k3s-server` Plan) — k3s day-2 upgrades: the Plan pins the fleet to `k3sVersion` in [charts/root/values.yaml](./charts/root/values.yaml); bumping the pin upgrades k3s through the normal GitOps rollout (cordon-only on the single node, no drain)                                                                                                                                                                                  | `system-upgrade`  |
@@ -282,7 +282,14 @@ everything in parallel.
 
 Version pins and their sources are recorded in
 [charts/root/values.yaml](./charts/root/values.yaml) (chart versions) and the component
-values files (image tags). **Pin everything; no `:latest`.**
+values files (image tags). **Pin everything; no `:latest`.** Images from
+outside FairTier are pinned by tag *and* digest (`image:tag@sha256:…`, the
+multi-arch index's digest from `docker buildx imagetools inspect`), so a
+re-pushed tag cannot change what a box runs; a bump changes both. Not yet:
+Argo CD's images (its chart derives a label from the tag, and it is the
+bootstrap's own install), Traefik (k3s owns it; it moves with `k3sVersion`), the
+Better Stack collector (off), and `ghcr.io/fairtier/*`, which are tagged by
+this project's own release workflows.
 
 ### Namespaces
 
@@ -456,6 +463,31 @@ first would no longer match the other.
 closes and has no connect timeout. If that attempt reaches a pod that is already
 gone, the catalog hangs until the kernel gives up, up to 136 s in a test. So the
 old pod keeps serving for 15 s (`preStop`) until the next one has taken over.
+
+<a id="ingress-policies"></a>
+#### Who may connect to what
+
+OpenFGA is not the only pod with an ingress NetworkPolicy. Each of these names
+its callers; anything else is refused at once. The kubelet's probes come from
+the node and are let through (k3s's policy controller admits the node's own
+addresses), and so are `kubectl port-forward` and `kubectl exec`, which enter
+the pod rather than connect to it. A `kubectl run` debug pod is refused: to
+look at one of these ports by hand, port-forward to it.
+
+| Pod | Port | Admitted | Policy |
+|---|---|---|---|
+| `dlt-worker` | all | nobody: its sidecars' only caller is the worker over localhost | [worker-ingress.yaml](./charts/dlt/templates/worker-ingress.yaml), `workerIngress.enabled` |
+| `rill` (editor) | 9009 runtime API | `rill-oauth2-proxy`, `rill-deploy-shim`, `workspace-api` (dashboard status check) | [network-policy.yaml](./charts/rill/templates/network-policy.yaml), `networkPolicy.enabled` |
+| `rill` (editor) | 8484 snapshot sidecar | `workspace-api` (Console Save), `rill-deploy-shim` (Deploy button), Traefik (the `rill-snapshot.customer-*` route) | same |
+| `rill-deploy-shim` | 9009 | `rill-oauth2-proxy` only: the shim passes requests to Rill without checking sign-in | same |
+| `rill-viewer` | 9009 | `rill-viewer-oauth2-proxy`; nothing on its sidecar's 8484 | same |
+| `workspace-api` | 8080 public mux | everyone: it is published at `api.customer-*` and authenticates itself | [network-policy.yaml](./charts/workspace-api/templates/network-policy.yaml), `networkPolicy.enabled` |
+| `workspace-api` | 8081 internal mux | the `dlt-worker` pod (`FAIRTIER_API_URL`), `box-secrets` (local `FetchBoxSecrets`) | same |
+| `alloy` (ns `observability`) | 4317 OTLP | DuckFlight's exporter; nothing on 12345, which only its reloader and self-scrape use, over localhost | [network-policy.yaml](./charts/observability/config/templates/network-policy.yaml), `networkPolicy.enabled` |
+
+A new caller of one of these ports has to be added to its policy in the same
+change, or its connections are refused. To roll one back, set its lever to
+false or pin the previous commit; Argo CD removes the policy.
 
 ### Resource requests: sizing rule
 
@@ -651,7 +683,16 @@ record `*.customer-<slug>.<baseDomain>` → VM IPv4, managed by Terraform
 - `rill.customer-<slug>.<baseDomain>` → oauth2-proxy `:4180` → Rill `:9009`
   (Ingress; Rill's local mode has no auth of its own, so the Ingress backend
   is always the oauth2-proxy — Casdoor OIDC, the Traefik-world replacement
-  for the shared path's Envoy SecurityPolicy)
+  for the shared path's Envoy SecurityPolicy). Both proxies' cookies carry
+  the `__Host-` prefix (`__Host-_rill_oauth2`, `__Host-_rill_view_oauth2`), so
+  no other host under the same site can set or overwrite them. And because
+  every workspace's hostnames are one site to a browser, a session cookie
+  alone does not show that a request came from Rill's own page: Traefik
+  answers 403 to any request but GET/HEAD/OPTIONS to `rill.` or `dashboards.`
+  whose `Sec-Fetch-Site` is `cross-site`/`same-site`, or whose `Origin` is
+  another one ([ingressroute-cross-site.yaml](./charts/rill/templates/ingressroute-cross-site.yaml),
+  `crossSiteGuard.enabled`). Interim, until the workspaces get a registrable
+  domain of their own
 - `dashboards.customer-<slug>.<baseDomain>` → viewer oauth2-proxy `:4180` →
   Rill viewer `:9009` (Ingress; the read-only `rill start --preview`
   instance — same Casdoor `rill` client, second redirect URI registered by
@@ -675,6 +716,19 @@ one certificate per hostname (ingress-shim annotation for the two Ingresses,
 an explicit `Certificate` for the IngressRoute). Deliberately **no wildcard
 DNS-01** — a wildcard would need a DNS-provider API token on every box, and
 the point of HTTP-01 here is that no such token exists to leak.
+
+Every HTTPS response carries `Strict-Transport-Security: max-age=31536000`,
+`X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`, from one
+Traefik `Middleware` on the `websecure` entrypoint
+([security-headers.yaml](./charts/traefik/templates/security-headers.yaml)),
+so no Ingress or IngressRoute can leave them out; plain HTTP is redirected
+before routing, as before. Traefik sets them over whatever the app sent. No
+`Content-Security-Policy`: one policy for Console, Casdoor, Gitea, Rill and the
+APIs would have to be proven against each, and a wrong one breaks sign-in.
+HSTS is per hostname (no `includeSubDomains`, no preload), so turning it off
+means a year in which browsers that saw it still refuse `http://`. If the
+`Middleware` is missing while Traefik refers to it, every route on 443 fails;
+the traefik Application does not prune, so a rollback leaves it in place.
 
 ## cloud-init secret/config contract (`fairtier-system`)
 
@@ -1020,7 +1074,8 @@ the two sides touched different paths, then pushes. Only the same path changed
 on both sides is a conflict: the local commit is pushed to
 `conflict/<branch>/<short12>` first, the remote version wins in the working
 tree, and the conflict shows in `GET rill-snapshot:8484/debug/sync-status`
-(`lastConflict`, `lastSyncResult`), in Save's `conflict` status (the Deploy
+(`lastConflict`, `lastSyncResult`; from a shell, through `kubectl port-forward`,
+since [only its callers](#ingress-policies) reach the port), in Save's `conflict` status (the Deploy
 button names the branch) and in the `snapshot.git.conflicts` counter. A box
 left `diverged` by an older sidecar recovers by itself at the next restore or
 sync. No shell is needed; to bring the editor's version back, merge the
@@ -1091,7 +1146,8 @@ window) and the box pulls it within `syncInterval` (5m), clean-tree only.
 Conflict policy and recovery are identical to Rill's
 ([runbook](#rill-project-git-sync)); use `claimName: state-dlt-worker-0` and
 mount path `/dlt-state` in the git-fix pod, and check
-`dlt-snapshot:8484/debug/sync-status`.
+`dlt-snapshot:8484/debug/sync-status` through `kubectl -n fairtier-system
+port-forward pod/dlt-worker-0 8484` (no other pod [reaches the worker](#ingress-policies)).
 
 ## dbt's access to the catalog
 
@@ -1369,6 +1425,16 @@ another tenant (`platform` is additionally dead-ended at the route).
 Known v1 limit: the metrics `customer` label rides inside the
 remote-write payload, which the gateway does not parse — forging it needs
 the per-tenant enforcing proxy (follow-up).
+
+What Alloy may do on the box is as narrow as the config allows: through the
+API server it lists pods and nodes only (no Secrets, no ConfigMaps, no
+`nodes/proxy`; the cadvisor scrape goes to the kubelet directly, as
+`nodes/metrics`), its container runs as root with no capabilities (the pod
+logs are root's files), the host mounts are read-only, and only DuckFlight
+may connect to it ([who may connect](#ingress-policies)). A config change
+that adds a `remote.kubernetes.*`, `loki.source.kubernetes` or similar
+component also adds its rule to `rbac` in
+[observability/values.yaml](./charts/observability/values.yaml).
 
 ### Better Stack, in parallel (evaluation, 2026-08-15 to 2026-12-11, now off)
 
@@ -1825,7 +1891,9 @@ still needs an explicit check.
   (`ALLOW_ONLY_EXTERNAL_REGISTRATION` + `oauth2_client` auto-registration).
   Config verified in place on the box (2026-07-17): app.ini has
   `ALLOW_ONLY_EXTERNAL_REGISTRATION = true`, `ENABLE_AUTO_REGISTRATION = true`,
-  `ACCOUNT_LINKING = auto`, `USERNAME = nickname`, and the `casdoor` OAuth2
+  `ACCOUNT_LINKING = auto` (since 2026-12-19 `disabled`: `auto` linked a
+  login whose nickname or email matched an existing account, the seeded site
+  admin included), `USERNAME = nickname`, and the `casdoor` OAuth2
   login source (type 6) is active. Browser round-trip done 2026-07-17: a
   "Sign in with casdoor" login auto-provisioned a real Gitea user
   (`gitea admin user list` now shows `admin` (id 2, non-admin, external)
@@ -1927,7 +1995,8 @@ still needs an explicit check.
   in `CreateContainerConfigError` — check the seed log first). First boot:
   the `git-restore` init adopts the PVC (`adopted existing directory` in its
   log) with a clean tree — inspect
-  `rill-snapshot:8484/debug/sync-status` (`state: in-sync`) *before* the
+  `rill-snapshot:8484/debug/sync-status` (`state: in-sync`; today through
+  `kubectl port-forward`, see [ingress policies](#ingress-policies)) *before* the
   first autosave and check `git status`-visible strays; anything non-ignored
   left on the PVC gets committed by the first save. Repo existence confirmed
   live 2026-07-17: the box Gitea holds all three platform repos —
@@ -1977,7 +2046,7 @@ still needs an explicit check.
   seeded + Secret `dlt-git` minted (failure before `dlt-git`/`dlt-oidc`
   leaves the pod in `CreateContainerConfigError` — check the seed logs
   first). `git-restore` adopts the empty PVC; `dlt-snapshot:8484/debug/sync-status`
-  reports `in-sync`.
+  reports `in-sync` (today read through `kubectl port-forward`).
 - ✅ **dlt writer-grant window** (ranked failure #1): until the platform
   worker's next reconcile registers `oidc~admin/dlt-worker` as warehouse
   writer, pipeline runs 403 on the catalog and report `failed` in the

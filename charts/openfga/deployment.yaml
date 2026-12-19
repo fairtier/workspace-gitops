@@ -22,7 +22,7 @@ spec:
       containers:
         - name: openfga
           # Same tag as migrate-job.yaml, always.
-          image: openfga/openfga:v1.23.0
+          image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
           args: ["run"]
           env:
             - name: OPENFGA_DATASTORE_ENGINE

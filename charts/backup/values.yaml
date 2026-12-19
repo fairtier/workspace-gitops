@@ -5,9 +5,9 @@ baseDomain: "fairtier.com"
 
 # Same image the box Postgres already runs (client tools only — pg_dump
 # talks to the postgresql Service), so the nightly run pulls nothing new.
-pgImage: postgres:17.12-alpine
+pgImage: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
 # Official rclone image from ghcr (no Docker Hub rate limits). No :latest.
-rcloneImage: ghcr.io/rclone/rclone:1.75.1
+rcloneImage: ghcr.io/rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
 
 # Nightly at 02:41 UTC: after iceberg-maintenance (01:17) and before the 03:30
 # unattended-upgrades reboot. It used to run at 03:30 as well, so a

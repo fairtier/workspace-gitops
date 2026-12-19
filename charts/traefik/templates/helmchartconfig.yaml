@@ -128,3 +128,12 @@ spec:
               to: websecure
               scheme: https
               permanent: true
+      # Security headers on every HTTPS response (security-headers.yaml).
+      # Same placement rule as the redirect: under `http.`, which the chart
+      # renders as --entryPoints.websecure.http.middlewares=... (verified
+      # against the upstream traefik chart 40.1.0's _podtemplate.tpl). The
+      # name is <namespace>-<name>@kubernetescrd.
+      websecure:
+        http:
+          middlewares:
+            - kube-system-security-headers@kubernetescrd

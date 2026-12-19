@@ -4,7 +4,7 @@
 slug: ""
 baseDomain: "fairtier.com"
 
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
 # How often to re-fetch. This is the reason the chart ships a CronJob and not
 # only a Sync hook: an ArgoCD hook runs when a sync runs, and a sync runs when

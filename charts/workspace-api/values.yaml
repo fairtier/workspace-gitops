@@ -318,7 +318,7 @@ baseDomain: "fairtier.com"
 # to 0.41.0 is clean.
 image: ghcr.io/fairtier/workspace-api:0.44.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
-seedImage: alpine/k8s:1.36.4
+seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
 # Box Postgres (same StatefulSet as gitea/casdoor/etc.). MVP uses the
 # superuser from the postgres-credentials Secret; a dedicated role is the
@@ -498,3 +498,9 @@ resources:
   limits:
     cpu: 500m
     memory: 128Mi
+
+# Ingress NetworkPolicy (templates/network-policy.yaml,
+# ARCHITECTURE.md#ingress-policies): the public mux open, the internal mux
+# (8081) only to the dlt-worker pod and box-secrets. false drops it.
+networkPolicy:
+  enabled: true
