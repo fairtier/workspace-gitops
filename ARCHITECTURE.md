@@ -1013,30 +1013,18 @@ is a possible later workaround. Contrast Gitea, whose analogous broken
 logout redirect **is** fixed at the ingress
 ([casdoor/templates/middleware-gitea-logout.yaml](./charts/casdoor/templates/middleware-gitea-logout.yaml)).
 
-**Conflicts — never force, never auto-merge.** A save whose push is rejected
-returns status `remote_changed` and keeps the commit local; the sync loop
-refuses to pull over local changes. Check
-`GET rill-snapshot:8484/debug/sync-status` — the local commit shows as
-`state: ahead` (head ≠ remoteHead; drilled live 2026-07-12). To resolve on
-the single-node box (RWO PVC co-mounts fine):
-
-```bash
-kubectl -n fairtier-system run rill-git-fix --rm -it --restart=Never \
-  --image=alpine/git --overrides='{"spec":{"containers":[{"name":"rill-git-fix",
-  "image":"alpine/git","stdin":true,"tty":true,"command":["sh"],
-  "volumeMounts":[{"name":"project","mountPath":"/project"}]}],
-  "volumes":[{"name":"project","persistentVolumeClaim":{"claimName":"project-rill-0"}}]}}'
-# inside (the PVC is owned by the rill UID, so git needs safe.directory):
-#   git config --global --add safe.directory /project
-#   cd /project && git pull --rebase && git push   (token from Secret rill-git)
-kubectl -n fairtier-system delete pod rill-0   # REQUIRED after any out-of-band
-# git surgery: the sidecar's long-lived go-git handle caches refs/packfiles
-# and every save fails with "object not found" / missing-pack errors until
-# the pod restarts (hit live in the 2026-07-12 drill).
-```
-
-Alternatively make the remote fast-forwardable (reset the branch in Gitea)
-and trigger another save — a repeated save retries the push.
+**Conflicts — replay disjoint edits, keep both sides of a real one**
+(snapshot-sidecar ≥ 0.5.0). When the remote moved while the editor has local
+edits, the sidecar commits the local edits and replays them onto the remote if
+the two sides touched different paths, then pushes. Only the same path changed
+on both sides is a conflict: the local commit is pushed to
+`conflict/<branch>/<short12>` first, the remote version wins in the working
+tree, and the conflict shows in `GET rill-snapshot:8484/debug/sync-status`
+(`lastConflict`, `lastSyncResult`), in Save's `conflict` status (the Deploy
+button names the branch) and in the `snapshot.git.conflicts` counter. A box
+left `diverged` by an older sidecar recovers by itself at the next restore or
+sync. No shell is needed; to bring the editor's version back, merge the
+conflict branch in Gitea. Details: the snapshot-sidecar README, "Git backend".
 
 ## dlt state git sync
 

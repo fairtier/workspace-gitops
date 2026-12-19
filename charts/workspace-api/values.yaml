@@ -316,7 +316,7 @@ baseDomain: "fairtier.com"
 # WITH clauses and functions that write. Dependencies: otelconnect 0.12.1,
 # casdoor-go-sdk 1.63.0, jwkset 0.13.0, grpc 1.86.0. No migration, so rollback
 # to 0.41.0 is clean.
-image: ghcr.io/fairtier/workspace-api:0.42.0
+image: ghcr.io/fairtier/workspace-api:0.43.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 
