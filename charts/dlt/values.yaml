@@ -597,6 +597,12 @@ dbtRun:
   #       - {port: 9000, protocol: TCP}
   extraEgress: []
 
+# No pod connects to the worker's: an ingress NetworkPolicy refuses every
+# connection but the kubelet's probes (templates/worker-ingress.yaml).
+# false drops it.
+workerIngress:
+  enabled: true
+
 # What the worker pod may connect to (templates/worker-egress.yaml,
 # ARCHITECTURE.md#worker-egress): its own services, the API server, and
 # public addresses on any TCP port but the node's own services.

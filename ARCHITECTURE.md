@@ -457,6 +457,24 @@ closes and has no connect timeout. If that attempt reaches a pod that is already
 gone, the catalog hangs until the kernel gives up, up to 136 s in a test. So the
 old pod keeps serving for 15 s (`preStop`) until the next one has taken over.
 
+<a id="ingress-policies"></a>
+#### Who may connect to what
+
+OpenFGA is not the only pod with an ingress NetworkPolicy. Each of these names
+its callers; anything else is refused at once. The kubelet's probes come from
+the node and are let through (k3s's policy controller admits the node's own
+addresses), and so are `kubectl port-forward` and `kubectl exec`, which enter
+the pod rather than connect to it. A `kubectl run` debug pod is refused: to
+look at one of these ports by hand, port-forward to it.
+
+| Pod | Port | Admitted | Policy |
+|---|---|---|---|
+| `dlt-worker` | all | nobody: its sidecars' only caller is the worker over localhost | [worker-ingress.yaml](./charts/dlt/templates/worker-ingress.yaml), `workerIngress.enabled` |
+
+A new caller of one of these ports has to be added to its policy in the same
+change, or its connections are refused. To roll one back, set its lever to
+false or pin the previous commit; Argo CD removes the policy.
+
 ### Resource requests: sizing rule
 
 **A request on a box is a QoS decision, not a capacity plan.** The box is one
