@@ -294,7 +294,7 @@ baseDomain: "fairtier.com"
 # may name the system CA bundle) and a local path in any other non-credential
 # parameter. A pipeline using one fails with "reads a file on the worker" or
 # "names a file on the worker". No new setting; 0.24.3 is a clean rollback.
-image: ghcr.io/fairtier/dlt-worker:0.24.4
+image: ghcr.io/fairtier/dlt-worker:0.25.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
