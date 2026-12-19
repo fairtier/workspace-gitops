@@ -316,7 +316,16 @@ baseDomain: "fairtier.com"
 # WITH clauses and functions that write. Dependencies: otelconnect 0.12.1,
 # casdoor-go-sdk 1.63.0, jwkset 0.13.0, grpc 1.86.0. No migration, so rollback
 # to 0.41.0 is clean.
-image: ghcr.io/fairtier/workspace-api:0.44.0
+#
+# 0.44.1 is the 2026-12-19 security audit: the MCP read-only SQL guard no longer
+# misreads a \r-terminated comment or Unicode spaces, the internal :8081 API
+# admits only the dlt-worker Casdoor app (INTERNAL_WORKER_APP, default
+# dlt-worker), kept credentials need the same destination (filesystem bucket_url,
+# duckdb attach/queries; editing a duckdb pipeline's query asks for its
+# credentials again), 8 MiB request cap and 10 s header timeout, public-host gate
+# on rest_api and http(s) bucket URLs, transformation repo_url https-only. No
+# migration (000011 came with 0.44.0), so rollback to 0.44.0 is clean.
+image: ghcr.io/fairtier/workspace-api:0.44.1
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
