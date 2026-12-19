@@ -286,8 +286,8 @@ values files (image tags). **Pin everything; no `:latest`.** Images from
 outside FairTier are pinned by tag *and* digest (`image:tag@sha256:…`, the
 multi-arch index's digest from `docker buildx imagetools inspect`), so a
 re-pushed tag cannot change what a box runs; a bump changes both. Not yet:
-Lakekeeper's and Argo CD's images (their charts build the reference and its
-labels from the tag), Traefik (k3s owns it; it moves with `k3sVersion`), the
+Argo CD's images (its chart derives a label from the tag, and it is the
+bootstrap's own install), Traefik (k3s owns it; it moves with `k3sVersion`), the
 Better Stack collector (off), and `ghcr.io/fairtier/*`, which are tagged by
 this project's own release workflows.
 

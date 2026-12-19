@@ -81,7 +81,9 @@ catalog:
   # database with VersionMissing. Rolling back past this is a restore, not a
   # pin move.
   image:
-    tag: v0.12.4 # chart 0.11.0's own appVersion is 0.12.2
+    # Tag and digest (the chart prints repository:tag, so the digest rides in
+    # the tag): the catalog holds the warehouse's storage credentials.
+    tag: v0.12.4@sha256:9cd046f1f209937787e5932367759646922b8007cbf505a08f453f87a9b39c80 # chart 0.11.0's own appVersion is 0.12.2
 
   # Under `catalog`, NOT top-level: this chart nests the catalog Deployment's
   # settings here (the pod carries app.kubernetes.io/component=catalog), and a
