@@ -141,7 +141,15 @@ image:
   # unchanged. A query calling dbgen()/dsdgen() now autoinstalls the extension
   # from extensions.duckdb.org (as any other known extension) instead of
   # finding it built in. No schema change. 0.5.2 + chart 0.0.12 is the rollback.
-  tag: "0.5.3"
+  #
+  # 0.5.4, with chart 0.0.14 (same templates), makes Excel and Power BI work:
+  # a prepared statement's FlightInfo carries its schema (the Arrow Flight SQL
+  # ODBC driver crashed the host app without it), the lake is attached with
+  # eager table resolution (a cold table no longer lists as one `__ UNKNOWN`
+  # column), GetTables types match query types, and catalog/schema SqlInfo is
+  # advertised. Same DuckDB 2.0.1; no schema change. 0.5.3 + chart 0.0.13 is
+  # the rollback.
+  tag: "0.5.4"
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
