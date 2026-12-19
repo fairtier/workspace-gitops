@@ -1,0 +1,35 @@
+{{- if .Values.networkPolicy.enabled }}
+# Who may connect to Alloy. It only pushes (to central, outbound), so its one
+# inbound caller is the OTLP receiver's: DuckFlight's OTel exporter on 4317
+# (charts/duckflight/values.yaml). Its HTTP server (12345) is for the
+# config-reloader sidecar and Alloy's own self-scrape, both over localhost, and
+# for the kubelet's probes, which come from the node and are let through.
+# Before this, any pod could push telemetry into the box's pipeline or read
+# Alloy's UI. An app that starts sending OTLP here has to be added below
+# (ARCHITECTURE.md#ingress-policies).
+# Rolling back: networkPolicy.enabled: false, or pin the previous commit.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alloy
+  labels:
+    app.kubernetes.io/name: alloy-config
+    app.kubernetes.io/part-of: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+      app.kubernetes.io/instance: alloy
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.stackNamespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: duckflight
+              app.kubernetes.io/instance: duckflight
+      ports:
+        - {port: 4317, protocol: TCP}
+{{- end }}

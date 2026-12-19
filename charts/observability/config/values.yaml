@@ -28,3 +28,8 @@ betterstack:
   # `betterstack-telemetry` Secret keeps it (box-secrets never deletes), but
   # nothing reads it while this is false. See ARCHITECTURE.md.
   enabled: false
+
+# Ingress NetworkPolicy on the Alloy pod (templates/network-policy.yaml,
+# ARCHITECTURE.md#ingress-policies): OTLP from DuckFlight only. false drops it.
+networkPolicy:
+  enabled: true

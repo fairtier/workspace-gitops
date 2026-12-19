@@ -475,6 +475,7 @@ look at one of these ports by hand, port-forward to it.
 | `rill-viewer` | 9009 | `rill-viewer-oauth2-proxy`; nothing on its sidecar's 8484 | same |
 | `workspace-api` | 8080 public mux | everyone: it is published at `api.customer-*` and authenticates itself | [network-policy.yaml](./charts/workspace-api/templates/network-policy.yaml), `networkPolicy.enabled` |
 | `workspace-api` | 8081 internal mux | the `dlt-worker` pod (`FAIRTIER_API_URL`), `box-secrets` (local `FetchBoxSecrets`) | same |
+| `alloy` (ns `observability`) | 4317 OTLP | DuckFlight's exporter; nothing on 12345, which only its reloader and self-scrape use, over localhost | [network-policy.yaml](./charts/observability/config/templates/network-policy.yaml), `networkPolicy.enabled` |
 
 A new caller of one of these ports has to be added to its policy in the same
 change, or its connections are refused. To roll one back, set its lever to
