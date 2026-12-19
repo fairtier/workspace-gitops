@@ -1417,6 +1417,16 @@ Known v1 limit: the metrics `customer` label rides inside the
 remote-write payload, which the gateway does not parse — forging it needs
 the per-tenant enforcing proxy (follow-up).
 
+What Alloy may do on the box is as narrow as the config allows: through the
+API server it lists pods and nodes only (no Secrets, no ConfigMaps, no
+`nodes/proxy`; the cadvisor scrape goes to the kubelet directly, as
+`nodes/metrics`), its container runs as root with no capabilities (the pod
+logs are root's files), the host mounts are read-only, and only DuckFlight
+may connect to it ([who may connect](#ingress-policies)). A config change
+that adds a `remote.kubernetes.*`, `loki.source.kubernetes` or similar
+component also adds its rule to `rbac` in
+[observability/values.yaml](./charts/observability/values.yaml).
+
 ### Better Stack, in parallel (evaluation, 2026-08-15 to 2026-12-11, now off)
 
 **Off since 2026-12-11.** `betterstack.enabled` is `false` and the central
