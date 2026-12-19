@@ -1,0 +1,41 @@
+{{- if .Values.networkPolicy.enabled }}
+# Who may connect to workspace-api. The public mux (8080) is published at
+# api.customer-<slug> and does its own authentication, so it stays open to
+# every source, Traefik's included. The internal mux (8081) is Service-only and
+# serves what the box's own workloads ask for: the dlt-worker's poll and run
+# records (FAIRTIER_API_URL) and box-secrets' FetchBoxSecrets, both
+# authenticated with a box Casdoor token. Before this policy any pod could reach
+# it; now only those two can. The kubelet's probes (8080) come from the node
+# and are let through. A new caller has to be added here
+# (ARCHITECTURE.md#ingress-policies).
+# Rolling back: networkPolicy.enabled: false, or pin the previous commit.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: workspace-api
+  labels:
+    app: workspace-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      app: workspace-api
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - {port: 8080, protocol: TCP}
+    - from:
+        # The worker pod: its poll, run records and the dbt container's
+        # calls, which share the pod's network (charts/dlt).
+        - podSelector:
+            matchLabels:
+              app: dlt-worker
+              tier: box
+        # The box-secrets sync Job and CronJob (charts/box-secrets).
+        - podSelector:
+            matchLabels:
+              app: box-secrets
+      ports:
+        - {port: 8081, protocol: TCP}
+{{- end }}

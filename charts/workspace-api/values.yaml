@@ -498,3 +498,9 @@ resources:
   limits:
     cpu: 500m
     memory: 128Mi
+
+# Ingress NetworkPolicy (templates/network-policy.yaml,
+# ARCHITECTURE.md#ingress-policies): the public mux open, the internal mux
+# (8081) only to the dlt-worker pod and box-secrets. false drops it.
+networkPolicy:
+  enabled: true
