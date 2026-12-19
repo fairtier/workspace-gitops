@@ -353,6 +353,16 @@ warehouse: default
 giteaURL: "http://gitea:3000"
 rillSnapshotURL: "http://rill-snapshot:8484"
 
+# The editing Rill instance's runtime API, for the dashboard status check:
+# after a save to the rill repo, workspace-api asks Rill whether it loaded the
+# file and shows Rill's own error (workspace-api docs/dashboards.md). Dial-only
+# and read-only; Rill Developer has no auth of its own, and the call sends
+# none. An image without the check ignores the variable, and empty turns the
+# check off (every answer "unavailable") without touching saves — so this can
+# roll ahead of the image, and clearing it is the rollback. Like
+# rillSnapshotURL, only dialed while the rill app is enabled.
+rillRuntimeURL: "http://rill:9009"
+
 # The same idea for the two services that DO have a public face
 # (workspace-api 0.36.0). Unlike the pair above, each of these has an
 # advertised twin that must stay public: WORKSPACE_LAKEKEEPER_URL and

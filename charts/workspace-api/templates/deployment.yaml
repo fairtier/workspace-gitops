@@ -99,6 +99,10 @@ spec:
             - name: WORKSPACE_RILL_SNAPSHOT_URL
               value: {{ .Values.rillSnapshotURL | quote }}
             {{- end }}
+            {{- if .Values.rillRuntimeURL }}
+            - name: WORKSPACE_RILL_RUNTIME_URL
+              value: {{ .Values.rillRuntimeURL | quote }}
+            {{- end }}
             # The dial halves of the two advertised URLs above (workspace-api
             # 0.36.0). Before that tag these had no dial half at all, so an
             # in-cluster value was unusable: it fixed this process and broke

@@ -1947,7 +1947,7 @@ still needs an explicit check.
   (all private, non-empty, on disk at `/var/lib/gitea/git/repositories/`), and
   `dlt.git` was last written the same day (dlt has run and pushed state).
 - 🟡 Rill UI edit → autosave (≤5 min) → commit visible in Gitea; edit a file in
-  the Gitea UI → box pulls within `syncInterval` (1m) and Rill hot-reloads
+  the Gitea UI → box pulls within `syncInterval` (10s) and Rill hot-reloads
   it.
 - 🟡 **Rill viewer (`dashboards.`)** — day-2 on the live box: the re-run seed
   Job logs `rill redirect URIs registered` (Casdoor `rill` app updated in
