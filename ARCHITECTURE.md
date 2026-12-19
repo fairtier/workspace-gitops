@@ -1825,7 +1825,9 @@ still needs an explicit check.
   (`ALLOW_ONLY_EXTERNAL_REGISTRATION` + `oauth2_client` auto-registration).
   Config verified in place on the box (2026-07-17): app.ini has
   `ALLOW_ONLY_EXTERNAL_REGISTRATION = true`, `ENABLE_AUTO_REGISTRATION = true`,
-  `ACCOUNT_LINKING = auto`, `USERNAME = nickname`, and the `casdoor` OAuth2
+  `ACCOUNT_LINKING = auto` (since 2026-12-19 `disabled`: `auto` linked a
+  login whose nickname or email matched an existing account, the seeded site
+  admin included), `USERNAME = nickname`, and the `casdoor` OAuth2
   login source (type 6) is active. Browser round-trip done 2026-07-17: a
   "Sign in with casdoor" login auto-provisioned a real Gitea user
   (`gitea admin user list` now shows `admin` (id 2, non-admin, external)

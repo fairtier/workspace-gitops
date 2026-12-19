@@ -50,8 +50,14 @@ entrypoint (environment-to-ini) merges these into /etc/gitea/app.ini.
   value: "true"
 - name: GITEA__oauth2_client__USERNAME
   value: nickname
+# Never attach a Casdoor login to an existing Gitea account. `auto` linked
+# by matching username or email, and the seeded site admin's name and email
+# are predictable (fairtier-admin@customer-<slug>…), so a member whose
+# Casdoor nickname or email matched it signed in AS the site admin. A login
+# that would collide with an existing account now fails with an error;
+# accounts Casdoor already created (and linked) sign in as before.
 - name: GITEA__oauth2_client__ACCOUNT_LINKING
-  value: auto
+  value: disabled
 # Legacy OpenID 2.0 UI — off (Casdoor OIDC is the only external method).
 - name: GITEA__openid__ENABLE_OPENID_SIGNIN
   value: "false"
