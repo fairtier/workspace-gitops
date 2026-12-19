@@ -677,7 +677,14 @@ record `*.customer-<slug>.<baseDomain>` → VM IPv4, managed by Terraform
   is always the oauth2-proxy — Casdoor OIDC, the Traefik-world replacement
   for the shared path's Envoy SecurityPolicy). Both proxies' cookies carry
   the `__Host-` prefix (`__Host-_rill_oauth2`, `__Host-_rill_view_oauth2`), so
-  no other host under the same site can set or overwrite them
+  no other host under the same site can set or overwrite them. And because
+  every workspace's hostnames are one site to a browser, a session cookie
+  alone does not show that a request came from Rill's own page: Traefik
+  answers 403 to any request but GET/HEAD/OPTIONS to `rill.` or `dashboards.`
+  whose `Sec-Fetch-Site` is `cross-site`/`same-site`, or whose `Origin` is
+  another one ([ingressroute-cross-site.yaml](./charts/rill/templates/ingressroute-cross-site.yaml),
+  `crossSiteGuard.enabled`). Interim, until the workspaces get a registrable
+  domain of their own
 - `dashboards.customer-<slug>.<baseDomain>` → viewer oauth2-proxy `:4180` →
   Rill viewer `:9009` (Ingress; the read-only `rill start --preview`
   instance — same Casdoor `rill` client, second redirect URI registered by

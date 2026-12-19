@@ -214,3 +214,10 @@ storage:
 # drops both.
 networkPolicy:
   enabled: true
+
+# Refuse POST/PUT/PATCH/DELETE to rill.* and dashboards.* that a page on
+# another origin started (templates/ingressroute-cross-site.yaml): every
+# workspace's hostnames share one site, so cookies alone do not tell them
+# apart. false drops the two IngressRoutes.
+crossSiteGuard:
+  enabled: true

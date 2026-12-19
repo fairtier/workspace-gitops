@@ -1,0 +1,67 @@
+{{- if .Values.crossSiteGuard.enabled }}
+# Refuse state-changing requests to Rill that another site's page started.
+#
+# Every workspace's hostnames are under one registrable domain
+# (*.customer-<slug>.<baseDomain>), so to a browser they are all the SAME
+# site: SameSite=Lax cookies ride along on a POST from any of them, another
+# workspace's Casdoor login page included. Behind oauth2-proxy, Rill
+# Developer and rill-deploy-shim (POST /__ft/deploy) trust the session
+# cookie alone. Until the workspaces get a registrable domain of their own,
+# Traefik turns such requests away before they reach oauth2-proxy:
+#
+#   any method but GET, HEAD and OPTIONS, and
+#   Sec-Fetch-Site is cross-site or same-site (every current browser sends
+#   it), or, from a browser that does not, an Origin other than this host's.
+#
+# Rill's own UI calls Rill from its own origin (Sec-Fetch-Site: same-origin)
+# and passes; so do the sign-in redirects (GET) and clients that are not
+# browsers (no Sec-Fetch-Site, no Origin), which have no cookie to abuse.
+# The answer is a 403 from an ipAllowList that admits nobody.
+#
+# A separate IngressRoute next to the Ingress (ingress.yaml,
+# ingress-viewer.yaml): Traefik matches the more specific rule first, and the
+# priority makes that explicit. Same certificate Secret as the Ingress.
+# Rolling back: crossSiteGuard.enabled: false, or pin the previous commit.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: rill-refuse
+  labels:
+    app: rill
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ipAllowList:
+    sourceRange: ["127.0.0.1/32"]
+{{- range $route := list (dict "name" "rill" "host" "rill" "tls" "rill-tls" "service" "rill-oauth2-proxy") (dict "name" "rill-viewer" "host" "dashboards" "tls" "rill-viewer-tls" "service" "rill-viewer-oauth2-proxy") }}
+{{- $host := printf "%s.customer-%s.%s" $route.host $.Values.slug $.Values.baseDomain }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $route.name }}-cross-site
+  labels:
+    app: {{ $route.name }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: >-
+        Host(`{{ $host }}`)
+        && !Method(`GET`) && !Method(`HEAD`) && !Method(`OPTIONS`)
+        && (HeaderRegexp(`Sec-Fetch-Site`, `(?i)^(cross-site|same-site)$`)
+        || (HeaderRegexp(`Origin`, `.`) && !Header(`Origin`, `https://{{ $host }}`)))
+      kind: Rule
+      priority: 10000
+      middlewares:
+        - name: rill-refuse
+      # Never reached: the middleware answers first. A route needs a service.
+      services:
+        - name: {{ $route.service }}
+          port: 4180
+  tls:
+    secretName: {{ $route.tls }}
+{{- end }}
+{{- end }}
