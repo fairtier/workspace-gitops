@@ -162,10 +162,11 @@ spec:
         # which Rill's file watcher hot-reloads. TriggerSnapshot on :8484
         # saves on demand; GET /debug/sync-status reports dirty/diverged.
         # AUTH_TOKEN gates RPC + debug (gRPC health stays open for the
-        # probe): this sidecar is published at rill-snapshot.customer-<slug>
-        # (ingressroute-snapshot.yaml) so central's snapshot proxy can
-        # trigger a save on Console Save; the token is minted by the seed
-        # Job and deposited to central.
+        # probe). The callers are on the box: workspace-api triggers a save
+        # on Console Save through the rill-snapshot Service
+        # (`rillSnapshotURL`), rill-deploy-shim on Rill's Deploy button.
+        # Both read the token from Secret rill-snapshot-auth, minted by the
+        # seed Job.
         - name: snapshot
           image: {{ .Values.sidecarImage }}
           args: ["serve"]

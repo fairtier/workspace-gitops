@@ -136,8 +136,10 @@ git:
   branch: main
   syncInterval: 1m
   # Background save. On-demand saves come from the Console Save button:
-  # The central FairTier API proxies TriggerSnapshot to the published rill-snapshot
-  # endpoint (bearer-gated, see ingressroute-snapshot.yaml + seed step 5).
+  # the box's own workspace-api calls TriggerSnapshot in-cluster at
+  # rill-snapshot:8484 (`rillSnapshotURL` in charts/workspace-api), with the
+  # bearer from Secret rill-snapshot-auth (minted by seed step 5). Rill's
+  # own Deploy button reaches the same RPC through rill-deploy-shim.
   autosaveInterval: 5m
 
 # Requests track measured usage (~58Mi / 3m steady on a box). The 1Gi limit
