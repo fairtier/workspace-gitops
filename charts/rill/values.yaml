@@ -70,7 +70,7 @@ oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af5
 # clean rollback.
 deployShim:
   enabled: true
-  image: ghcr.io/fairtier/rill-deploy-shim:0.0.7
+  image: ghcr.io/fairtier/rill-deploy-shim:0.0.8  # 0.0.8: POST /__ft/deploy refuses cross-origin requests (security audit 2026-12-19); 0.0.7 is the rollback
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed project persistence (SNAPSHOT_BACKEND=git): restore init
