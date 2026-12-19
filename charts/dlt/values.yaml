@@ -294,7 +294,13 @@ baseDomain: "fairtier.com"
 # may name the system CA bundle) and a local path in any other non-credential
 # parameter. A pipeline using one fails with "reads a file on the worker" or
 # "names a file on the worker". No new setting; 0.24.3 is a clean rollback.
-image: ghcr.io/fairtier/dlt-worker:0.25.0
+# 0.25.1 is the 2026-12-19 security audit: PG* variables are taken out of the
+# environment at startup (libpq no longer fills the worker's own DB password into
+# a user's sql_database connection string), filesystem bucket_url schemes are
+# allow-listed (no file://), git clone takes `--` and https-only repo URLs (or
+# TRANSFORM_REPO_URL), wider credential scrubbing, UUID-only pipeline file ids,
+# no writes through symlinked dbt files. No chart change; 0.25.0 is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.25.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
