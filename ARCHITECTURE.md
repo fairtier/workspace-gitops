@@ -700,6 +700,19 @@ an explicit `Certificate` for the IngressRoute). Deliberately **no wildcard
 DNS-01** — a wildcard would need a DNS-provider API token on every box, and
 the point of HTTP-01 here is that no such token exists to leak.
 
+Every HTTPS response carries `Strict-Transport-Security: max-age=31536000`,
+`X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`, from one
+Traefik `Middleware` on the `websecure` entrypoint
+([security-headers.yaml](./charts/traefik/templates/security-headers.yaml)),
+so no Ingress or IngressRoute can leave them out; plain HTTP is redirected
+before routing, as before. Traefik sets them over whatever the app sent. No
+`Content-Security-Policy`: one policy for Console, Casdoor, Gitea, Rill and the
+APIs would have to be proven against each, and a wrong one breaks sign-in.
+HSTS is per hostname (no `includeSubDomains`, no preload), so turning it off
+means a year in which browsers that saw it still refuse `http://`. If the
+`Middleware` is missing while Traefik refers to it, every route on 443 fails;
+the traefik Application does not prune, so a rollback leaves it in place.
+
 ## cloud-init secret/config contract (`fairtier-system`)
 
 No secret is ever committed to git. The manifests reference these by fixed
