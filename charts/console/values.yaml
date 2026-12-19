@@ -139,7 +139,7 @@ baseDomain: "fairtier.com"
 # 0.41.0). New transformations default to marts, and the inline model goes to
 # models/marts/. Against 0.40.0 the field is simply ignored; 0.16.1 is a clean
 # rollback.
-image: "ghcr.io/fairtier/console:0.18.0"
+image: "ghcr.io/fairtier/console:0.19.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
