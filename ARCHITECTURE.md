@@ -1146,8 +1146,8 @@ window) and the box pulls it within `syncInterval` (5m), clean-tree only.
 Conflict policy and recovery are identical to Rill's
 ([runbook](#rill-project-git-sync)); use `claimName: state-dlt-worker-0` and
 mount path `/dlt-state` in the git-fix pod, and check
-`dlt-snapshot:8484/debug/sync-status` through `kubectl port-forward
-pod/dlt-worker-0 8484` (no other pod [reaches the worker](#ingress-policies)).
+`dlt-snapshot:8484/debug/sync-status` through `kubectl -n fairtier-system
+port-forward pod/dlt-worker-0 8484` (no other pod [reaches the worker](#ingress-policies)).
 
 ## dbt's access to the catalog
 
