@@ -675,7 +675,9 @@ record `*.customer-<slug>.<baseDomain>` → VM IPv4, managed by Terraform
 - `rill.customer-<slug>.<baseDomain>` → oauth2-proxy `:4180` → Rill `:9009`
   (Ingress; Rill's local mode has no auth of its own, so the Ingress backend
   is always the oauth2-proxy — Casdoor OIDC, the Traefik-world replacement
-  for the shared path's Envoy SecurityPolicy)
+  for the shared path's Envoy SecurityPolicy). Both proxies' cookies carry
+  the `__Host-` prefix (`__Host-_rill_oauth2`, `__Host-_rill_view_oauth2`), so
+  no other host under the same site can set or overwrite them
 - `dashboards.customer-<slug>.<baseDomain>` → viewer oauth2-proxy `:4180` →
   Rill viewer `:9009` (Ingress; the read-only `rill start --preview`
   instance — same Casdoor `rill` client, second redirect URI registered by

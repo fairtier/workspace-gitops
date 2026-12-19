@@ -52,7 +52,8 @@ spec:
             - --upstream=http://rill-viewer:9009
             - --skip-provider-button=true
             - --cookie-secure=true
-            - --cookie-name=_rill_view_oauth2
+            # __Host- for the same reason as the editor's (oauth2-proxy.yaml).
+            - --cookie-name=__Host-_rill_view_oauth2
             # Behind Traefik TLS termination — trust X-Forwarded-*.
             - --reverse-proxy=true
           env:

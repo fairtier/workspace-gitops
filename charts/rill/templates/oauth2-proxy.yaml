@@ -63,7 +63,15 @@ spec:
             {{- end }}
             - --skip-provider-button=true
             - --cookie-secure=true
-            - --cookie-name=_rill_oauth2
+            # __Host-: the browser accepts the cookie only from this exact host,
+            # over HTTPS, for Path=/ and with no Domain, so no other
+            # *.customer-<slug> or *.<baseDomain> host can set or overwrite it
+            # (a same-site page could plant a session cookie of its choosing
+            # for a name without the prefix). Renaming signs everyone out once;
+            # the old cookie is ignored until it expires. Verified on v7.15.6:
+            # the CSRF cookie becomes __Host-_rill_oauth2_csrf, Path=/,
+            # Secure, no Domain.
+            - --cookie-name=__Host-_rill_oauth2
             # Behind Traefik TLS termination — trust X-Forwarded-*.
             - --reverse-proxy=true
           env:
