@@ -149,7 +149,15 @@ image:
   # column), GetTables types match query types, and catalog/schema SqlInfo is
   # advertised. Same DuckDB 2.0.1; no schema change. 0.5.3 + chart 0.0.13 is
   # the rollback.
-  tag: "0.5.4"
+  #
+  # 0.5.5, with chart 0.0.15, is the 2026-12-19 security audit: the read-only
+  # plane refuses anything DuckDB parses as more than one statement (a \r in a
+  # comment smuggled a second statement past the old check), the server refuses
+  # to start with no auth backend unless auth.disabled is set, parameter uploads
+  # are capped (100k rows / 16 MiB), streaming goroutines recover panics, and the
+  # S3 secret uses TLS by default. Boxes set auth.existingSecret, so no value
+  # changes. No schema change. 0.5.4 + chart 0.0.14 is the rollback.
+  tag: "0.5.5"
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
