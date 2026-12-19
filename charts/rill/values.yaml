@@ -32,15 +32,15 @@ baseDomain: "fairtier.com"
 # the cloud-init R2 credentials already in fairtier-system.
 #
 # No :latest.
-image: rilldata/rill:v0.92.2
+image: rilldata/rill:v0.92.2@sha256:e2e70269eabceffa9813f1969dc91cb8a6b64d05902ac5cc4aaf48cce513fa12
 # Copies the ConfigMap project files onto the PVC (shared-path pattern), and
 # stages its static busybox for the catalog gate — the rill image has no
 # curl/wget.
-copyImage: busybox:1.38
+copyImage: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
 # OIDC gate in front of Rill (`rill start` has no auth of its own; the
 # shared path used an Envoy SecurityPolicy — Traefik OSS has no OIDC
 # filter, so the box fronts Rill with oauth2-proxy instead).
-oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
 # Deploy-button interceptor proxy. Sits between oauth2-proxy and rill:9009;
 # when enabled, oauth2-proxy's --upstream points at it (else straight at
 # rill:9009). Source + build live in their own GitHub repo

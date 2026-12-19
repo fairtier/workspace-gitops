@@ -117,7 +117,7 @@ spec:
             limits: {cpu: 200m, memory: 128Mi}
       containers:
         - name: role
-          image: postgres:17.12-alpine
+          image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
           command:
             - /bin/sh
             - -c

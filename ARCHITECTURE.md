@@ -282,7 +282,14 @@ everything in parallel.
 
 Version pins and their sources are recorded in
 [charts/root/values.yaml](./charts/root/values.yaml) (chart versions) and the component
-values files (image tags). **Pin everything; no `:latest`.**
+values files (image tags). **Pin everything; no `:latest`.** Images from
+outside FairTier are pinned by tag *and* digest (`image:tag@sha256:…`, the
+multi-arch index's digest from `docker buildx imagetools inspect`), so a
+re-pushed tag cannot change what a box runs; a bump changes both. Not yet:
+Lakekeeper's and Argo CD's images (their charts build the reference and its
+labels from the tag), Traefik (k3s owns it; it moves with `k3sVersion`), the
+Better Stack collector (off), and `ghcr.io/fairtier/*`, which are tagged by
+this project's own release workflows.
 
 ### Namespaces
 

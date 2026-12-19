@@ -223,7 +223,7 @@ catalog:
     enabled: false
   extraInitContainers:
     - name: stage-tools
-      image: &busybox busybox:1.38-musl
+      image: &busybox busybox:1.38-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
       command: &stageTools ["/bin/cp", "/bin/busybox", "/tools/busybox"]
       # Pod-level runAsNonRoot needs a numeric uid here: this image's USER is
       # root, and extraInitContainers do not inherit containerSecurityContext
