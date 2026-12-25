@@ -344,7 +344,12 @@ baseDomain: "fairtier.com"
 # sqlalchemy or pyarrow; new sql_database pipelines get pyarrow; an update that
 # leaves backend out keeps the stored one (0.48.1). Needs dlt-worker >= 0.27.0,
 # which reads backend. No migration, so rollback to 0.47.0 is clean.
-image: ghcr.io/fairtier/workspace-api:0.48.1
+# 0.49.0: each pipeline gets a dlt_name fixed at creation (migration 000013;
+# existing pipelines keep their display name when dlt accepts it, new ones get
+# pipeline_<id hex>), written into the pipeline file, so a rename keeps dlt
+# state. Needs dlt-worker >= 0.28.0. Rollback to 0.48.1 crosses 000013 down:
+# safe only if no pipeline was created or renamed since.
+image: ghcr.io/fairtier/workspace-api:0.49.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
