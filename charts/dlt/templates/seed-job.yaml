@@ -174,6 +174,9 @@ spec:
                 local secret=$1 name=$2 scope=$3 repo=$4 exists user token code
                 if secret_absent "$secret"; then
                   exists=false
+                  # A deleted Secret: the bot's token of this name, deleted
+                  # below, may be the one a running worker holds.
+                  restart_worker=true
                 else
                   exists=true
                   user=$(kubectl get secret "$secret" -o jsonpath='{.data.username}' | base64 -d)
@@ -526,8 +529,8 @@ spec:
               ensure_token pipelines-git pipelines-worker read:repository pipelines
 
               # A token replaced because Gitea refused it (a restore, a Gitea
-              # database emptied in place), or because it was the admin's under
-              # the bot's name, reaches the worker only when it
+              # database emptied in place), because it was the admin's under
+              # the bot's name, or because its Secret was deleted, reaches the worker only when it
               # starts, and nothing in its pod template changed. Deleting the
               # pod, rather than a rollout restart, leaves the StatefulSet as
               # Argo CD applied it. Not after a move from the admin's tokens:

@@ -567,9 +567,9 @@ admin's.
 **Rolling back** (an earlier commit): the earlier seed keeps whatever token
 a Secret holds, so the worker stays on the bot's tokens, which keep working.
 Nothing needs the admin's back. When the seed has to replace a bot token
-Gitea refuses (a restore, Gitea's database emptied in place), it deletes the
-worker's pod so that it starts with the new one. A deleted Secret is minted
-again but not restarted onto: restart the worker after the sync.
+(Gitea refuses it after a restore or with its database emptied in place, or
+its Secret was deleted), it deletes the worker's pod so that it starts with
+the new one.
 
 <a id="who-may-call-openfga"></a>
 #### Who may call OpenFGA
