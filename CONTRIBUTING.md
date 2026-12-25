@@ -3,17 +3,14 @@
 Thanks for your interest. Please read this first, because this repository does
 not work the way most do.
 
-## Pull requests are not merged here
+## Outside pull requests are not merged
 
-This tree is extracted from a private monorepo that holds the control plane,
-the Terraform that provisions machines, and the operational history. Changes
-are made there and published here. Merging a pull request in this repository
-would put the two trees out of step in a way a running workspace would discover
-at sync time — which is the one failure mode this whole design exists to
-prevent.
+This repository is where the tree is maintained: the maintainers' own changes
+land here as pull requests to `master`. Pull requests from outside are not
+merged, for now.
 
 **Issues and discussion are very welcome.** So is a patch attached to an issue:
-we will apply it upstream and credit you. What we cannot do is merge it here.
+a maintainer will apply it in a pull request of their own and credit you.
 
 If you run a fork of this tree — which is a supported thing to do, see
 [ARCHITECTURE.md](./ARCHITECTURE.md) — you own your fork's merges, and

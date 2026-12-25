@@ -7,13 +7,15 @@ credential. That is the whole reason it is public, and it is what closes the
 standing problem of a deploy token living in cloud-init on every box: a public
 repo needs no token, so there is no token to leak or rotate.
 
-## What this is not
+## Where changes are made
 
-**It is not a place to send patches.** This tree is extracted from a private
-monorepo that holds the control plane, the Terraform that provisions boxes, and
-the operational history. Changes are made there. Issues and discussion are
-welcome; pull requests will not be merged, because merging one here would put
-the two trees out of step in a way a box would discover at sync time.
+**Here.** This repository is the source of the tree, not a copy of one: changes
+land as pull requests to `master`, and the history in this repository is the
+whole history of the tree since it was published. Merging is publishing, not
+deploying. A machine runs the commit it is pinned to, and moves only when its
+own operator, or the on-box release agent, moves the pin
+([ARCHITECTURE.md § Fleet rollout](./ARCHITECTURE.md#fleet-rollout)).
+How outside contributions are handled is in [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## Where the images come from
 
@@ -33,15 +35,18 @@ own public repositories:
 The DuckFlight chart itself is an OCI chart, `ghcr.io/fairtier/charts/duckflight`,
 published from the same repository as its image.
 
-Everything else is upstream (cert-manager, Traefik, ArgoCD, Casdoor, OpenFGA,
-Lakekeeper, Rill, Alloy).
+Everything else is upstream: k3s and its bundled Traefik, Argo CD,
+cert-manager, Casdoor, OpenFGA, Lakekeeper, Gitea, PostgreSQL and
+`postgres_exporter`, Rill, oauth2-proxy, Grafana Alloy, the Better Stack
+collector (pinned, not deployed), rancher's system-upgrade-controller,
+`migrate/migrate`, rclone, busybox, and `alpine/k8s` for the hook Jobs.
 
 ## Two conventions worth knowing before you read the comments
 
 **The comments carry the reasoning; they do not cite where it is written
 down.** These charts explain their own values — why a threshold is 8 MiB and
 not 32, why a request exists at all, what incident a limit came out of. The
-design documents that argue those decisions live in the private monorepo, and
+design documents that argue those decisions live in a private repository, and
 this tree does not name them, or any other file in it. A path into a repository
 you cannot open is not a citation, it is a map of somebody else's directory
 tree; the reasoning is worth publishing, the filenames are not. So where a
@@ -52,4 +57,5 @@ comment would have pointed at a document, it states the conclusion instead.
 would describe one box's stored data — object counts, warehouse size, backlog
 volumes — are kept out. Every box on the fleet syncs this tree, so anything
 written here is read by every customer. The engineering conclusion travels;
-whose data produced it does not. A CI guard in the monorepo enforces this.
+whose data produced it does not. No CI job checks this; review does, so a
+pull request that names a machine is sent back.

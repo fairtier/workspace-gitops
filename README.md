@@ -52,8 +52,7 @@ do and do not cite, and why no machine is named in them.
 
 ## Contributing
 
-[CONTRIBUTING.md](./CONTRIBUTING.md) — issues yes, pull requests no, and the
-reason is mechanical rather than unfriendly.
+[CONTRIBUTING.md](./CONTRIBUTING.md) — issues yes, outside pull requests no.
 
 ## License
 
