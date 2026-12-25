@@ -74,6 +74,10 @@ spec:
             # into every token. Same split rill and duckflight use.
             - name: AUTH_JWKS_URL
               value: "http://casdoor:8000/.well-known/jwks"
+            # The ftw_ token owner check (0.46.0) asks the same Casdoor
+            # in-cluster, for the same hairpin reason.
+            - name: WORKSPACE_CASDOOR_DIAL_URL
+              value: "http://casdoor:8000"
             - name: WORKSPACE_LAKEKEEPER_WAREHOUSE
               value: {{ .Values.warehouse | quote }}
             # WORKSPACE_LAKEKEEPER_URL / _DUCKFLIGHT_URL are left at their
