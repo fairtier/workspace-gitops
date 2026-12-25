@@ -159,7 +159,9 @@ baseDomain: "fairtier.com"
 # 0.29.0: connection and warehouse names (name in files / in the catalog) and
 # rename. Needs workspace-api >= 0.61.0. 0.28.0 is the rollback.
 # 0.29.1: dependency patches only (vue, pinia, vue-tsc). 0.29.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.29.1"
+# 0.30.0: sends the version it read and shows the conflict. 0.29.1 is the
+# rollback.
+image: "ghcr.io/fairtier/console:0.30.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
