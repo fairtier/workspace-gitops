@@ -39,7 +39,7 @@ Everything else is upstream: k3s and its bundled Traefik, Argo CD,
 cert-manager, Casdoor, OpenFGA, Lakekeeper, Gitea, PostgreSQL and
 `postgres_exporter`, Rill, oauth2-proxy, Grafana Alloy, the Better Stack
 collector (pinned, not deployed), rancher's system-upgrade-controller,
-`migrate/migrate`, rclone, and `alpine/k8s` for the hook Jobs.
+`migrate/migrate`, rclone, busybox, and `alpine/k8s` for the hook Jobs.
 
 ## Two conventions worth knowing before you read the comments
 
