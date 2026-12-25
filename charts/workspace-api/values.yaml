@@ -380,7 +380,10 @@ baseDomain: "fairtier.com"
 # deletes it, mass-deletion guard per repo); a delete that would leave a
 # reference dangling is refused (API and git); sync adopts before converge
 # (migration 000019). Rollback below 0.57.0 crosses 000019 down.
-image: ghcr.io/fairtier/workspace-api:0.57.0
+# 0.58.0: a refused in-use delete carries a structured InUse detail; read-only
+# List*Dependants RPCs; deletion_refused tells a held deletion from an in-use
+# one; the worker poll serves dlt_name. No migration; 0.57.0 is the rollback.
+image: ghcr.io/fairtier/workspace-api:0.58.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
