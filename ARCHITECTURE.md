@@ -1550,11 +1550,13 @@ client secret, writes it into the Secret, restarts `statefulset/dlt-worker` and
 `deployment/workspace-api` (the CronJobs read the Secret at each start) and sets the
 annotation. The new value is kept in the Secret (`next`) before Casdoor gets it, so a seed
 that stops in between finishes when it runs again; everything goes on with the old value
-until Casdoor has the new one. While Casdoor is up, any failure of the rotation fails the
+until Casdoor has the new one. Once Casdoor may have the new value, any failure fails the
 Job, so that it and Argo CD's sync retry run again (a sync that succeeded would not come
-back until the casdoor chart changes). If Casdoor isn't serving during that sync, the
-rotation waits for the next sync of the casdoor Application: start one in Argo CD, or it
-comes with the next change to the chart. Nothing is printed but statuses. A machine whose client
+back until the casdoor chart changes). A rotation that can't start (Casdoor not serving,
+no admin session, no application `dlt-worker`, a Secret Casdoor already refuses) only
+warns, so that it doesn't hold back the chart's later waves, Casdoor's own Deployment
+among them; it waits for the next sync of the casdoor Application: start one in Argo CD,
+or it comes with the next change to the chart. Nothing is printed but statuses. A machine whose client
 the seed creates counts as rotated. To rotate again, set a new value (a date) and move
 the pin; empty never rotates.
 
@@ -1571,8 +1573,8 @@ the pin; empty never rotates.
   `dlt-oidc rotated (<value>): the new secret works, the old one is refused`, later syncs
   `dlt-oidc: rotation <value> in place` (with a `WARNING:` if Casdoor refuses the
   Secret's value then); afterwards a pipeline runs and the next `box-secrets` job
-  succeeds. A failed rotation leaves `WARNING:` and `FATAL:` lines and a failed seed Job,
-  which retries.
+  succeeds. A rotation that didn't start leaves `WARNING: ... not started`; one that stopped
+  halfway leaves `FATAL:` and a failed seed Job, which retries.
 
 Tested on a local Casdoor 4.29.0: rotation, the old secret refused, a stop before and after
 Casdoor's change (the second fails the Job, and the rerun finishes), a second rotation, and
