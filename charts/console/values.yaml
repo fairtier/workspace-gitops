@@ -156,7 +156,9 @@ baseDomain: "fairtier.com"
 # 0.27.0: dependants come from the server (no client copy of the rules).
 # Degrades gracefully on an older workspace-api. 0.26.0 is the rollback.
 # 0.28.0: "Needs connection" badge and notice. 0.27.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.28.0"
+# 0.29.0: connection and warehouse names (name in files / in the catalog) and
+# rename. Needs workspace-api >= 0.61.0. 0.28.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.29.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
