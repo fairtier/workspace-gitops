@@ -330,7 +330,11 @@ baseDomain: "fairtier.com"
 # Needs workspace-api >= 0.50.0, which serves the binding: a worker ahead of it
 # refuses every such pipeline with credentials. No chart change; 0.30.0 is the
 # rollback.
-image: ghcr.io/fairtier/dlt-worker:0.31.0
+# 0.32.0 (workspace as code, step 1, release A): pipelines are keyed by file
+# stem; `id:` optional; scheduler.json kept under name and id and reconciled
+# from the files' ids before any prune. Works against workspace-api 0.50 and
+# 0.51. No chart change; 0.31.0 is the rollback (it finds its id-keyed state).
+image: ghcr.io/fairtier/dlt-worker:0.32.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
