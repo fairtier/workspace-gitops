@@ -341,7 +341,9 @@ baseDomain: "fairtier.com"
 # its dlt name matches the poll's dlt_name; scheduler state keyed dlt/<name>,
 # old entries moved before pruning. Works against workspace-api 0.58.0. 0.33.0
 # is the rollback (files without id: fire at most once during an outage).
-image: ghcr.io/fairtier/dlt-worker:0.34.0
+# 0.34.1: dependency patches only (pyyaml 6.0.5 CVE fix, google-auth,
+# opentelemetry). 0.34.0 is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.34.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
@@ -370,7 +372,8 @@ seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8
 # remote no longer fails restore, and fetch prunes. 0.3.6 is a clean rollback
 # (it ignores the marker).
 # 0.5.1: # golang.org/x/net 0.65.0 (GO-2026-7051, CPU on IDN hostnames). Image only.
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.5.1
+# snapshot-sidecar 0.5.2: aws-sdk-go-v2 patches only. 0.5.1 is the rollback.
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.5.2
 
 # Lakekeeper warehouse dlt writes to — box convention, same as DuckFlight and
 # Rill (charts/duckflight/values.yaml iceberg.warehouse).
