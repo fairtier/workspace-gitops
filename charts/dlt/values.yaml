@@ -319,7 +319,12 @@ baseDomain: "fairtier.com"
 # (a 65-column table was OOM-killed at dlt's 50,000-row chunks; now fits 640Mi on
 # both backends); source_config.chunk_size is a cap, lowered with a warning when
 # it can't fit. No chart change; 0.28.0 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.29.0
+# 0.30.0 adds `python -m dlt_worker.probes dbt-isolation`: run with kubectl exec
+# in the dlt-worker container, it builds a dbt project where transformations
+# build and prints, as statuses only, whether that build read the worker's
+# secrets (ARCHITECTURE.md#dbt-run-pods). No chart change; 0.29.0 is the
+# rollback.
+image: ghcr.io/fairtier/dlt-worker:0.30.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
@@ -539,9 +544,9 @@ dbtDuckdbMemoryLimit: 192MB
 transformationRun:
   timeoutSeconds: 7200
 
-# The container dbt runs in, apart from the worker's files and most of its
-# secrets; it still gets the worker's client dlt-oidc until catalogIdentity is
-# on (see there). Needs dlt-worker
+# The container dbt runs in with dbtRun.mode container, apart from the worker's
+# files and secrets; with catalogIdentity off it gets the worker's client
+# dlt-oidc (see there). Needs dlt-worker
 # with dlt_worker.dbt_runner. `false` runs dbt inside the worker container
 # again, where a project can read the age key and the source credentials.
 dbtContainer:
@@ -564,9 +569,14 @@ dbtContainer:
       memory: 576Mi
   # dbt's own way into the catalog: the token of a ServiceAccount that may do
   # nothing else, in place of the worker's OAuth client (templates/
-  # dbt-identity.yaml). Off until `image` has DBT_CATALOG_TOKEN_FILE: an older
-  # one doesn't read it and every dbt run fails. With it on there is no
-  # fallback; a run without a grant fails and says so.
+  # dbt-identity.yaml). With it on there is no fallback; a run without a grant
+  # fails and says so. Needs dlt-worker 0.21.0 or newer.
+  #
+  # On since 2026-12-25. With dbtRun.mode pod it changes nothing: a run pod
+  # always gets its own token and never the client. It decides what dbt gets
+  # after a switch back to mode container: with it on, the token of dlt-dbt;
+  # off, the client dlt-oidc, which a project can read and act as the worker
+  # with (rotate dlt-oidc after every such switch).
   #
   # dbt then gets describe and select on the warehouse, so it reads every
   # table, and writes only through the Lakekeeper role `transformations`:
@@ -574,7 +584,7 @@ dbtContainer:
   # workspace-api creates and grants. The grant job makes dbt's account the
   # role's only member (ARCHITECTURE.md#dbts-access-to-the-catalog).
   catalogIdentity:
-    enabled: false
+    enabled: true
     # Empty: lakekeeper.<namespace>.svc, which charts/root/templates/
     # lakekeeper.yaml gives Lakekeeper. Set it only together with that, and
     # never to an audience the Kubernetes API accepts (rendering refuses the
