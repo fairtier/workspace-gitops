@@ -300,7 +300,11 @@ baseDomain: "fairtier.com"
 # allow-listed (no file://), git clone takes `--` and https-only repo URLs (or
 # TRANSFORM_REPO_URL), wider credential scrubbing, UUID-only pipeline file ids,
 # no writes through symlinked dbt files. No chart change; 0.25.0 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.25.1
+# 0.26.0 loads a package's tables one at a time (dlt load.workers = 1; 3 tables x
+# 1M rows were OOM-killed at 640Mi with dlt's default 20) and moves to dlt 1.34;
+# schema evolution keeps existing required columns required and makes only new
+# fields nullable. No chart change; 0.25.1 is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.26.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
