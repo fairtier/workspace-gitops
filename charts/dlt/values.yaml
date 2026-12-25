@@ -324,7 +324,13 @@ baseDomain: "fairtier.com"
 # build and prints, as statuses only, whether that build read the worker's
 # secrets (ARCHITECTURE.md#dbt-run-pods). No chart change; 0.29.0 is the
 # rollback.
-image: ghcr.io/fairtier/dlt-worker:0.30.0
+# 0.31.0: refuses a filesystem or duckdb run whose definition sends the
+# credentials anywhere but the destination they were saved for (README "Where a
+# credential may go"); a file_glob with a leading /, .. or a URL is refused.
+# Needs workspace-api >= 0.50.0, which serves the binding: a worker ahead of it
+# refuses every such pipeline with credentials. No chart change; 0.30.0 is the
+# rollback.
+image: ghcr.io/fairtier/dlt-worker:0.31.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
