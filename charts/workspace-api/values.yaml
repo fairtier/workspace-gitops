@@ -373,7 +373,14 @@ baseDomain: "fairtier.com"
 # 0.55.0: transformations and workflows get an immutable slug from their file
 # stem and a display_name (migration 000018). Rollback below 0.55.0 runs the
 # 000018 down migration first, and below 0.54.0 also 000017.
-image: ghcr.io/fairtier/workspace-api:0.55.0
+# 0.55.1: an adopted repo edit keeps the stored credentials (it wrote an
+# encrypted empty value since 0.x adopt shipped). 0.56.0: a run report names its
+# pipeline by id or dlt_name, never by slug alone. 0.57.0: git deletions
+# propagate (a missing pipeline file archives it, a missing transformation file
+# deletes it, mass-deletion guard per repo); a delete that would leave a
+# reference dangling is refused (API and git); sync adopts before converge
+# (migration 000019). Rollback below 0.57.0 crosses 000019 down.
+image: ghcr.io/fairtier/workspace-api:0.57.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
