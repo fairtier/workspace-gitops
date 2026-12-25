@@ -340,7 +340,11 @@ baseDomain: "fairtier.com"
 # TRANSFORMATION_RUN_TIMEOUT_SECONDS plus 1h grace (3h at the default, from
 # charts/root transformationRun) and raises the usual "transformation failed"
 # notification. No migration, so rollback to 0.46.0 is clean.
-image: ghcr.io/fairtier/workspace-api:0.47.0
+# 0.48.x (merge-at-real-size PR 5): sql_database source_config.backend must be
+# sqlalchemy or pyarrow; new sql_database pipelines get pyarrow; an update that
+# leaves backend out keeps the stored one (0.48.1). Needs dlt-worker >= 0.27.0,
+# which reads backend. No migration, so rollback to 0.47.0 is clean.
+image: ghcr.io/fairtier/workspace-api:0.48.1
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
