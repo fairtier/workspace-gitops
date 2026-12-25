@@ -157,7 +157,24 @@ image:
   # are capped (100k rows / 16 MiB), streaming goroutines recover panics, and the
   # S3 secret uses TLS by default. Boxes set auth.existingSecret, so no value
   # changes. No schema change. 0.5.4 + chart 0.0.14 is the rollback.
-  tag: "0.5.5"
+  #
+  # 0.5.6, with chart 0.0.16: rate limits run after authentication, per
+  # principal, plus a failed-password-login limit per client address and user
+  # name (audit 2026-12-19). No schema change. 0.5.5 + chart 0.0.15 is the
+  # rollback.
+  tag: "0.5.6"
+
+# Rate limits (chart 0.0.16). Per-principal limit stays at the server default
+# (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's
+# one static token, and a workspace's whole Console fits in that.
+# The failed-login limit is off on a box: every client arrives through Traefik,
+# so without real client addresses all logins share one bucket and one wrong
+# password a second would lock every Excel/Power BI login out of the box. The
+# box's Basic password is 32 random characters, so the limit would add only
+# that lockout. A self-hosted install with chosen passwords keeps the server
+# default and sets rateLimit.trustedProxies to its proxy (duckflight README).
+rateLimit:
+  authFailureRps: 0
 
 # No extras image: the mandatory extensions (iceberg, avro, httpfs) are baked
 # into the server image itself, and since chart 0.0.7 an unset extensions.image
