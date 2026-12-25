@@ -310,7 +310,12 @@ baseDomain: "fairtier.com"
 # iceberg-maintenance >= 0.13.0 (dead-delete exemption). sql_database honours
 # source_config.backend. No chart change; 0.26.0 is the rollback, which brings
 # back the backend mismatch for pyarrow pipelines.
-image: ghcr.io/fairtier/dlt-worker:0.27.0
+# 0.28.0 runs a pipeline under the `dlt_name` from its file (workspace-api >=
+# 0.49.0 writes it; without it, the display name when dlt accepts it, as before,
+# else pipeline_<id hex>), and the nested-merge guard no longer builds a schema
+# from a name dlt refuses (merge pipelines with hyphens/spaces failed every run).
+# Deploy before workspace-api 0.49.0. No chart change; 0.27.0 is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.28.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
