@@ -343,7 +343,11 @@ baseDomain: "fairtier.com"
 # is the rollback (files without id: fire at most once during an outage).
 # 0.34.1: dependency patches only (pyyaml 6.0.5 CVE fix, google-auth,
 # opentelemetry). 0.34.0 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.34.1
+# 0.35.0: final run reports are kept on the worker's volume
+# (/dlt-state/..run-reports, git-ignored) until delivered, and resent after an
+# outage; the stale sweep now reports what it fails. 0.34.1 is the rollback
+# (it ignores ..run-reports).
+image: ghcr.io/fairtier/dlt-worker:0.35.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
