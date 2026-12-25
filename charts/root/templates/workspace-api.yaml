@@ -43,6 +43,11 @@ spec:
           value: "{{ .Values.pipelineRun.maxRetries }}"
         - name: pipelineRun.retryBaseDelaySeconds
           value: "{{ .Values.pipelineRun.retryBaseDelaySeconds }}"
+        # The dlt-worker's dbt-run limit, so the transformation stuck-run
+        # sweep waits it out — one value, both Applications (root values.yaml
+        # transformationRun).
+        - name: transformationRun.timeoutSeconds
+          value: "{{ .Values.transformationRun.timeoutSeconds }}"
         - name: mcp.enabled
           value: "{{ .Values.mcpEnabled | default false }}"
   destination:

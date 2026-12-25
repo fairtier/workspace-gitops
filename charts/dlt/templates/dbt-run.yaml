@@ -1,6 +1,6 @@
 {{- if eq .Values.dbtRun.mode "pod" }}
-{{- if le (int .Values.transformationRunTimeoutSeconds) 0 }}
-{{- fail "dbtRun.mode pod needs transformationRunTimeoutSeconds > 0: a run pod's catalog token has to end" }}
+{{- if le (int .Values.transformationRun.timeoutSeconds) 0 }}
+{{- fail "dbtRun.mode pod needs transformationRun.timeoutSeconds > 0: a run pod's catalog token has to end" }}
 {{- end }}
 {{- $ns := "fairtier-transform" }}
 {{- $tag := regexReplaceAll "@.*$" (regexReplaceAll "^.*:" (regexReplaceAll "@sha256:.*$" .Values.image "") "") "" }}

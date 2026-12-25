@@ -424,6 +424,13 @@ spec:
               value: {{ $run.maxRetries | quote }}
             - name: PIPELINE_RETRY_BASE_DELAY
               value: {{ $run.retryBaseDelaySeconds | quote }}
+            # The transformation stuck-run sweep (>= 0.47.0), the same way:
+            # the worker's dbt-run limit from charts/root transformationRun,
+            # plus 1h grace, 3h at the default. The worker does not retry dbt.
+            # TRANSFORMATION_RUN_STUCK_TIMEOUT could only lengthen it, so it is
+            # not set (older images ignore both).
+            - name: TRANSFORMATION_RUN_TIMEOUT_SECONDS
+              value: {{ .Values.transformationRun.timeoutSeconds | quote }}
             # The box's own Console origin always leads the list. Order is
             # load-bearing: the FIRST origin is also where the Google OAuth
             # popup postMessages its result (firstCORSOrigin →

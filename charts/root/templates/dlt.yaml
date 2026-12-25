@@ -38,6 +38,11 @@ spec:
           value: "{{ .Values.pipelineRun.maxRetries }}"
         - name: pipelineRun.retryBaseDelaySeconds
           value: "{{ .Values.pipelineRun.retryBaseDelaySeconds }}"
+        # The dbt-run limit shared with workspace-api's transformation
+        # stuck-run sweep — one value, both Applications (root values.yaml
+        # transformationRun).
+        - name: transformationRun.timeoutSeconds
+          value: "{{ .Values.transformationRun.timeoutSeconds }}"
   destination:
     server: https://kubernetes.default.svc
     namespace: "{{ .Values.stackNamespace }}"

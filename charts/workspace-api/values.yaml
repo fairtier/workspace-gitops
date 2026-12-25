@@ -335,7 +335,12 @@ baseDomain: "fairtier.com"
 # isAdmin) can list and revoke every token. Migration 000012 (additive:
 # revoked_reason column + index); rollback to 0.45.0 is safe, the column is
 # ignored.
-image: ghcr.io/fairtier/workspace-api:0.46.0
+# 0.47.0 adds a transformation stuck-run sweep: a dbt run left 'running' by a
+# worker that was interrupted or lost contact is failed after the worker's
+# TRANSFORMATION_RUN_TIMEOUT_SECONDS plus 1h grace (3h at the default, from
+# charts/root transformationRun) and raises the usual "transformation failed"
+# notification. No migration, so rollback to 0.46.0 is clean.
+image: ghcr.io/fairtier/workspace-api:0.47.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
@@ -419,6 +424,11 @@ pipelineRun:
   timeoutSeconds: 21600
   maxRetries: 2
   retryBaseDelaySeconds: 30
+
+# The worker's dbt-run limit, the same way: a default only, set on a box from
+# charts/root (values.yaml transformationRun). Override it there, never here.
+transformationRun:
+  timeoutSeconds: 7200
 
 # EXTRA browser origins allowed to call this API, appended after the box's
 # own Console origin (console.customer-<slug>.<baseDomain>), which the

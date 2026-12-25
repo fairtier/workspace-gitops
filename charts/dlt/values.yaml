@@ -515,9 +515,14 @@ resources:
 # run before trusting the 605MB projection.
 dbtDuckdbMemoryLimit: 192MB
 
-# Longest time one dbt run may take. The same as the worker's own default; set
-# here because dbt's catalog token has to outlast it (dbtContainer.catalogIdentity).
-transformationRunTimeoutSeconds: 7200
+# Longest time one dbt run may take (worker TRANSFORMATION_RUN_TIMEOUT_SECONDS).
+# Default only, the worker's own: on a box it arrives as a helm parameter from
+# charts/root (values.yaml transformationRun), the one place that feeds both
+# the dlt-worker and workspace-api's transformation stuck-run sweep. Override
+# it there, never here, or the two drift apart. dbt's catalog token has to
+# outlast it (dbtContainer.catalogIdentity).
+transformationRun:
+  timeoutSeconds: 7200
 
 # The container dbt runs in, apart from the worker's files and most of its
 # secrets; it still gets the worker's client dlt-oidc until catalogIdentity is
@@ -562,7 +567,7 @@ dbtContainer:
     audience: ""
     # A run keeps the token it started with. The kubelet renews at 80%, so a run
     # gets at least a fifth of this: 2 h 24 min, less a minute or two. Rendering
-    # fails if that doesn't cover transformationRunTimeoutSeconds.
+    # fails if that doesn't cover transformationRun.timeoutSeconds.
     tokenSeconds: 43200
     # The grant job: a Sync hook, and this. It holds the catalog's administrator.
     schedule: "40 4 * * *"
