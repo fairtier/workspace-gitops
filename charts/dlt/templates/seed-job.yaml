@@ -5,19 +5,23 @@
 # audience list. This Job owns the Gitea side of the state sync plus the box
 # age keypair.
 #
-# Wave -1 Sync hook (RBAC at -2), idempotent:
+# Wave -1 Sync hook (RBAC at -2), idempotent. The repos belong to the Gitea
+# admin (credentials from gitea-secrets), which this Job signs in as; the
+# worker's three tokens belong to the bot user {{ .Values.gitBot.username }}
+# instead, a restricted local user that is a collaborator on exactly the
+# three repos below (ARCHITECTURE.md#worker-gitea-user):
+#   0. create the bot user if absent;
 #   1. create the Gitea repo `dlt` + seed README/.gitignore if absent, and
-#      mint the sidecar access token into Secret dlt-git if absent (Gitea
-#      admin credentials from gitea-secrets);
+#      keep a working bot token for the sidecar in Secret dlt-git;
 #   2. create the Gitea repo `transformations` (the customer's hosted dbt
 #      project) + seed the starter dbt v2
-#      project if absent, and mint the worker's read-only clone token into
-#      Secret transformations-git if absent. profiles.yml is absent from the
+#      project if absent, and keep the worker's read-only clone token in
+#      Secret transformations-git. profiles.yml is absent from the
 #      template BY DESIGN — the worker generates it at run time from box
 #      credentials, so cloning the repo leaks nothing.
 #   3. create the Gitea repo `pipelines` (rendered DLT pipeline
-#      definitions) + seed README if absent, and mint
-#      the read-only clone token into Secret pipelines-git if absent
+#      definitions) + seed README if absent, and keep
+#      the read-only clone token in Secret pipelines-git
 #      (Phase 2: the pipelines-restore/-sync containers pull the checkout
 #      the worker schedules from). The box's own workspace-api writes it,
 #      with the platform-editor token from rill seed step 4.
@@ -78,9 +82,8 @@ spec:
               # --- 1. Gitea: dlt repo + sidecar token ---------------------
               # dlt's execution state lives in a private repo under the
               # fixed Gitea admin (charts/gitea seed). The snapshot
-              # sidecar clones/pushes it with a scoped access token stored
-              # in Secret dlt-git (create-if-absent — Gitea tokens cannot
-              # be read back).
+              # sidecar clones/pushes it with a token of the bot user
+              # (step 0) stored in Secret dlt-git.
               GITEA=http://gitea:3000
 
               i=0
@@ -95,6 +98,122 @@ spec:
               # consumes it), so read AFTER the wait.
               GITEA_USER=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-username}' | base64 -d)
               GITEA_PASS=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-password}' | base64 -d)
+
+              # Absent-vs-forbidden matters: treating an RBAC error as
+              # "absent" would take the create path, which fails on
+              # AlreadyExists after the token was already re-minted (bitten
+              # live when transformations-git was missing from the seed
+              # Role's resourceNames). Only NotFound counts as absent.
+              secret_absent() {
+                out=$(kubectl get secret "$1" 2>&1 >/dev/null) && return 1
+                echo "$out" | grep -qi "notfound" && return 0
+                echo "secret get $1 failed (not NotFound): $out" >&2
+                exit 1
+              }
+
+              # --- 0. The worker's Gitea user ------------------------------
+              # A local user (no Casdoor login), restricted, so it sees only
+              # the repos it is made a collaborator on, and never a site
+              # admin. Its password is random and kept nowhere: nobody signs
+              # in as it, the admin mints its tokens. A user of that name
+              # that signs in through Casdoor is someone else's account, and
+              # the Job stops rather than hand it the worker's access.
+              BOT={{ .Values.gitBot.username | quote }}
+              code=$(curl -s -o /tmp/bot.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
+                "$GITEA/api/v1/users/$BOT")
+              case $code in
+                200)
+                  jq -e '.source_id == 0' /tmp/bot.json >/dev/null || {
+                    echo "Gitea user $BOT signs in through an identity provider: not the worker's user. Rename that account." >&2
+                    exit 1
+                  }
+                  if jq -e '.restricted and (.is_admin | not)' /tmp/bot.json >/dev/null; then
+                    echo "Gitea user $BOT exists"
+                  else
+                    curl -sf -X PATCH -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                      -d '{"restricted":true,"admin":false}' "$GITEA/api/v1/admin/users/$BOT" >/dev/null
+                    echo "Gitea user $BOT made restricted and not an admin again"
+                  fi ;;
+                404)
+                  pw=$(dd if=/dev/urandom bs=1024 count=1 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 40)
+                  jq -n --arg u "$BOT" --arg pw "$pw" \
+                    --arg e "$BOT@customer-{{ .Values.slug }}.{{ .Values.baseDomain }}" \
+                    '{username: $u, email: $e, password: $pw, must_change_password: false,
+                      restricted: true, visibility: "private", send_notify: false}' \
+                    | curl -sf -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                        -d @- "$GITEA/api/v1/admin/users" >/dev/null
+                  unset pw
+                  echo "Gitea user $BOT created" ;;
+                *)
+                  echo "Gitea user lookup answered $code" >&2
+                  exit 1 ;;
+              esac
+              rm -f /tmp/bot.json
+
+              # The bot's access to one repo, set on every run so a changed
+              # grant converges back.
+              grant_bot() {
+                curl -sf -X PUT -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                  -d "{\"permission\":\"$2\"}" \
+                  "$GITEA/api/v1/repos/$GITEA_USER/$1/collaborators/$BOT" >/dev/null
+                echo "$BOT: $2 on $1"
+              }
+
+              # Keeps a working bot token in Secret $1 (Gitea token name $2,
+              # scope $3, checked against repo $4). A Secret whose token
+              # signs in as the bot is left alone. Anything else gets a new
+              # bot token: no Secret yet, the admin-owned token every Secret
+              # held before the bot existed, or a token Gitea refuses (after a
+              # restore). Gitea tokens can't be read back, so the bot's token
+              # of that name is deleted first. Only a clear refusal counts:
+              # any other answer stops the Job, rather than swap a token the
+              # worker is using because Gitea had a bad moment.
+              # The admin-owned tokens are revoked after the worker has
+              # restarted with these (gitea-admin-tokens-job.yaml).
+              ensure_token() {
+                local secret=$1 name=$2 scope=$3 repo=$4 exists user token code
+                if secret_absent "$secret"; then
+                  exists=false
+                else
+                  exists=true
+                  user=$(kubectl get secret "$secret" -o jsonpath='{.data.username}' | base64 -d)
+                  if [ "$user" = "$BOT" ]; then
+                    token=$(kubectl get secret "$secret" -o jsonpath='{.data.token}' | base64 -d)
+                    code=$(curl -s -o /dev/null -w '%{http_code}' -u "$BOT:$token" \
+                      "$GITEA/api/v1/repos/$GITEA_USER/$repo")
+                    unset token
+                    case $code in
+                      200) echo "$secret holds a working token of $BOT"; return 0 ;;
+                      401|403|404) echo "$secret: Gitea refuses its token ($code), minting a new one" ;;
+                      *) echo "$secret: token check answered $code" >&2; exit 1 ;;
+                    esac
+                  else
+                    echo "$secret holds a token of $user: moving it to $BOT"
+                  fi
+                fi
+                curl -s -o /dev/null -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
+                  "$GITEA/api/v1/users/$BOT/tokens/$name" || true
+                token=$(jq -n --arg n "$name" --arg s "$scope" '{name: $n, scopes: [$s]}' \
+                  | curl -sf -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                      -d @- "$GITEA/api/v1/users/$BOT/tokens" | jq -r '.sha1')
+                if [ -z "$token" ] || [ "$token" = "null" ]; then
+                  echo "token creation failed" >&2
+                  exit 1
+                fi
+                if [ "$exists" = false ]; then
+                  kubectl create secret generic "$secret" \
+                    --from-literal=username="$BOT" \
+                    --from-literal=token="$token"
+                else
+                  # Through a file, not an argument.
+                  (umask 077; jq -n --arg u "$BOT" --arg t "$token" \
+                    '{stringData: {username: $u, token: $t}}' > /tmp/patch.json)
+                  kubectl patch secret "$secret" --type merge --patch-file /tmp/patch.json
+                  rm -f /tmp/patch.json
+                fi
+                unset token
+                echo "$secret: new token of $BOT"
+              }
 
               if curl -sf -u "$GITEA_USER:$GITEA_PASS" \
                 "$GITEA/api/v1/repos/$GITEA_USER/dlt" >/dev/null; then
@@ -161,39 +280,9 @@ spec:
               seed_file dlt ".gitignore" "$GITIGNORE_B64" "seed: .gitignore"
               seed_file dlt "README.md" "$README_B64" "seed: README"
 
-              # Absent-vs-forbidden matters: the mint path REVOKES the named
-              # Gitea token before re-minting, so treating an RBAC error as
-              # "absent" rotates the token while the create then fails on
-              # AlreadyExists — leaving a Secret with a dead token (bitten
-              # live when transformations-git was missing from the seed
-              # Role's resourceNames). Only NotFound may take the mint path.
-              secret_absent() {
-                out=$(kubectl get secret "$1" 2>&1 >/dev/null) && return 1
-                echo "$out" | grep -qi "notfound" && return 0
-                echo "secret get $1 failed (not NotFound): $out" >&2
-                exit 1
-              }
-
-              if ! secret_absent dlt-git; then
-                echo "dlt-git already exists"
-              else
-                # A half-seeded run may have left a token we cannot read
-                # back — delete by name before minting a fresh one.
-                curl -sf -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens/dlt-sidecar" || true
-                TOKEN=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" \
-                  -H "Content-Type: application/json" \
-                  -d '{"name":"dlt-sidecar","scopes":["write:repository"]}' \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens" | jq -r '.sha1')
-                if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-                  echo "token creation failed" >&2
-                  exit 1
-                fi
-                kubectl create secret generic dlt-git \
-                  --from-literal=username="$GITEA_USER" \
-                  --from-literal=token="$TOKEN"
-                echo "dlt-git created"
-              fi
+              # The sidecar pulls and pushes the state: write here only.
+              grant_bot dlt write
+              ensure_token dlt-git dlt-sidecar write:repository dlt
 
               # --- 2. Gitea: transformations repo (hosted dbt project) ----
               # The customer's dbt project — customer-authored code, seeded
@@ -376,26 +465,9 @@ spec:
               seed_file transformations "models/marts/schema.yml" "$T_SCHEMA_B64" "seed: example tests"
               seed_file transformations "models/sources.yml.example" "$T_SOURCES_B64" "seed: sources example"
 
-              if ! secret_absent transformations-git; then
-                echo "transformations-git already exists"
-              else
-                # Same half-seeded-token recovery as dlt-git above. Scope is
-                # read-only: the worker clones, it never pushes.
-                curl -sf -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens/transformations-worker" || true
-                TOKEN=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" \
-                  -H "Content-Type: application/json" \
-                  -d '{"name":"transformations-worker","scopes":["read:repository"]}' \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens" | jq -r '.sha1')
-                if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-                  echo "token creation failed" >&2
-                  exit 1
-                fi
-                kubectl create secret generic transformations-git \
-                  --from-literal=username="$GITEA_USER" \
-                  --from-literal=token="$TOKEN"
-                echo "transformations-git created"
-              fi
+              # Read-only: the worker clones, it never pushes.
+              grant_bot transformations read
+              ensure_token transformations-git transformations-worker read:repository transformations
 
               # --- 3. Gitea: pipelines repo (rendered definitions) ---------
               # Pipeline definitions rendered by the Console (pipelines-as-
@@ -432,28 +504,11 @@ spec:
               )
               seed_file pipelines "README.md" "$P_README_B64" "seed: README"
 
-              if ! secret_absent pipelines-git; then
-                echo "pipelines-git already exists"
-              else
-                # Same half-seeded-token recovery as dlt-git above. Scope is
-                # read-only: the pipelines-restore/-sync containers pull the
-                # checkout; nothing on the box ever pushes here (definitions
-                # flow one way, Console -> box).
-                curl -sf -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens/pipelines-worker" || true
-                TOKEN=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" \
-                  -H "Content-Type: application/json" \
-                  -d '{"name":"pipelines-worker","scopes":["read:repository"]}' \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens" | jq -r '.sha1')
-                if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-                  echo "token creation failed" >&2
-                  exit 1
-                fi
-                kubectl create secret generic pipelines-git \
-                  --from-literal=username="$GITEA_USER" \
-                  --from-literal=token="$TOKEN"
-                echo "pipelines-git created"
-              fi
+              # Read-only: the pipelines-restore/-sync containers pull the
+              # checkout; nothing in the worker's pod pushes here (definitions
+              # flow one way, Console -> box).
+              grant_bot pipelines read
+              ensure_token pipelines-git pipelines-worker read:repository pipelines
 
               # --- 4. Box age keypair --------------------------------------
               # The agekey init container generated a fresh pair into

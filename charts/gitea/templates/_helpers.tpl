@@ -7,18 +7,26 @@ entrypoint (environment-to-ini) merges these into /etc/gitea/app.ini.
 - name: GITEA__database__DB_TYPE
   value: postgres
 - name: GITEA__database__HOST
-  value: postgresql.fairtier-system.svc.cluster.local:5432
+  value: "{{ .Values.database.host }}:{{ .Values.database.port }}"
 - name: GITEA__database__NAME
-  value: gitea
+  value: {{ .Values.database.name | quote }}
 - name: GITEA__database__USER
-  value: postgres
+  value: {{ .Values.database.user | quote }}
+# environment-to-ini writes this into app.ini on the config volume, which the
+# nightly backup archives: one more reason for it to be Gitea's own password
+# rather than the superuser's.
 - name: GITEA__database__PASSWD
   valueFrom:
     secretKeyRef:
-      # Written by cloud-init (MVP superuser-only model, same as casdoor/
-      # openfga/lakekeeper).
+      {{- if eq .Values.database.user "postgres" }}
+      # Written by cloud-init (the rollback lever, see values.yaml database).
       name: postgres-credentials
       key: postgres-password
+      {{- else }}
+      # Created on the machine by the gitea-db-role Job (db-role.yaml).
+      name: gitea-db
+      key: password
+      {{- end }}
 - name: GITEA__database__SSL_MODE
   value: disable
 - name: GITEA__server__DOMAIN
@@ -68,4 +76,23 @@ entrypoint (environment-to-ini) merges these into /etc/gitea/app.ini.
   value: "false"
 - name: GITEA__log__MODE
   value: console
+{{- end }}
+
+{{/*
+The password env for psql in gitea-init, which reads the gitea database as
+Gitea's own role.
+*/}}
+{{- define "gitea.pgEnv" -}}
+- name: PGUSER
+  value: {{ .Values.database.user | quote }}
+- name: PGPASSWORD
+  valueFrom:
+    secretKeyRef:
+      {{- if eq .Values.database.user "postgres" }}
+      name: postgres-credentials
+      key: postgres-password
+      {{- else }}
+      name: gitea-db
+      key: password
+      {{- end }}
 {{- end }}

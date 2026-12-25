@@ -367,6 +367,16 @@ git:
   # autosave matters just for state the worker never settles (crashes).
   autosaveInterval: 5m
 
+# The Gitea user the worker's three tokens (Secrets dlt-git,
+# transformations-git, pipelines-git) belong to: a restricted local user the
+# seed Job creates and makes a collaborator on the dlt repo (write) and the
+# transformations and pipelines repos (read), and on nothing else
+# (ARCHITECTURE.md#worker-gitea-user). Not a site admin, unlike the owner of
+# the repos. Renaming it moves the tokens to a new user on the next sync; the
+# old user stays until someone deletes it.
+gitBot:
+  username: fairtier-dlt-worker
+
 # Console-rendered pipeline definitions (pipelines-as-files Phase 2): the
 # worker schedules from a pull-only checkout of this repo, cloned into an
 # emptyDir by pipelines-restore and ff-pulled by the pipelines-sync sidecar.

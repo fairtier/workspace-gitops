@@ -259,6 +259,22 @@ backup that has the grants on a machine without the role stops step 3 at
 `role "dlt_worker" does not exist`: make it with the block above, then run
 step 3 again.
 
+**Gitea's and workspace-api's roles.** Gitea and workspace-api connect as roles
+of their own, which the new machine made on its first sync, and each owns its
+database. A database loaded here belongs to the superuser, and in a backup
+from before those roles existed so do its tables. Give them back:
+
+```bash
+for d in gitea:gitea-db-role workspace_api:workspace-api-db-role; do
+  kf get configmap "${d#*:}" -o jsonpath='{.data.owner\.sql}' \
+    | kf exec -i restore -c pg -- psql -X -q -v ON_ERROR_STOP=1 -d "${d%%:*}" -f -
+done
+```
+
+Each ends with `left_with_superuser` and `0`. `configmaps "…" not found` means
+that service uses the superuser on this machine, and there is nothing to do for
+it.
+
 ## 4. Make the services' own passwords fit again
 
 The services on the new machine use passwords it generated itself. The restored
@@ -278,16 +294,17 @@ SELECT format($$UPDATE "user" SET password=%L, password_salt=%L, password_type=%
 SQL
 psql -X -v ON_ERROR_STOP=1 --single-transaction -d casdoor -f /work/casdoor.sql
 
-# Gitea: its admin, the tokens of the services, and the sign-in through Casdoor
+# Gitea: its admin, the tokens of the services (the admin's and the pipeline
+# worker's user's), and the sign-in through Casdoor
 q gitea_new <<"SQL" > /work/gitea.sql
 SELECT format($$UPDATE "user" SET passwd=%L, passwd_hash_algo=%L, salt=%L, rands=%L WHERE name=%L;$$, passwd, passwd_hash_algo, salt, rands, name)
   FROM "user" WHERE name = $$fairtier-admin$$;
 SELECT format($$UPDATE login_source SET cfg=%L WHERE name=%L;$$, cfg, name) FROM login_source WHERE name = $$casdoor$$;
-SELECT format($$DELETE FROM access_token WHERE name=%L AND uid=(SELECT id FROM "user" WHERE name=$f$fairtier-admin$f$);
+SELECT format($$DELETE FROM access_token WHERE name=%L AND uid=(SELECT id FROM "user" WHERE name=%L);
 INSERT INTO access_token (uid, name, token_hash, token_salt, token_last_eight, scope, created_unix, updated_unix)
-  SELECT id, %L, %L, %L, %L, %L, %s, %s FROM "user" WHERE name=$f$fairtier-admin$f$;$$,
-    t.name, t.name, token_hash, token_salt, token_last_eight, scope, t.created_unix, t.updated_unix)
-  FROM access_token t JOIN "user" u ON u.id = t.uid WHERE u.name = $$fairtier-admin$$;
+  SELECT id, %L, %L, %L, %L, %L, %s, %s FROM "user" WHERE name=%L;$$,
+    t.name, u.name, t.name, token_hash, token_salt, token_last_eight, scope, t.created_unix, t.updated_unix, u.name)
+  FROM access_token t JOIN "user" u ON u.id = t.uid WHERE u.name IN ($$fairtier-admin$$, $$fairtier-dlt-worker$$);
 SQL
 psql -X -v ON_ERROR_STOP=1 --single-transaction -d gitea -f /work/gitea.sql
 rm /work/casdoor.sql /work/gitea.sql
@@ -296,7 +313,11 @@ echo "passwords fit"'
 
 Every line must say `UPDATE 1`, `DELETE 1` or `INSERT 0 1`, with
 `passwords fit` at the end. One `UPDATE 0` is normal: a `provider` that only the
-new machine has.
+new machine has. So is `DELETE 0`: a token the old machine didn't have.
+
+Three `INSERT 0 0` mean that the backup is from before the pipeline worker had
+a Gitea user of its own (`fairtier-dlt-worker`), so its tokens have no user to
+belong to. Go on; step 7 makes the user and its tokens again.
 
 ## 5. The encryption key
 
@@ -439,6 +460,21 @@ kf delete pod catalog-key
 It must say `new bucket key accepted` for every warehouse. If it says `STOP`
 or the line is missing for one, the catalog can't read the bucket yet. Look at
 `kf logs deployment/lakekeeper` and run the block again.
+
+**Only after three `INSERT 0 0` in step 4:** make the pipeline worker's Gitea
+user and tokens again, by running the `dlt` app's sync once, then restart the
+worker so that it reads them:
+
+```bash
+kf delete job dlt-seed --ignore-not-found
+kubectl -n argocd patch application dlt --type merge -p '{"operation":{"initiatedBy":{"username":"restore"},"sync":{}}}'
+until kf get job dlt-seed > /dev/null 2>&1; do sleep 5; done
+kf wait --for=condition=complete job/dlt-seed --timeout=900s
+kf rollout restart statefulset dlt-worker && kf rollout status statefulset dlt-worker --timeout=600s
+```
+
+The seed's log says `new token of fairtier-dlt-worker` for `dlt-git`,
+`transformations-git` and `pipelines-git`.
 
 Catalogs and DuckFlight keep answers for a while, so restart DuckFlight.
 Restart workspace-api with it, so that it reads Casdoor's keys again:

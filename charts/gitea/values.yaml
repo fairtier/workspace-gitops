@@ -28,6 +28,21 @@ initImage: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
+# The box Postgres, and the role Gitea connects as: its own, which owns the
+# gitea database and nothing else (templates/db-role.yaml,
+# ARCHITECTURE.md#service-database-roles). The database itself is created by
+# the postgres app (charts/postgres/databases-configmap.yaml).
+#
+# `user: postgres` is the rollback lever: Gitea connects as the superuser
+# again, which still reads and writes every table whoever owns it, and the
+# role hook is not rendered. The role and Secret gitea-db stay and are reused
+# on the way forward.
+database:
+  host: postgresql.fairtier-system.svc.cluster.local
+  port: 5432
+  name: gitea
+  user: gitea
+
 resources:
   requests:
     cpu: 50m

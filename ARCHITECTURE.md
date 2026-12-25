@@ -391,9 +391,11 @@ the superuser. No `DELETE`, no
 tokens), no DDL, no other database's tables, no superuser functions. A foreign
 key is checked as the table's owner, so the reference to `pipelines` needs no
 grant. Not closed: like any role, it can still connect to the box's other
-databases, because Postgres grants `CONNECT`, `TEMP` and `EXECUTE` on ordinary
-functions to `PUBLIC` by default: it can see their catalogs and make temporary
-tables there, but it has no privilege on their tables.
+databases except `gitea` and `workspace_api`
+([below](#service-database-roles)), because Postgres grants `CONNECT`, `TEMP`
+and `EXECUTE` on ordinary functions to `PUBLIC` by default: it can see their
+catalogs and make temporary tables there, but it has no privilege on their
+tables.
 
 Who makes it ([dlt/templates/worker-db.yaml](./charts/dlt/templates/worker-db.yaml)):
 a Sync hook in the dlt app, before the StatefulSet, creates Secret
@@ -423,6 +425,136 @@ taken before the role existed. Anything else that empties
 PostgreSQL in place, or a deleted Secret `dlt-worker-db`, needs a sync of the
 dlt app and then a restart of the worker (it reads the password when it
 starts).
+
+<a id="service-database-roles"></a>
+#### Gitea's and workspace-api's database roles
+
+Gitea and workspace-api connect to the box's Postgres as roles of their own,
+not as the superuser. Each owns its database and every object in it, and
+nothing else:
+
+| Role | Owns | Secret | Made by | Lever |
+|---|---|---|---|---|
+| `gitea` | database `gitea` | `gitea-db` | [gitea/templates/db-role.yaml](./charts/gitea/templates/db-role.yaml) | `database.user` in [gitea/values.yaml](./charts/gitea/values.yaml) |
+| `workspace_api` | database `workspace_api` | `workspace-api-db` | [workspace-api/templates/db-role.yaml](./charts/workspace-api/templates/db-role.yaml) | `postgres.user` in [workspace-api/values.yaml](./charts/workspace-api/values.yaml) |
+
+Owning the schema is all either needs: both migrate their own tables at
+startup (`gitea migrate` in gitea-init, the API binary before it serves), and
+neither uses an extension or anything else only a superuser may do. Both are
+plain login roles: no `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION` or
+`BYPASSRLS`. `CONNECT` and `TEMP` on the two databases are revoked from
+`PUBLIC`, so no other role can connect to them; the worker's role keeps its
+explicit `CONNECT` on `workspace_api` ([above](#worker-database-role)), and
+the superuser needs none.
+
+Who makes them: a Sync hook in each app, before the workload that connects,
+does what the worker's hook does. It creates the Secret with a random
+password if absent (generated on the machine, never in git), creates the role
+if absent and makes it a plain login role whatever it was, sets the password
+only when signing in with it fails, and then, in the role's own database,
+runs `owner.sql` from the app's `*-db-role` ConfigMap. That hands the
+database, and every schema, table, view, sequence, type and function in it
+that the superuser owns, to the role. Indexes and the sequences that belong
+to a table move with the table; extension objects stay. On a converged
+database it finds nothing to do. Everything re-runs on every sync. The
+database itself is still made by the postgres app (ensure-databases); on a
+new machine the hook retries until it exists.
+
+**Upgrading a machine in place** loses nothing and needs no step by hand.
+The hook runs while Gitea and the API still connect as the superuser, which
+may use a table whoever owns it, so they keep working while ownership moves;
+each `ALTER ... OWNER` is its own statement, with a 5 s `lock_timeout`, so a
+running query waits at most for one table. Then gitea-init, Gitea and the API
+start as the new roles. Measured on a copy of a box's database (Gitea 1.27.3
+with its 116 tables, workspace-api's 22): 6 to 7 s per hook, pod start
+included, Gitea answering throughout the ownership move. What the workspace
+sees is what any release that changes the two does: Gitea and the API restart
+once (Gitea was away for 14 s in the test). Two hook pods of 32Mi request,
+one after the other, are the memory it costs. The superuser's grants to the
+worker's role on `workspace_api` survive the owner change: Postgres rewrites
+them as the new owner's.
+
+**Rolling back** is `user: postgres` in either chart, or pinning an earlier
+commit: the app connects as the superuser again, which still reads, writes
+and migrates every table whoever owns it, and the hook is not rendered. The
+role and its Secret stay and are reused on the way forward; a table a
+migration made as the superuser in the meantime is handed over by the next
+sync with the role.
+
+Still the superuser: the hooks that make roles and databases, the nightly
+backup (it dumps every database, a customer's own ones included),
+[RESTORE.md](./RESTORE.md), the postgres exporter (over localhost, in the
+Postgres pod), Casdoor, OpenFGA and Lakekeeper (their DSNs come from
+cloud-init, see [the contract](#cloud-init-secretconfig-contract-fairtier-system)),
+and the standalone `workspace` database (charts/workspace-db), which a box on
+the local plane doesn't use.
+
+The roles live in PostgreSQL's globals, which the nightly dump doesn't hold,
+but a restore runs on a new machine whose first sync made them. A database
+loaded from a dump belongs to the superuser, whatever its tables do, so
+[RESTORE.md](./RESTORE.md) step 3 runs `owner.sql` again after the load.
+Anything else that empties PostgreSQL in place, or a deleted Secret, needs a
+sync of the app and a restart of Gitea or the API (they read the password
+when they start; a sync that changes nothing else doesn't restart them).
+
+<a id="worker-gitea-user"></a>
+#### The worker's Gitea user
+
+The repos in the box's Gitea belong to its site admin, `fairtier-admin`. The
+worker's pod runs pipeline code, so the three tokens it holds don't belong to
+the admin but to `fairtier-dlt-worker` (`gitBot.username` in
+[dlt/values.yaml](./charts/dlt/values.yaml)): a local user, restricted, so it
+sees only the repos it is a collaborator on, and never a site admin.
+
+| Secret | Token | Scope | Used by | Bot's access |
+|---|---|---|---|---|
+| `dlt-git` | `dlt-sidecar` | `write:repository` | the state sidecar: pull and push | write on `dlt` |
+| `transformations-git` | `transformations-worker` | `read:repository` | the worker's clone of the dbt project | read on `transformations` |
+| `pipelines-git` | `pipelines-worker` | `read:repository` | `pipelines-restore`, `pipelines-sync` | read on `pipelines` |
+
+A token's scope covers every repo its user may see, so each of the three may
+read all three repos, and only the first may write, and only `dlt`. None of
+them reaches `rill`, the admin API or a repo added later. Before, they were
+the admin's: read (or write, for `dlt-git`) on every repo, the pipeline
+definitions and the dbt project included.
+
+Who makes it: the [dlt seed Job](./charts/dlt/templates/seed-job.yaml). It
+creates the user if absent, with a random password kept nowhere (the admin
+mints its tokens; nobody signs in as it), and stops if a user of that name
+signs in through Casdoor, which would be someone's account. It makes it
+restricted and not an admin again if someone changed that, and sets its
+three collaborations on every sync. For each Secret, it keeps a token that
+belongs to the bot and that Gitea accepts. It mints a new one when there is
+no Secret, when the Secret holds someone else's token, or when Gitea answers
+401, 403 or 404 for it (after a restore); any other answer fails the Job
+rather than swap a token the worker uses. The repo-access CronJob
+([gitea/templates/repo-access-cronjob.yaml](./charts/gitea/templates/repo-access-cronjob.yaml))
+only touches users who sign in through Casdoor, so it leaves the bot alone.
+
+**Upgrading a machine in place:** the seed moves the three Secrets to the
+bot's tokens before the StatefulSet is applied, and the StatefulSet's
+`fairtier.com/gitea-user` annotation is new, so the worker restarts onto them
+in the same sync (a run in progress gets its 300 s grace period). The admin's
+three tokens keep working until then. The PostSync hook
+[gitea-admin-tokens-job.yaml](./charts/dlt/templates/gitea-admin-tokens-job.yaml)
+revokes them once the app is Healthy, and only for a Secret that already
+holds the bot's token. A dlt app that never turns Healthy keeps them until it
+does. What is left shows in Gitea's own database:
+
+```bash
+kubectl -n fairtier-system exec postgresql-0 -c postgresql -- psql -U postgres -d gitea -c \
+  "SELECT u.name, t.name, t.scope FROM access_token t JOIN \"user\" u ON u.id = t.uid ORDER BY 1, 2"
+```
+
+After the move it lists `fairtier-dlt-worker` with the three tokens, and
+`fairtier-admin` with only `platform-editor` and the Rill sidecar's token
+([rill seed](./charts/rill/templates/seed-job.yaml)), which are still the
+admin's.
+
+**Rolling back** (an earlier commit): the earlier seed keeps whatever token
+a Secret holds, so the worker stays on the bot's tokens, which keep working.
+Nothing needs the admin's back. A token re-minted later (a deleted Secret, a
+restore) reaches the worker when it restarts: restart it after the sync.
 
 <a id="who-may-call-openfga"></a>
 #### Who may call OpenFGA
@@ -832,9 +964,10 @@ every sync by the idempotent
 [postgres/ensure-databases-job.yaml](./charts/postgres/ensure-databases-job.yaml)
 (day-2 safe — adding a database reaches existing boxes on their next pin
 move); the DSNs above may use the `postgres` superuser (MVP) or
-per-service users — that choice lives in cloud-init, not here. The dlt worker
-is the exception: its role is made on the box, by its own chart
-([The worker's database role](#worker-database-role)). The same hook
+per-service users — that choice lives in cloud-init, not here. The dlt worker,
+Gitea and workspace-api are the exception: their roles are made on the box,
+by their own charts ([The worker's database role](#worker-database-role),
+[Gitea's and workspace-api's](#service-database-roles)). The same hook
 reindexes the `gist_trgm_ops` GiST indexes in the `lakekeeper` database on
 every sync, as PostgreSQL 17.12 asks (`reindex-trgm.sql` in
 [postgres/databases-configmap.yaml](./charts/postgres/databases-configmap.yaml)),
@@ -1085,7 +1218,8 @@ conflict branch in Gitea. Details: the snapshot-sidecar README, "Git backend".
 
 dlt's execution state lives in the on-box Gitea repo **`fairtier-admin/dlt`**
 (private; created by the [dlt seed](./charts/dlt/templates/seed-job.yaml), which
-also mints the sidecar's scoped access token into Secret `dlt-git`). Same
+also keeps the sidecar's scoped access token in Secret `dlt-git`, a token of
+[the worker's own Gitea user](#worker-gitea-user)). Same
 mechanism as the [Rill sync](#rill-project-git-sync) — the dlt pod runs
 [snapshot-sidecar](https://github.com/fairtier/snapshot-sidecar) in **git
 mode** — but the content is different in kind: the repo holds **machine-owned
