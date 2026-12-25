@@ -47,6 +47,15 @@ rules:
     resources: ["deployments"]
     resourceNames: ["casdoor", "lakekeeper"]
     verbs: ["get", "patch"]
+  # Restart what holds dlt-oidc at startup after the seed rotated it (step 9).
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["workspace-api"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    resourceNames: ["dlt-worker"]
+    verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
