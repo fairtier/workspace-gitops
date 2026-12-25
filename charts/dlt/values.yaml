@@ -315,7 +315,11 @@ baseDomain: "fairtier.com"
 # else pipeline_<id hex>), and the nested-merge guard no longer builds a schema
 # from a name dlt refuses (merge pipelines with hyphens/spaces failed every run).
 # Deploy before workspace-api 0.49.0. No chart change; 0.27.0 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.28.0
+# 0.29.0 sizes sql_database extract chunks by bytes from the cgroup memory limit
+# (a 65-column table was OOM-killed at dlt's 50,000-row chunks; now fits 640Mi on
+# both backends); source_config.chunk_size is a cap, lowered with a warning when
+# it can't fit. No chart change; 0.28.0 is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.29.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
