@@ -366,7 +366,11 @@ baseDomain: "fairtier.com"
 # and revoked by admins (migration 000016, access_tokens.owner_kind). Rollback
 # below 0.53.0 crosses 000016 down, which revokes every workspace-owned token;
 # an image-only rollback with the database left at 16 refuses to start.
-image: ghcr.io/fairtier/workspace-api:0.53.0
+# 0.54.0: deleting a pipeline archives it (row and run history kept, name
+# freed, dlt_name reserved); a returning file carrying its dlt_name restores it;
+# admins purge (migration 000017). Rollback below 0.54.0 crosses 000017 down,
+# which DELETES every archived pipeline with its run history.
+image: ghcr.io/fairtier/workspace-api:0.54.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
