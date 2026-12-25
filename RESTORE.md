@@ -182,9 +182,9 @@ for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
   psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS ${d}_restore" -c "CREATE DATABASE ${d}_restore TEMPLATE template0"
   psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${d}_restore -o /dev/null -f postgres/$d/*.sql
   echo "== $d: rows per table"
-  printf "%s\n" "SELECT format(\$\$SELECT %L, count(*) FROM %I.%I\$\$, tablename, schemaname, tablename) FROM pg_tables
+  printf "%s\n" "SET search_path = pg_catalog, pg_temp;" "SELECT format(\$\$SELECT %L, count(*) FROM %I.%I\$\$, tablename, schemaname, tablename) FROM pg_tables
     WHERE schemaname NOT IN (\$\$pg_catalog\$\$, \$\$information_schema\$\$) ORDER BY 1 \gexec" \
-    | psql -X -v ON_ERROR_STOP=1 -d ${d}_restore -tA -F " " | grep -v " 0$" || true
+    | psql -X -q -v ON_ERROR_STOP=1 -d ${d}_restore -tA -F " " | grep -v " 0$" || true
 done
 for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
   echo "ALTER DATABASE $d RENAME TO ${d}_new; ALTER DATABASE ${d}_restore RENAME TO $d;"
@@ -295,8 +295,10 @@ SQL
 psql -X -v ON_ERROR_STOP=1 --single-transaction -d casdoor -f /work/casdoor.sql
 
 # Gitea: its admin, the tokens of the services (the admin's and the pipeline
-# worker's user's), and the sign-in through Casdoor
-q gitea_new <<"SQL" > /work/gitea.sql
+# worker's user's), and the sign-in through Casdoor. As Gitea's own role: it
+# owns these databases, so nothing it put there runs as the superuser.
+{ echo "SET ROLE gitea;"; q gitea_new <<"SQL"; } > /work/gitea.sql
+SET ROLE gitea;
 SELECT format($$UPDATE "user" SET passwd=%L, passwd_hash_algo=%L, salt=%L, rands=%L WHERE name=%L;$$, passwd, passwd_hash_algo, salt, rands, name)
   FROM "user" WHERE name = $$fairtier-admin$$;
 SELECT format($$UPDATE login_source SET cfg=%L WHERE name=%L;$$, cfg, name) FROM login_source WHERE name = $$casdoor$$;
@@ -311,12 +313,13 @@ rm /work/casdoor.sql /work/gitea.sql
 echo "passwords fit"'
 ```
 
-Every line must say `UPDATE 1`, `DELETE 1` or `INSERT 0 1`, with
+After a first `SET`, every line must say `UPDATE 1`, `DELETE 1` or `INSERT 0 1`, with
 `passwords fit` at the end. One `UPDATE 0` is normal: a `provider` that only the
 new machine has. So is `DELETE 0`: a token the old machine didn't have.
 
 Three `INSERT 0 0` mean that the backup is from before the pipeline worker had
-a Gitea user of its own (`fairtier-dlt-worker`), so its tokens have no user to
+a Gitea user of its own (`fairtier-dlt-worker`, `gitBot.username` in
+`charts/dlt/values.yaml`; use yours in the block above if you changed it), so its tokens have no user to
 belong to. Go on; step 7 makes the user and its tokens again.
 
 ## 5. The encryption key
@@ -346,6 +349,7 @@ password nobody can read can't be opened, changed or deleted.
 
 ```bash
 pg 'psql -X -v ON_ERROR_STOP=1 --single-transaction -d workspace_api <<"SQL"
+SET ROLE workspace_api;
 \echo Enter the password again for these:
 SELECT $$pipeline$$ AS what, name FROM pipelines WHERE source_credentials LIKE $$enc:%$$
 UNION ALL SELECT $$transformation$$, name FROM transformations WHERE git_credentials LIKE $$enc:%$$
@@ -462,15 +466,15 @@ or the line is missing for one, the catalog can't read the bucket yet. Look at
 `kf logs deployment/lakekeeper` and run the block again.
 
 **Only after three `INSERT 0 0` in step 4:** make the pipeline worker's Gitea
-user and tokens again, by running the `dlt` app's sync once, then restart the
-worker so that it reads them:
+user and tokens again, by running the `dlt` app's sync once. Its seed restarts
+the worker onto them:
 
 ```bash
 kf delete job dlt-seed --ignore-not-found
 kubectl -n argocd patch application dlt --type merge -p '{"operation":{"initiatedBy":{"username":"restore"},"sync":{}}}'
 until kf get job dlt-seed > /dev/null 2>&1; do sleep 5; done
 kf wait --for=condition=complete job/dlt-seed --timeout=900s
-kf rollout restart statefulset dlt-worker && kf rollout status statefulset dlt-worker --timeout=600s
+kf rollout status statefulset dlt-worker --timeout=600s
 ```
 
 The seed's log says `new token of fairtier-dlt-worker` for `dlt-git`,

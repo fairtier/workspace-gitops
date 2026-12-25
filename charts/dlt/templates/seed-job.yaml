@@ -178,13 +178,24 @@ spec:
                   exists=true
                   user=$(kubectl get secret "$secret" -o jsonpath='{.data.username}' | base64 -d)
                   if [ "$user" = "$BOT" ]; then
-                    token=$(kubectl get secret "$secret" -o jsonpath='{.data.token}' | base64 -d)
-                    code=$(curl -s -o /dev/null -w '%{http_code}' -u "$BOT:$token" \
-                      "$GITEA/api/v1/repos/$GITEA_USER/$repo")
-                    unset token
+                    # The token goes to curl through its config on stdin, not
+                    # an argument. Gitea ignores the user name of a token, so
+                    # the answer itself has to show it is the bot's: the
+                    # admin owns the repos and is told admin: true.
+                    code=$(kubectl get secret "$secret" -o jsonpath='{.data.token}' | base64 -d \
+                      | sed 's/.*/header = "Authorization: token &"/' \
+                      | curl -s -K - -o /tmp/repo.json -w '%{http_code}' \
+                          "$GITEA/api/v1/repos/$GITEA_USER/$repo")
+                    if [ "$code" = 200 ] && ! jq -e '.permissions.admin | not' /tmp/repo.json >/dev/null; then
+                      code=admin
+                    fi
+                    rm -f /tmp/repo.json
                     case $code in
                       200) echo "$secret holds a working token of $BOT"; return 0 ;;
-                      401|403|404) echo "$secret: Gitea refuses its token ($code), minting a new one" ;;
+                      401|403|404) echo "$secret: Gitea refuses its token ($code), minting a new one"
+                        restart_worker=true ;;
+                      admin) echo "$secret: its token is an admin's, not $BOT's: minting a new one"
+                        restart_worker=true ;;
                       *) echo "$secret: token check answered $code" >&2; exit 1 ;;
                     esac
                   else
@@ -214,6 +225,10 @@ spec:
                 unset token
                 echo "$secret: new token of $BOT"
               }
+
+              # Set when a Secret's bot token had to be replaced: the running
+              # worker read the dead one at start (end of the script).
+              restart_worker=false
 
               if curl -sf -u "$GITEA_USER:$GITEA_PASS" \
                 "$GITEA/api/v1/repos/$GITEA_USER/dlt" >/dev/null; then
@@ -509,6 +524,24 @@ spec:
               # flow one way, Console -> box).
               grant_bot pipelines read
               ensure_token pipelines-git pipelines-worker read:repository pipelines
+
+              # A token replaced because Gitea refused it (a restore, a Gitea
+              # database emptied in place), or because it was the admin's under
+              # the bot's name, reaches the worker only when it
+              # starts, and nothing in its pod template changed. Deleting the
+              # pod, rather than a rollout restart, leaves the StatefulSet as
+              # Argo CD applied it. Not after a move from the admin's tokens:
+              # the fairtier.com/gitea-user annotation restarts it then, and
+              # the admin's tokens work until it has.
+              if [ "$restart_worker" = true ]; then
+                if out=$(kubectl delete pod dlt-worker-0 --wait=false 2>&1); then
+                  echo "dlt-worker-0 restarted onto the new tokens"
+                elif echo "$out" | grep -qi notfound; then
+                  echo "no dlt-worker-0 running"
+                else
+                  echo "restart dlt-worker-0: $out" >&2; exit 1
+                fi
+              fi
 
               # --- 4. Box age keypair --------------------------------------
               # The agekey init container generated a fresh pair into

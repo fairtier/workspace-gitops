@@ -481,6 +481,17 @@ role and its Secret stay and are reused on the way forward; a table a
 migration made as the superuser in the meantime is handed over by the next
 sync with the role.
 
+**The superuser in a role's database.** Each role owns its schema `public`
+and may create functions and operators there. A superuser session in that
+database with the default `search_path` would pick one of them up for an
+unqualified call and run it as the superuser, which turns the role into the
+superuser. So every superuser session in these databases pins
+`search_path = pg_catalog, pg_temp`: `owner.sql` and the worker's
+`grants.sql` set it first, and the hooks set it for all their sessions
+(`PGOPTIONS`). Anything new that runs as the superuser in `gitea` or
+`workspace_api` has to do the same, or switch to the owner (`SET ROLE`) as
+[RESTORE.md](./RESTORE.md) steps 4 and 5 do.
+
 Still the superuser: the hooks that make roles and databases, the nightly
 backup (it dumps every database, a customer's own ones included),
 [RESTORE.md](./RESTORE.md), the postgres exporter (over localhost, in the
@@ -526,8 +537,10 @@ restricted and not an admin again if someone changed that, and sets its
 three collaborations on every sync. For each Secret, it keeps a token that
 belongs to the bot and that Gitea accepts. It mints a new one when there is
 no Secret, when the Secret holds someone else's token, or when Gitea answers
-401, 403 or 404 for it (after a restore); any other answer fails the Job
-rather than swap a token the worker uses. The repo-access CronJob
+401, 403 or 404 for it (after a restore), or answers as if it were the
+admin's (Gitea ignores the user name a token comes with, so the check reads
+`permissions.admin` in the answer); any other answer fails the Job rather
+than swap a token the worker uses. The repo-access CronJob
 ([gitea/templates/repo-access-cronjob.yaml](./charts/gitea/templates/repo-access-cronjob.yaml))
 only touches users who sign in through Casdoor, so it leaves the bot alone.
 
@@ -553,8 +566,10 @@ admin's.
 
 **Rolling back** (an earlier commit): the earlier seed keeps whatever token
 a Secret holds, so the worker stays on the bot's tokens, which keep working.
-Nothing needs the admin's back. A token re-minted later (a deleted Secret, a
-restore) reaches the worker when it restarts: restart it after the sync.
+Nothing needs the admin's back. When the seed has to replace a bot token
+Gitea refuses (a restore, Gitea's database emptied in place), it deletes the
+worker's pod so that it starts with the new one. A deleted Secret is minted
+again but not restarted onto: restart the worker after the sync.
 
 <a id="who-may-call-openfga"></a>
 #### Who may call OpenFGA

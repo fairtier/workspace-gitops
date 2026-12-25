@@ -38,6 +38,9 @@ spec:
                 echo "no dlt-worker-db-grants ConfigMap: the worker uses no role of its own"
                 exit 0
               fi
+              # A database this API's role owns: nothing unqualified may
+              # resolve to its schema (grants.sql pins it too).
+              export PGOPTIONS='-c search_path=pg_catalog,pg_temp'
               export PGHOST={{ .Values.postgres.host }} PGPORT={{ .Values.postgres.port }}
               psql -U postgres -d {{ .Values.postgres.database }} -v ON_ERROR_STOP=1 -f /config/grants.sql
           env:

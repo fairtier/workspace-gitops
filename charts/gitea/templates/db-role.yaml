@@ -49,6 +49,11 @@ data:
     -- lock_timeout for one table, and a statement that times out fails the
     -- hook, which retries. Objects of an extension stay with it, and a
     -- sequence that belongs to a table moves with that table.
+    -- The superuser runs this in a database the role owns, and the role may
+    -- create functions and operators in its schema public: with the default
+    -- search_path an unqualified call here could resolve to one of those and
+    -- run as the superuser. Only the catalog, then.
+    SET search_path = pg_catalog, pg_temp;
     SET lock_timeout = '5s';
     SELECT oid AS su FROM pg_roles WHERE rolname = current_user \gset
     SELECT format('ALTER DATABASE %I OWNER TO {{ $user }}', current_database())
@@ -155,6 +160,9 @@ spec:
             - -c
             - |
               set -eu
+              # The same pin for every session of this container (owner.sql
+              # sets it too, for RESTORE.md, which runs it by hand).
+              export PGOPTIONS='-c search_path=pg_catalog,pg_temp'
               export PGHOST={{ .Values.database.host }} PGPORT={{ .Values.database.port }}
               # Bounded: a hook that never ends would hold the whole sync.
               i=0
