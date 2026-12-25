@@ -147,7 +147,9 @@ baseDomain: "fairtier.com"
 # agents page. Needs workspace-api >= 0.53.0. 0.21.0 is the rollback.
 # 0.23.0: Active / Deleted pipelines, "Delete permanently". Needs
 # workspace-api >= 0.54.0. 0.22.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.23.0"
+# 0.24.0: slugs for transformations and workflows; Bun 1.5 base (0.22.1).
+# Falls back to name on an older workspace-api. 0.23.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.24.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
