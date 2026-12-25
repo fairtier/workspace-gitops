@@ -362,7 +362,8 @@ seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8
 # recovery" in the snapshot-sidecar README; do not just delete .git. An empty
 # remote no longer fails restore, and fetch prunes. 0.3.6 is a clean rollback
 # (it ignores the marker).
-sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.5.0
+# 0.5.1: # golang.org/x/net 0.65.0 (GO-2026-7051, CPU on IDN hostnames). Image only.
+sidecarImage: ghcr.io/fairtier/snapshot-sidecar:0.5.1
 
 # Lakekeeper warehouse dlt writes to — box convention, same as DuckFlight and
 # Rill (charts/duckflight/values.yaml iceberg.warehouse).

@@ -170,7 +170,9 @@ image:
   # 0.5.8, with chart 0.0.18: a startup WARN for an AUTH_JWT_SECRET estimated
   # below 128 bits when AUTH_USERS is set (boxes set no secret: generated). No
   # value change. 0.5.7 + chart 0.0.17 is the rollback.
-  tag: "0.5.8"
+  # 0.5.9: golang.org/x/net 0.65.0 (GO-2026-7051, CPU on IDN hostnames). Image
+  # only, chart stays 0.0.18; 0.5.8 is the rollback.
+  tag: "0.5.9"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default
 # (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's
