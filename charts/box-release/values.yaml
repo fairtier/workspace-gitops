@@ -11,6 +11,12 @@ image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da09
 # a full interval to learn its pin.
 schedule: "*/17 * * * *"
 
+# The branch a revision must be on. A box takes only a commit this branch of
+# its own root app's repository has reached (an older one included, so a
+# rollback works), and refuses anything else — see sync.sh. A fork that
+# releases from another branch names it here.
+releaseBranch: master
+
 # The Casdoor client this box authenticates to the control plane with. Reused
 # from the dlt-worker rather than minting another: the tenant is bound from
 # the token's ISSUER host, not from the application name, so which app signs
