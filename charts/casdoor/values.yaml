@@ -14,6 +14,18 @@ baseDomain: "fairtier.com"
 # "Casdoor 3.153.0 -> 4.29.0", has the order and the checks.
 image: casbin/casdoor:4.29.0@sha256:d8fd4f387026e1ffdf887b924c1c74ad5c15e8d3be54fb739b57b2037073a51f
 initImage: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+# Rotates the client secret of the application dlt-worker (Secret dlt-oidc)
+# on every machine that syncs a commit where this differs from what the
+# Secret's annotation fairtier.com/rotation says: the seed (step 9) gives
+# Casdoor a new secret, writes it into the Secret and restarts dlt-worker and
+# workspace-api, which read it at startup. Set it to a new value (a date) to
+# rotate again. Empty never rotates. A new machine's client counts as
+# rotated. Tokens issued with the old secret stay valid until they expire,
+# 7 days at most. ARCHITECTURE.md#dlt-oidc-rotation.
+#
+# 2026-12-25: dbt could read dlt-oidc until it ran in a pod of its own
+# (dlt.dbtRun.mode pod), so the value it could read is replaced once.
+dltOidcRotation: "2026-12-25"
 # kubectl + curl + jq + bash for the seed Job (same pin as gitea/values.yaml).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 

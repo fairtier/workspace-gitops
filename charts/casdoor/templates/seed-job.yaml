@@ -96,6 +96,10 @@ spec:
                   kubectl create secret generic "$secret" \
                     --from-literal=client-id="$id" \
                     --from-literal=client-secret="$sec"
+                  # A new client is as fresh as a rotated one (step 9).
+                  if [ "$secret" = dlt-oidc ] && [ -n "$DLT_OIDC_ROTATION" ]; then
+                    kubectl annotate secret dlt-oidc "fairtier.com/rotation=$DLT_OIDC_ROTATION" >/dev/null
+                  fi
                 else
                   echo "FATAL: central credential Secret $secret ($name) is missing" >&2
                   echo "(central credentials are provision-time — cloud-init — or pull-agent delivered)" >&2
@@ -460,8 +464,134 @@ spec:
                 fi
               fi
 
+              # --- 9. rotate dlt-oidc when asked -------------------------
+              # dltOidcRotation in values.yaml: when it differs from the
+              # Secret's annotation fairtier.com/rotation, the application
+              # dlt-worker gets a new client secret and the two long-running
+              # holders restart (the CronJobs read it at each start). Read
+              # from the steps of the operator's own replacement: the new
+              # value sits in the Secret under "next" before Casdoor gets it,
+              # so a run that stops in between finishes on the next sync.
+              # Prints no value; secrets reach curl and kubectl on stdin and
+              # in files (jq gets them as arguments, inside this pod). Tokens
+              # issued with the old secret stay valid until they expire
+              # (expireInHours, 168). Once Casdoor may have the new value, any
+              # failure fails the Job, so that it and Argo CD's sync retry run
+              # it again: only a rerun brings the Secret along. A rotation that
+              # can't start only warns (see the caller).
+              rotate_dlt_oidc() {
+                local id now next jar=/tmp/rotjar patch=/tmp/rotpatch
+                oget() { kubectl get secret dlt-oidc -o json | jq -r --arg k "$1" '.data[$k] // empty | @base64d'; }
+                works() {   # three tries: one timeout must not decide a branch
+                  local t
+                  for t in 1 2 3; do
+                    printf 'grant_type=client_credentials&client_id=%s&client_secret=%s' "$id" "$1" |
+                      curl -s --max-time 10 -d @- "$CAS/api/login/oauth/access_token" |
+                      jq -e '.access_token // empty | length > 0' >/dev/null 2>&1 && return 0
+                    [ "$t" = 3 ] || sleep 3
+                  done
+                  return 1
+                }
+                oput() {   # oput <key> <value or empty to remove> ...
+                  jq -n '$ARGS.positional | [range(0; length; 2) as $i
+                    | {key: .[$i], value: (.[$i+1] | if . == "" then null else @base64 end)}]
+                    | {data: from_entries}' --args "$@" > "$patch"
+                  local rc=0
+                  kubectl patch secret dlt-oidc --type merge --patch-file "$patch" >/dev/null || rc=1
+                  rm -f "$patch"
+                  return $rc
+                }
+                id=$(oget client-id); now=$(oget client-secret); next=$(oget next)
+                [ -n "$id" ] && [ -n "$now" ] || { echo "WARNING: dlt-oidc holds no client; not rotated" >&2; return 2; }
+                if works "$now"; then
+                  if [ -z "$next" ]; then
+                    next=$(rand 40)
+                    [ "${#next}" -eq 40 ] || { echo "WARNING: no random value; dlt-oidc not rotated" >&2; return 2; }
+                    # Kept before Casdoor gets it: without it a stop in
+                    # between would leave no value that works.
+                    oput next "$next" && [ "$(oget next)" = "$next" ] ||
+                      { echo "WARNING: could not keep the new value in dlt-oidc; nothing changed" >&2; return 2; }
+                  fi
+                  jq -nc --arg p "$builtin_pw" '{application: "app-built-in", organization: "built-in",
+                      username: "admin", password: $p, type: "login"}' |
+                    curl -s --max-time 20 -c "$jar" -H 'Content-Type: application/json' -d @- "$CAS/api/login" |
+                    jq -e '.status == "ok"' >/dev/null || { rm -f "$jar"; echo "WARNING: no admin session; dlt-oidc not rotated" >&2; return 2; }
+                  curl -s --max-time 20 -b "$jar" "$CAS/api/get-application?id=admin/dlt-worker" |
+                    jq -ce --arg s "$next" '.data | select(.name == "dlt-worker")
+                      | {owner, name, organization, clientId, clientSecret: $s}' > /tmp/rotapp || {
+                      rm -f "$jar"; echo "WARNING: application dlt-worker not found; not rotated" >&2; return 2; }
+                  curl -s --max-time 20 -b "$jar" -H 'Content-Type: application/json' -d @/tmp/rotapp \
+                    "$CAS/api/update-application?id=admin/dlt-worker&columns=clientSecret" |
+                    jq -e '.status == "ok"' >/dev/null || { rm -f "$jar" /tmp/rotapp; echo "WARNING: Casdoor did not confirm the new dlt-oidc secret" >&2; return 1; }
+                  rm -f "$jar" /tmp/rotapp
+                elif [ -z "$next" ]; then
+                  echo "WARNING: Casdoor refuses dlt-oidc's value and none is pending; not rotated" >&2
+                  return 2
+                elif ! works "$next"; then
+                  # A pending value Casdoor may hold already: only a rerun can
+                  # tell, so fail.
+                  echo "WARNING: neither dlt-oidc's value nor the pending one works; the Job retries" >&2
+                  return 1
+                fi
+                # Casdoor has the new value (now, or from an earlier run).
+                works "$next" || { echo "WARNING: the new dlt-oidc secret does not work yet; the Job retries" >&2; return 1; }
+                oput client-secret "$next" next "" ||
+                  { echo "WARNING: Casdoor has the new dlt-oidc secret, the Secret not yet; the Job retries" >&2; return 1; }
+                # Restart first: the holders need the new value even if the
+                # mark below fails.
+                for r in statefulset/dlt-worker deployment/workspace-api; do
+                  if out=$(kubectl get "$r" 2>&1 >/dev/null); then
+                    kubectl rollout restart "$r" >/dev/null ||
+                      { echo "WARNING: could not restart $r for the new dlt-oidc" >&2; return 1; }
+                    echo "$r restarted for the new dlt-oidc"
+                  elif ! echo "$out" | grep -qi notfound; then
+                    echo "WARNING: could not look up $r: $out" >&2
+                    return 1
+                  fi
+                done
+                kubectl annotate --overwrite secret dlt-oidc "fairtier.com/rotation=$DLT_OIDC_ROTATION" >/dev/null ||
+                  { echo "WARNING: dlt-oidc rotated but not marked; the Job retries" >&2; return 1; }
+                if works "$now"; then
+                  echo "WARNING: dlt-oidc rotated ($DLT_OIDC_ROTATION), but Casdoor still takes the old secret" >&2
+                else
+                  echo "dlt-oidc rotated ($DLT_OIDC_ROTATION): the new secret works, the old one is refused"
+                fi
+              }
+              if [ -z "$DLT_OIDC_ROTATION" ]; then
+                :
+              elif ! kubectl get secret dlt-oidc >/dev/null 2>&1; then
+                echo "dlt-oidc absent; nothing to rotate"
+              elif [ "$(kubectl get secret dlt-oidc -o jsonpath='{.metadata.annotations.fairtier\.com/rotation}')" = "$DLT_OIDC_ROTATION" ]; then
+                if [ -n "$cas_up" ] && ! printf 'grant_type=client_credentials&client_id=%s&client_secret=%s' \
+                    "$(kubectl get secret dlt-oidc -o jsonpath='{.data.client-id}' | base64 -d)" \
+                    "$(kubectl get secret dlt-oidc -o jsonpath='{.data.client-secret}' | base64 -d)" |
+                    curl -s --max-time 10 -d @- "$CAS/api/login/oauth/access_token" |
+                    jq -e '.access_token // empty | length > 0' >/dev/null 2>&1; then
+                  echo "WARNING: dlt-oidc: rotation $DLT_OIDC_ROTATION in place, but Casdoor refuses the Secret's value" >&2
+                else
+                  echo "dlt-oidc: rotation $DLT_OIDC_ROTATION in place"
+                fi
+              elif [ -z "$cas_up" ]; then
+                echo "casdoor not serving yet; dlt-oidc rotation deferred to the next sync"
+              else
+                # 2: not started, Casdoor and the Secret agree on the old value;
+                # it waits for the next sync rather than block this chart's
+                # later waves (Casdoor's own Deployment among them). 1: Casdoor
+                # may have the new value already: only a rerun brings the
+                # Secret along, so the Job fails and retries.
+                rc=0; rotate_dlt_oidc || rc=$?
+                if [ "$rc" = 1 ]; then
+                  echo "FATAL: dlt-oidc rotation $DLT_OIDC_ROTATION did not finish; failing so that the Job runs again" >&2
+                  exit 1
+                elif [ "$rc" = 2 ]; then
+                  echo "WARNING: dlt-oidc rotation $DLT_OIDC_ROTATION not started; the next sync of casdoor tries again" >&2
+                fi
+              fi
+
               echo "seed complete (audiences: $audiences)"
           env:
+            - name: DLT_OIDC_ROTATION
+              value: {{ .Values.dltOidcRotation | quote }}
             - name: CUSTOMER_NAME
               valueFrom:
                 configMapKeyRef:

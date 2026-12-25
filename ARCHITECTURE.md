@@ -1416,7 +1416,7 @@ No token of the account works after that. Its grants in the catalog are left to 
 account that can't come back, and a later switch on deletes it. To remove them now,
 delete the user `kubernetes~$uid` as an administrator of the catalog
 (`DELETE /management/v1/user/kubernetes~$uid`). Switching off gives dbt the worker's client again, which a project can
-read, so rotate `dlt-oidc` after every switch off.
+read, so rotate `dlt-oidc` after every switch off ([how](#dlt-oidc-rotation)).
 
 ### What the dbt container does not stop
 
@@ -1562,6 +1562,54 @@ until the grant job runs in `pod` mode or with the identity on again.
 enforces NetworkPolicy (k3s does), Lakekeeper with Kubernetes authentication (above), and
 permission to create the second namespace. Packages only over HTTPS: `git@` packages
 don't work.
+
+<a id="dlt-oidc-rotation"></a>
+### Rotating dlt-oidc
+
+`dlt-oidc` is the client of the box Casdoor's application `dlt-worker`: the worker,
+workspace-api's relays, `box-secrets`, `box-release`, iceberg-maintenance and the casdoor
+seed's deposit all use it, and central and the box's workspace-api accept no other
+application. Whoever could read it (dbt in container mode with `catalogIdentity` off, and
+before that dbt inside the worker container) could act as all of these.
+
+`dltOidcRotation` in [casdoor/values.yaml](./charts/casdoor/values.yaml) rotates it: on
+the first sync of a commit where the value differs from the Secret's annotation
+`fairtier.com/rotation`, the casdoor seed (step 9 of
+[seed-job.yaml](./charts/casdoor/templates/seed-job.yaml)) gives the application a new
+client secret, writes it into the Secret, restarts `statefulset/dlt-worker` and
+`deployment/workspace-api` (the CronJobs read the Secret at each start) and sets the
+annotation. The new value is kept in the Secret (`next`) before Casdoor gets it, so a seed
+that stops in between finishes when it runs again; everything goes on with the old value
+until Casdoor has the new one. Once Casdoor may have the new value, any failure fails the
+Job, so that it and Argo CD's sync retry run again (a sync that succeeded would not come
+back until the casdoor chart changes). A rotation that can't start (Casdoor not serving,
+no admin session, no application `dlt-worker`, a Secret Casdoor already refuses with no
+new value pending) only
+warns, so that it doesn't hold back the chart's later waves, Casdoor's own Deployment
+among them; it waits for the next sync of the casdoor Application: start one in Argo CD,
+or it comes with the next change to the chart. Nothing is printed but statuses. A machine whose client
+the seed creates counts as rotated. To rotate again, set a new value (a date) and move
+the pin; empty never rotates.
+
+- **The gap:** a pipeline or transformation running at that moment ends with the worker's
+  restart (up to 5 minutes' grace), and a `box-secrets` or `box-release` job started in
+  the seconds between Casdoor's change and the Secret's fails once and runs again later.
+- **Tokens issued with the old secret stay valid until they expire,** 7 days at most
+  (`expireInHours`): Casdoor checks the secret only when it issues one, and Lakekeeper,
+  workspace-api and central check tokens against the signing key. Count the rotation as
+  complete a week later, or replace the box's signing certificate as well.
+- **The next casdoor sync restarts Casdoor once,** because `casdoor-init-data` holds the
+  client secret and is rendered before step 9.
+- **Check:** the seed's log (`kubectl -n fairtier-system logs job/casdoor-seed`) says
+  `dlt-oidc rotated (<value>): the new secret works, the old one is refused`, later syncs
+  `dlt-oidc: rotation <value> in place` (with a `WARNING:` if Casdoor refuses the
+  Secret's value then); afterwards a pipeline runs and the next `box-secrets` job
+  succeeds. A rotation that didn't start leaves `WARNING: ... not started`; one that stopped
+  halfway leaves `FATAL:` and a failed seed Job, which retries.
+
+Tested on a local Casdoor 4.29.0: rotation, the old secret refused, a stop before and after
+Casdoor's change (the second fails the Job, and the rerun finishes), a second rotation, and
+a Secret that no longer works being reported. Not tested on a machine.
 
 ## Fleet telemetry (Alloy → central)
 
