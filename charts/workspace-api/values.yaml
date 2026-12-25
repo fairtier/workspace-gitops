@@ -325,7 +325,11 @@ baseDomain: "fairtier.com"
 # credentials again), 8 MiB request cap and 10 s header timeout, public-host gate
 # on rest_api and http(s) bucket URLs, transformation repo_url https-only. No
 # migration (000011 came with 0.44.0), so rollback to 0.44.0 is clean.
-image: ghcr.io/fairtier/workspace-api:0.44.1
+# 0.45.0 adds the MCP tools create_pipeline and update_pipeline (agentic-workspace
+# v2): the Console's own validation, no credential argument; a definition that
+# needs secrets nobody has entered is refused with what a person must enter in
+# the Console. No migration and no proto change, so rollback to 0.44.1 is clean.
+image: ghcr.io/fairtier/workspace-api:0.45.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
