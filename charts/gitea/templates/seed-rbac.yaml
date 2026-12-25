@@ -20,10 +20,11 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 rules:
   # `get` is name-scoped; `create` cannot be (K8s RBAC limitation) but the
-  # Job only ever creates gitea-secrets.
+  # seed Job only ever creates gitea-secrets, and the gitea-db-role Job
+  # (db-role.yaml), which runs as the same account, gitea-db.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["gitea-secrets"]
+    resourceNames: ["gitea-secrets", "gitea-db"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]

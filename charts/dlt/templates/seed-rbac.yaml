@@ -32,6 +32,17 @@ rules:
     resources: ["secrets"]
     resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git", "dlt-age", "dlt-oidc", "dlt-worker-db"]
     verbs: ["get"]
+  # The seed Job replaces a token in these when it is not the bot user's
+  # one, or Gitea refuses it.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["dlt-git", "transformations-git", "pipelines-git"]
+    verbs: ["patch"]
+  # ...and restarts the worker when it had to replace a token Gitea refused.
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: ["dlt-worker-0"]
+    verbs: ["delete"]
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["create"]

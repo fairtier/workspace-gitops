@@ -52,6 +52,11 @@ spec:
       tier: box
   template:
     metadata:
+      annotations:
+        # The worker reads its Gitea tokens only when it starts. The seed
+        # Job moves them to this user before the StatefulSet is applied, so
+        # naming it here restarts the worker onto them in the same sync.
+        fairtier.com/gitea-user: {{ .Values.gitBot.username | quote }}
       labels:
         app: dlt-worker
         tier: box

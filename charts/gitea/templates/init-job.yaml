@@ -42,16 +42,12 @@ spec:
               # The login source as it is now, for the init container below:
               # the gitea CLI can change one but not show its URL. Empty on a
               # new workspace, where the table does not exist yet.
-              psql -h postgresql.fairtier-system.svc.cluster.local -U postgres -d gitea -tA -F ' ' -c \
+              psql -h {{ .Values.database.host }} -p {{ .Values.database.port }} -d {{ .Values.database.name }} -tA -F ' ' -c \
                 "SELECT id, cfg::json->>'OpenIDConnectAutoDiscoveryURL', two_factor_policy
                    FROM login_source WHERE name = 'casdoor'" > /login-source/casdoor \
                 || echo "no login source to read yet"
           env:
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-credentials
-                  key: postgres-password
+            {{- include "gitea.pgEnv" . | nindent 12 }}
           volumeMounts:
             - name: login-source
               mountPath: /login-source

@@ -126,4 +126,15 @@ out=$(render --set workspaceDb.enabled=false)
 refuse "db role: none without the database" "$out" "name: dlt-worker-db-role"
 fails "db role: plain name only" "plain lower-case Postgres role name" --set 'workspaceDb.user=a;b'
 
+# The worker's Gitea tokens belong to the bot user (seed-job.yaml step 0).
+out=$(render)
+expect "gitea bot: worker restarts onto it" "$out" 'fairtier.com/gitea-user: "fairtier-dlt-worker"'
+expect "gitea bot: admin tokens revoked after the roll" "$(helm template dlt "$chart" --show-only templates/gitea-admin-tokens-job.yaml)" "argocd.argoproj.io/hook: PostSync"
+seed=$(helm template dlt "$chart" --show-only templates/seed-job.yaml)
+refuse "gitea bot: no token minted for the admin" "$seed" 'users/$GITEA_USER/tokens'
+expect "gitea bot: tokens minted for the bot" "$seed" 'users/$BOT/tokens'
+expect "gitea bot: restricted" "$seed" 'restricted: true'
+expect "gitea bot: seed may replace a token" "$out" $'resourceNames: ["dlt-git", "transformations-git", "pipelines-git"]
+    verbs: ["patch"]'
+
 exit $failed

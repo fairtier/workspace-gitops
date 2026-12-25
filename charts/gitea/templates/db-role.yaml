@@ -1,0 +1,212 @@
+{{- if ne .Values.database.user "postgres" }}
+{{- $user := .Values.database.user }}
+{{- $db := .Values.database.name }}
+{{- if not (regexMatch "^[a-z_][a-z0-9_]*$" $user) }}
+{{- fail "database.user must be a plain lower-case Postgres role name" }}
+{{- end }}
+{{- if not (regexMatch "^[a-z_][a-z0-9_]*$" $db) }}
+{{- fail "database.name must be a plain lower-case Postgres database name" }}
+{{- end }}
+# Gitea's own database role (ARCHITECTURE.md#service-database-roles): it
+# owns the gitea database and everything in it, and nothing else, instead of
+# Gitea connecting as the superuser.
+#
+# The SQL lives in this normal, diffed ConfigMap rather than inside the hook
+# (Argo CD doesn't diff hooks, see charts/postgres/databases-configmap.yaml),
+# and RESTORE.md step 3 runs owner.sql from it after loading a backup.
+# Everything is idempotent and re-runs on every gitea sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitea-db-role
+  labels:
+    app: gitea-db-role
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  role.sql: |
+    -- Run in the postgres database. Create-if-absent, then make it a plain
+    -- login role whatever it was before.
+    SELECT 'CREATE ROLE {{ $user }} LOGIN'
+     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = {{ $user | squote }}) \gexec
+    ALTER ROLE {{ $user }} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+      NOREPLICATION NOBYPASSRLS INHERIT;
+  password.sql: |
+    -- Run only when the role can't sign in with the Secret's password: on
+    -- the first run, or to repair a drifted one. psql reads the password
+    -- from the environment, never from an argument. It still reaches the
+    -- server as SQL text, so it would be logged with log_statement=ddl/all
+    -- (off on the box) or if this statement failed.
+    \getenv pw ROLE_PASSWORD
+    ALTER ROLE {{ $user }} WITH PASSWORD :'pw';
+  owner.sql: |
+    -- Run in the {{ $db }} database as the superuser. Hands the database,
+    -- and every object in it that the superuser owns, to {{ $user }}: on the
+    -- first run that is everything Gitea made while it connected as the
+    -- superuser, after a restore whatever the load made. Nothing to do on a
+    -- converged database. One statement at a time (psql's autocommit), so no
+    -- lock is held past its own statement: a running Gitea waits at most
+    -- lock_timeout for one table, and a statement that times out fails the
+    -- hook, which retries. Objects of an extension stay with it, and a
+    -- sequence that belongs to a table moves with that table.
+    -- The superuser runs this in a database the role owns, and the role may
+    -- create functions and operators in its schema public: with the default
+    -- search_path an unqualified call here could resolve to one of those and
+    -- run as the superuser. Only the catalog, then.
+    SET search_path = pg_catalog, pg_temp;
+    SET lock_timeout = '5s';
+    SELECT oid AS su FROM pg_roles WHERE rolname = current_user \gset
+    SELECT format('ALTER DATABASE %I OWNER TO {{ $user }}', current_database())
+     WHERE (SELECT datdba FROM pg_database WHERE datname = current_database())
+           <> {{ $user | squote }}::regrole \gexec
+    -- No CONNECT or TEMP for every other role, which Postgres grants PUBLIC
+    -- by default: the other services' roles have no business here.
+    REVOKE ALL ON DATABASE {{ $db }} FROM PUBLIC;
+    SELECT format('ALTER SCHEMA %I OWNER TO {{ $user }}', n.nspname)
+      FROM pg_namespace n
+     WHERE n.nspowner = :su
+       AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+       AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_namespace'::regclass
+                         AND d.objid = n.oid AND d.deptype = 'e') \gexec
+    SELECT format('ALTER %s %s OWNER TO {{ $user }}',
+             CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW'
+               WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE'
+               ELSE 'TABLE' END, c.oid::regclass)
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+       AND c.relowner = :su
+       AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+       AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                         AND d.objid = c.oid
+                         AND (d.deptype = 'e' OR (c.relkind = 'S' AND d.deptype IN ('a', 'i')))) \gexec
+    SELECT format('ALTER TYPE %s OWNER TO {{ $user }}', t.oid::regtype)
+      FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+     WHERE t.typowner = :su
+       AND (t.typtype IN ('e', 'd', 'r')
+            OR (t.typtype = 'c' AND (SELECT relkind FROM pg_class WHERE oid = t.typrelid) = 'c'))
+       AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+       AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_type'::regclass
+                         AND d.objid = t.oid AND d.deptype = 'e') \gexec
+    SELECT format('ALTER ROUTINE %s OWNER TO {{ $user }}', p.oid::regprocedure)
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE p.proowner = :su
+       AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+       AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
+                         AND d.objid = p.oid AND d.deptype = 'e') \gexec
+    SELECT count(*) AS left_with_superuser FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relowner = :su AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+       AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema';
+---
+# Before gitea-init and the StatefulSet (waves 0 and 1): the role, its
+# password Secret and the ownership exist before anything signs in with
+# them. Until the StatefulSet rolls, the running Gitea still connects as the
+# superuser, which may use objects whoever owns them, so the switch loses
+# nothing. The init container creates Secret gitea-db if absent (a random
+# password, generated here and kept only in it); the main one applies the SQL
+# above as the superuser.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gitea-db-role
+  labels:
+    app: gitea-db-role
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: gitea-db-role
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: gitea-seed
+      initContainers:
+        - name: secret
+          image: {{ .Values.seedImage }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              # Only NotFound counts as absent: any other error must not take
+              # the create path (a new password would lock Gitea out).
+              if out=$(kubectl get secret gitea-db 2>&1 >/dev/null); then
+                echo "gitea-db exists"
+                exit 0
+              fi
+              echo "$out" | grep -qi notfound || { echo "get gitea-db: $out" >&2; exit 1; }
+              umask 077
+              # Finite read: an endless one dies with SIGPIPE under pipefail.
+              dd if=/dev/urandom bs=1024 count=1 2>/dev/null \
+                | tr -dc 'A-Za-z0-9' | head -c 40 > /tmp/password
+              [ "$(wc -c < /tmp/password)" -eq 40 ]
+              kubectl create secret generic gitea-db --from-file=password=/tmp/password
+              rm -f /tmp/password
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      containers:
+        - name: role
+          image: {{ .Values.initImage }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              # The same pin for every session of this container (owner.sql
+              # sets it too, for RESTORE.md, which runs it by hand).
+              export PGOPTIONS='-c search_path=pg_catalog,pg_temp'
+              export PGHOST={{ .Values.database.host }} PGPORT={{ .Values.database.port }}
+              # Bounded: a hook that never ends would hold the whole sync.
+              i=0
+              until pg_isready -U postgres; do
+                i=$((i + 1)); [ "$i" -lt 150 ] || exit 1
+                echo "Waiting for PostgreSQL..."; sleep 2
+              done
+              psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /config/role.sql
+              # Set the password only when signing in with it fails, so it is
+              # not sent on every sync.
+              if PGPASSWORD=$ROLE_PASSWORD psql -U {{ $user }} -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then
+                echo "{{ $user }} signs in with its Secret"
+              else
+                psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /config/password.sql
+                PGPASSWORD=$ROLE_PASSWORD psql -U {{ $user }} -d postgres -tAc 'SELECT 1' >/dev/null
+              fi
+              # The database is the postgres app's (ensure-databases); on a
+              # new machine it may not be there yet, and the Job's retries
+              # wait for it.
+              has=$(psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '{{ $db }}'")
+              [ "$has" = 1 ] || { echo "no database {{ $db }} yet" >&2; exit 1; }
+              psql -U postgres -d {{ $db }} -v ON_ERROR_STOP=1 -f /config/owner.sql
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: postgres-password
+            - name: ROLE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gitea-db
+                  key: password
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      volumes:
+        - name: config
+          configMap:
+            name: gitea-db-role
+{{- end }}

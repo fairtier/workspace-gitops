@@ -21,7 +21,8 @@ metadata:
 rules:
   # `get` is name-scoped; `create` cannot be (K8s RBAC limitation) but the
   # Job only ever creates workspace-api-crypto, workspace-api-oauth-state and
-  # console-oidc.
+  # console-oidc, and the workspace-api-db-role Job (db-role.yaml), which runs
+  # as the same account, workspace-api-db.
   #
   # Every Secret the Job reads must be listed here. A missing name does not
   # read as absent — it reads as Forbidden, which secret_absent refuses to
@@ -29,7 +30,7 @@ rules:
   # once already (rill-seed, rill-snapshot-auth).
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["workspace-api-crypto", "workspace-api-oauth-state", "console-oidc"]
+    resourceNames: ["workspace-api-crypto", "workspace-api-oauth-state", "console-oidc", "workspace-api-db"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]

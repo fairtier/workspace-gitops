@@ -339,9 +339,9 @@ image: ghcr.io/fairtier/workspace-api:0.46.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
-# Box Postgres (same StatefulSet as gitea/casdoor/etc.). MVP uses the
-# superuser from the postgres-credentials Secret; a dedicated role is the
-# same tracked hardening follow-up the dlt worker carries.
+# Box Postgres (same StatefulSet as gitea/casdoor/etc.). The API connects as
+# its own role, which owns this database and nothing else
+# (templates/db-role.yaml, ARCHITECTURE.md#service-database-roles).
 #
 # NOT the dlt-worker's `workspace` database (charts/workspace-db): that
 # one is migrated by its own golang-migrate lineage, and this binary runs
@@ -351,6 +351,13 @@ postgres:
   host: postgresql.fairtier-system.svc.cluster.local
   port: 5432
   database: workspace_api
+  # `postgres` is the rollback lever: the API connects as the superuser
+  # again, which still reads, writes and migrates every table whoever owns
+  # it, and the role hook is not rendered. The role and Secret
+  # workspace-api-db stay and are reused on the way forward. A migration run
+  # as the superuser in the meantime makes tables the superuser owns; the
+  # hook hands them over on the next sync with the role.
+  user: workspace_api
 
 # Lakekeeper warehouse this workspace reads/writes — box convention, same
 # as DuckFlight, Rill and dlt (charts/dlt/values.yaml warehouse).

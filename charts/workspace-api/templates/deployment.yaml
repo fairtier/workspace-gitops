@@ -278,11 +278,19 @@ spec:
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  # Written by cloud-init into fairtier-system.
+                  {{- if eq .Values.postgres.user "postgres" }}
+                  # Written by cloud-init into fairtier-system (the rollback
+                  # lever, see values.yaml postgres.user).
                   name: postgres-credentials
                   key: postgres-password
+                  {{- else }}
+                  # Created on the machine by the workspace-api-db-role Job
+                  # (db-role.yaml): 40 alphanumerics, safe in the URL as is.
+                  name: workspace-api-db
+                  key: password
+                  {{- end }}
             - name: PG_DSN
-              value: "postgres://postgres:$(PGPASSWORD)@{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/{{ .Values.postgres.database }}?sslmode=disable"
+              value: "postgres://{{ .Values.postgres.user }}:$(PGPASSWORD)@{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/{{ .Values.postgres.database }}?sslmode=disable"
             # At-rest encryption for source/git credentials stored in the
             # box database, and the HMAC key for credential fingerprints.
             # Generated on the box by the seed Job; never leaves it.

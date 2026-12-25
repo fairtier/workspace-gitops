@@ -33,6 +33,13 @@ data:
     -- and reads
     -- workflow_runs and workflow_step_runs at startup. Foreign keys are
     -- checked as the table owner, so pipelines needs no grant.
+    --
+    -- The superuser runs this in a database workspace-api's role owns, and
+    -- that role may create functions and operators in schema public: with
+    -- the default search_path an unqualified call here could resolve to one
+    -- of those and run as the superuser. Only the catalog, then; the tables
+    -- are named with their schema.
+    SET search_path = pg_catalog, pg_temp;
     SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = {{ $user | squote }}) AS has_role \gset
     \if :has_role
     SELECT format('GRANT CONNECT ON DATABASE %I TO {{ $user }}', current_database()) \gexec
@@ -123,6 +130,9 @@ spec:
             - -c
             - |
               set -eu
+              # grants.sql pins search_path itself; this covers the other
+              # sessions too.
+              export PGOPTIONS='-c search_path=pg_catalog,pg_temp'
               export PGHOST={{ .Values.workspaceDb.host }} PGPORT={{ .Values.workspaceDb.port }}
               # Bounded: a hook that never ends would hold the whole sync.
               i=0
