@@ -1571,9 +1571,24 @@ territory, like the other centrally-known credentials). Tenant binding:
 the gateway stamps the authenticated slug over `X-Scope-OrgID`
 (`forwardClientIDHeader`), so a compromised box cannot push LOGS into
 another tenant (`platform` is additionally dead-ended at the route).
-Known v1 limit: the metrics `customer` label rides inside the
-remote-write payload, which the gateway does not parse — forging it needs
-the per-tenant enforcing proxy (follow-up).
+Metrics are bound one step further in, because their `customer` label rides
+inside the remote-write payload, which the gateway does not parse: the
+receiving side checks the same credential on each push, then overwrites the
+`customer` and `fleet` labels of every series with the box's own
+(`customer=<slug>`, `fleet=box`) whatever the payload said, and counts the
+series it had to correct. A misconfigured box is corrected rather than
+refused, so it keeps reporting; a correction raises an alert. So a box cannot
+push metrics as another customer. The rest of a series (its name and other
+labels) stays the box's to choose, so to keep a box from passing its series
+off as the operator's own cluster, the receiving side's rules about boxes
+select `fleet="box"`, its rules about its own cluster select series with no
+`fleet` label, and the monitoring stack's stock rules group by `fleet`. What
+remains is in those stock rules that test one series at a time or a series'
+absence: a forged look-alike can fire the first kind (labelled with the box's
+own `customer`) or satisfy the second. The external labels stay in the Alloy
+config all the same: a self-hosted receiver without that step still gets the
+right ones from an honest box. Each box also has its own push-rate budget
+there, so one box catching up cannot starve the others.
 
 What Alloy may do on the box is as narrow as the config allows: through the
 API server it lists pods and nodes only (no Secrets, no ConfigMaps, no
