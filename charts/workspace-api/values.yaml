@@ -329,7 +329,13 @@ baseDomain: "fairtier.com"
 # v2): the Console's own validation, no credential argument; a definition that
 # needs secrets nobody has entered is refused with what a person must enter in
 # the Console. No migration and no proto change, so rollback to 0.44.1 is clean.
-image: ghcr.io/fairtier/workspace-api:0.45.0
+# 0.46.0: an ftw_ token works only while its owner is an active user of the
+# workspace's Casdoor org (checked on every /mcp use, 30 s cache, refuses with
+# 500 if Casdoor can't be asked; nothing is revoked then); admins (Casdoor
+# isAdmin) can list and revoke every token. Migration 000012 (additive:
+# revoked_reason column + index); rollback to 0.45.0 is safe, the column is
+# ignored.
+image: ghcr.io/fairtier/workspace-api:0.46.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
