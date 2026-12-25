@@ -30,6 +30,7 @@ data:
     OIDC_SECRET_NAME="{{ .Values.oidcSecret }}"
     APP="{{ .Values.rootApp.name }}"
     APP_NS="{{ .Values.rootApp.namespace }}"
+    BRANCH="{{ .Values.releaseBranch }}"
 
     if ! kubectl get secret "$OIDC_SECRET_NAME" >/dev/null 2>&1; then
       echo "WARNING: $OIDC_SECRET_NAME absent (identity seed pending?) — pin unchanged; the next run retries"
@@ -92,6 +93,60 @@ data:
     if [ "$CURRENT" = "$REVISION" ]; then
       echo "OK $APP already at $(printf '%.12s' "$REVISION") (channel ${CHANNEL:-unknown})"
       exit 0
+    fi
+
+    # Only a commit the release branch has reached is a release, and the format
+    # check above cannot see that. GitHub serves every commit of every fork of
+    # a public repository by its SHA under the parent's name, so a commit
+    # somebody pushed to their own fork — or an unmerged pull request's head —
+    # is a 40-hex SHA that ArgoCD would fetch from this very repoURL and run.
+    # The release CLI refuses such a commit before it is published; this is the
+    # same rule on the box's side, so the box does not have to trust that the
+    # answer came from that CLI.
+    #
+    # Asked of the repository the root app actually syncs from, not of a host
+    # named here: whoever operates the box chose that repoURL, and the agent
+    # cannot change it. Commits only (--filter=tree:0), so the fetch stays a few
+    # hundred kilobytes however long the history grows. The ancestry walk is what
+    # holds; GIT_NO_LAZY_FETCH only saves git fetching an unknown commit by SHA
+    # on demand, which would not make it an ancestor anyway. An older commit of
+    # the branch passes, so a rollback needs no way around it.
+    #
+    # The repoURL is not echoed: an operator's fork may carry credentials in it.
+    REPO_URL=$(kubectl -n "$APP_NS" get application "$APP" -o jsonpath='{.spec.source.repoURL}')
+    if [ -z "$REPO_URL" ]; then
+      echo "REFUSING: $APP has no spec.source.repoURL to check $(printf '%.12s' "$REVISION") against; pin unchanged"
+      exit 1
+    fi
+    # Over https only: the image has no ssh, and this pod has none of ArgoCD's
+    # repository credentials, so an ssh or private repoURL could never be
+    # checked. That is a configuration this agent cannot serve, refused loudly
+    # rather than retried silently forever.
+    case "$REPO_URL" in
+      https://*|http://*) ;;
+      *) echo "REFUSING: $APP's repoURL is not an http(s) URL this agent can fetch; pin unchanged"; exit 1 ;;
+    esac
+    WORK=$(mktemp -d)
+    trap 'rm -rf "$WORK"' EXIT
+    export GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0
+    git -C "$WORK" init -q
+    git -C "$WORK" remote add origin "$REPO_URL"
+    # An unreachable git host is the same answer as an unreachable control
+    # plane — keep the pin, retry next run — and not a refusal.
+    if ! timeout 120 git -C "$WORK" fetch -q --filter=tree:0 --no-tags origin "refs/heads/$BRANCH" 2>"$WORK/fetch.err"; then
+      # A branch that does not exist will not exist on the next run either.
+      if grep -q "couldn't find remote ref" "$WORK/fetch.err"; then
+        echo "REFUSING: $APP's repository has no branch $BRANCH (releaseBranch); pin unchanged"
+        exit 1
+      fi
+      echo "NOTE: could not fetch $BRANCH of $APP's repository to check $(printf '%.12s' "$REVISION") — pin unchanged; the next run retries: $(head -c 200 "$WORK/fetch.err" | sed 's#://[^/@]*@#://***@#g')"
+      exit 0
+    fi
+    # Exit 1 is "not an ancestor", 128 is "no such commit in what the branch
+    # reaches"; both mean the branch never had it.
+    if ! git -C "$WORK" merge-base --is-ancestor "$REVISION" FETCH_HEAD 2>/dev/null; then
+      echo "REFUSING: $(printf '%.12s' "$REVISION") is not on $BRANCH of $APP's repository; pin unchanged (channel ${CHANNEL:-unknown})"
+      exit 1
     fi
 
     # Both halves move together or neither does. The root app is SELF-MANAGED —
