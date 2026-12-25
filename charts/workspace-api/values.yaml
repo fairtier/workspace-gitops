@@ -393,7 +393,11 @@ baseDomain: "fairtier.com"
 # converge rewrites them. pipelines.connection_id column, connection delete
 # refused while in use, "needs connection" visible (migration 000021; rollback
 # to 0.59.0 = run 000021 down). 0.60.1: MCP output schemas accept added fields.
-image: ghcr.io/fairtier/workspace-api:0.60.1
+# 0.61.0 (step 1 done): connections and warehouses get an immutable slug and a
+# display name; pipeline files' connection: names the slug; held-move names and
+# needs-render marks are durable (migrations 000022, 000023). Rollback to 0.60.x:
+# run migrate down 2 first. Console 0.29.0 needs this version; roll it after.
+image: ghcr.io/fairtier/workspace-api:0.61.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
