@@ -104,7 +104,13 @@ baseDomain: "fairtier.com"
 # number). Those dead delete files are ignored, not removed. Equality deletes,
 # v3 tables and deletes on live files still block. No new setting; 0.12.1 is
 # the rollback.
-image: ghcr.io/fairtier/iceberg-maintenance:0.13.0
+#
+# 0.13.1: the orphan sweep treats object keys as opaque strings; a key that
+# doesn't round-trip exactly (e.g. holding ? or #) is kept and reported
+# (iceberg_maintenance_orphan_files_unexamined), never deleted; a table whose
+# location holds ?, #, tab, CR or LF is refused (audit 2026-12-19). 0.13.0 is
+# the rollback, minus the fix (on 0.13.0 an armed sweep deletes such live files).
+image: ghcr.io/fairtier/iceberg-maintenance:0.13.1
 
 # Lakekeeper warehouse to compact — box convention, same as dlt/DuckFlight/
 # Rill (charts/dlt/values.yaml warehouse).

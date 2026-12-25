@@ -162,7 +162,11 @@ image:
   # principal, plus a failed-password-login limit per client address and user
   # name (audit 2026-12-19). No schema change. 0.5.5 + chart 0.0.15 is the
   # rollback.
-  tag: "0.5.6"
+  #
+  # 0.5.7, with chart 0.0.17: a startup WARN for any static token estimated
+  # below 128 bits (never printed); CI now runs cmd/server's tests. No value
+  # change. 0.5.6 + chart 0.0.16 is the rollback.
+  tag: "0.5.7"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default
 # (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's
