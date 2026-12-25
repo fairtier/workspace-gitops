@@ -304,7 +304,13 @@ baseDomain: "fairtier.com"
 # 1M rows were OOM-killed at 640Mi with dlt's default 20) and moves to dlt 1.34;
 # schema evolution keeps existing required columns required and makes only new
 # fields nullable. No chart change; 0.25.1 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.26.0
+# 0.27.0 merges into Iceberg itself (merge-at-real-size, PR 3): a cgroup-sized key
+# index, rewrite of matched files only, one overwrite commit per table with a
+# replay marker; 100k changes into 10M rows in 24 s at 383 MiB. Needs
+# iceberg-maintenance >= 0.13.0 (dead-delete exemption). sql_database honours
+# source_config.backend. No chart change; 0.26.0 is the rollback, which brings
+# back the backend mismatch for pyarrow pipelines.
+image: ghcr.io/fairtier/dlt-worker:0.27.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
