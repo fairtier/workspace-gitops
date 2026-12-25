@@ -1549,8 +1549,12 @@ the first sync of a commit where the value differs from the Secret's annotation
 client secret, writes it into the Secret, restarts `statefulset/dlt-worker` and
 `deployment/workspace-api` (the CronJobs read the Secret at each start) and sets the
 annotation. The new value is kept in the Secret (`next`) before Casdoor gets it, so a seed
-that stops in between finishes on the next sync; everything goes on with the old value
-until Casdoor has the new one. Nothing is printed but statuses. A machine whose client
+that stops in between finishes when it runs again; everything goes on with the old value
+until Casdoor has the new one. While Casdoor is up, any failure of the rotation fails the
+Job, so that it and Argo CD's sync retry run again (a sync that succeeded would not come
+back until the casdoor chart changes). If Casdoor isn't serving during that sync, the
+rotation waits for the next sync of the casdoor Application: start one in Argo CD, or it
+comes with the next change to the chart. Nothing is printed but statuses. A machine whose client
 the seed creates counts as rotated. To rotate again, set a new value (a date) and move
 the pin; empty never rotates.
 
@@ -1565,12 +1569,14 @@ the pin; empty never rotates.
   client secret and is rendered before step 9.
 - **Check:** the seed's log (`kubectl -n fairtier-system logs job/casdoor-seed`) says
   `dlt-oidc rotated (<value>): the new secret works, the old one is refused`, later syncs
-  `dlt-oidc: rotation <value> in place`; afterwards a pipeline runs and the next
-  `box-secrets` job succeeds. A `WARNING:` line says what stopped it, and the next sync
-  tries again.
+  `dlt-oidc: rotation <value> in place` (with a `WARNING:` if Casdoor refuses the
+  Secret's value then); afterwards a pipeline runs and the next `box-secrets` job
+  succeeds. A failed rotation leaves `WARNING:` and `FATAL:` lines and a failed seed Job,
+  which retries.
 
 Tested on a local Casdoor 4.29.0: rotation, the old secret refused, a stop before and after
-Casdoor's change, and a second rotation. Not tested on a machine.
+Casdoor's change (the second fails the Job, and the rerun finishes), a second rotation, and
+a Secret that no longer works being reported. Not tested on a machine.
 
 ## Fleet telemetry (Alloy → central)
 
