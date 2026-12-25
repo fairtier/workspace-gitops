@@ -1,0 +1,29 @@
+version: 2
+# This repo has no code and builds no image, so github-actions is the only
+# ecosystem. The image tags in charts/*/values.yaml are not left to Dependabot:
+# each one publishes a version of the stack and is moved on purpose (see
+# ARCHITECTURE.md#fleet-rollout).
+#
+# Today the one workflow is claude.yml, a thin caller of
+# fairtier/.github/.github/workflows/claude.yml@master. That `@master` is
+# deliberate (a fix to the shared job reaches every repo without a PR in each)
+# and Dependabot leaves branch refs alone, so this entry has nothing to bump
+# yet. It is here so that the next workflow, pinned by commit SHA with a
+# `# vN` comment as in the other repos, does not go stale unnoticed.
+#
+# Volume: one weekly PR carries every minor and patch bump; each major arrives
+# as its own PR. The cooldown waits a week after a release before proposing
+# it, so a broken or compromised release has time to be yanked.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    # This ecosystem takes only default-days, no per-semver cooldown.
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
