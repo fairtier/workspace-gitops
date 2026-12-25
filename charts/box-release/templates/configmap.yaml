@@ -107,10 +107,10 @@ data:
     # Asked of the repository the root app actually syncs from, not of a host
     # named here: whoever operates the box chose that repoURL, and the agent
     # cannot change it. Commits only (--filter=tree:0), so the fetch stays a few
-    # hundred kilobytes however long the history grows. GIT_NO_LAZY_FETCH keeps
-    # a commit that is not on the branch from being fetched on demand by its
-    # SHA, which is exactly the lookup this check exists to refuse. An older
-    # commit of the branch passes, so a rollback needs no way around it.
+    # hundred kilobytes however long the history grows. The ancestry walk is what
+    # holds; GIT_NO_LAZY_FETCH only saves git fetching an unknown commit by SHA
+    # on demand, which would not make it an ancestor anyway. An older commit of
+    # the branch passes, so a rollback needs no way around it.
     #
     # The repoURL is not echoed: an operator's fork may carry credentials in it.
     REPO_URL=$(kubectl -n "$APP_NS" get application "$APP" -o jsonpath='{.spec.source.repoURL}')
@@ -118,6 +118,14 @@ data:
       echo "REFUSING: $APP has no spec.source.repoURL to check $(printf '%.12s' "$REVISION") against; pin unchanged"
       exit 1
     fi
+    # Over https only: the image has no ssh, and this pod has none of ArgoCD's
+    # repository credentials, so an ssh or private repoURL could never be
+    # checked. That is a configuration this agent cannot serve, refused loudly
+    # rather than retried silently forever.
+    case "$REPO_URL" in
+      https://*|http://*) ;;
+      *) echo "REFUSING: $APP's repoURL is not an http(s) URL this agent can fetch; pin unchanged"; exit 1 ;;
+    esac
     WORK=$(mktemp -d)
     trap 'rm -rf "$WORK"' EXIT
     export GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0
@@ -126,6 +134,11 @@ data:
     # An unreachable git host is the same answer as an unreachable control
     # plane — keep the pin, retry next run — and not a refusal.
     if ! timeout 120 git -C "$WORK" fetch -q --filter=tree:0 --no-tags origin "refs/heads/$BRANCH" 2>"$WORK/fetch.err"; then
+      # A branch that does not exist will not exist on the next run either.
+      if grep -q "couldn't find remote ref" "$WORK/fetch.err"; then
+        echo "REFUSING: $APP's repository has no branch $BRANCH (releaseBranch); pin unchanged"
+        exit 1
+      fi
       echo "NOTE: could not fetch $BRANCH of $APP's repository to check $(printf '%.12s' "$REVISION") — pin unchanged; the next run retries: $(head -c 200 "$WORK/fetch.err" | sed 's#://[^/@]*@#://***@#g')"
       exit 0
     fi
