@@ -144,6 +144,21 @@ pipelineRun:
   maxRetries: 2
   retryBaseDelaySeconds: 30
 
+# How long the dlt-worker may take over one dbt run — and therefore how long
+# workspace-api's transformation stuck-run sweep (>= 0.47.0) waits before
+# calling a 'running' run dead: this plus 1h grace (3h at the default). Same
+# rule as pipelineRun: set HERE, passed as a helm parameter to both
+# Applications, never overridden per chart. The worker does not retry dbt, so
+# there is only the one value.
+#   timeoutSeconds  wall-clock limit per dbt run (worker and workspace-api
+#                   TRANSFORMATION_RUN_TIMEOUT_SECONDS; 0 = none, which turns
+#                   the sweep off and which the dlt chart refuses with
+#                   dbtRun.mode pod). dbt's catalog token has to outlast it
+#                   (charts/dlt dbtContainer.catalogIdentity.tokenSeconds).
+# The value is the worker's own default.
+transformationRun:
+  timeoutSeconds: 7200
+
 # The workspace-api MCP endpoint (charts/workspace-api values `mcp.enabled`,
 # which says what it serves). true also gives DuckFlight a
 # second, read-only engine for agent SQL (charts/duckflight/values-agent-sql.yaml)
