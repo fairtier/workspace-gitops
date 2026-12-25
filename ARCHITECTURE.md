@@ -1553,7 +1553,8 @@ that stops in between finishes when it runs again; everything goes on with the o
 until Casdoor has the new one. Once Casdoor may have the new value, any failure fails the
 Job, so that it and Argo CD's sync retry run again (a sync that succeeded would not come
 back until the casdoor chart changes). A rotation that can't start (Casdoor not serving,
-no admin session, no application `dlt-worker`, a Secret Casdoor already refuses) only
+no admin session, no application `dlt-worker`, a Secret Casdoor already refuses with no
+new value pending) only
 warns, so that it doesn't hold back the chart's later waves, Casdoor's own Deployment
 among them; it waits for the next sync of the casdoor Application: start one in Argo CD,
 or it comes with the next change to the chart. Nothing is printed but statuses. A machine whose client

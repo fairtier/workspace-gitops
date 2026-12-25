@@ -482,10 +482,15 @@ spec:
               rotate_dlt_oidc() {
                 local id now next jar=/tmp/rotjar patch=/tmp/rotpatch
                 oget() { kubectl get secret dlt-oidc -o json | jq -r --arg k "$1" '.data[$k] // empty | @base64d'; }
-                works() {
-                  printf 'grant_type=client_credentials&client_id=%s&client_secret=%s' "$id" "$1" |
-                    curl -s --max-time 10 -d @- "$CAS/api/login/oauth/access_token" |
-                    jq -e '.access_token // empty | length > 0' >/dev/null 2>&1
+                works() {   # three tries: one timeout must not decide a branch
+                  local t
+                  for t in 1 2 3; do
+                    printf 'grant_type=client_credentials&client_id=%s&client_secret=%s' "$id" "$1" |
+                      curl -s --max-time 10 -d @- "$CAS/api/login/oauth/access_token" |
+                      jq -e '.access_token // empty | length > 0' >/dev/null 2>&1 && return 0
+                    [ "$t" = 3 ] || sleep 3
+                  done
+                  return 1
                 }
                 oput() {   # oput <key> <value or empty to remove> ...
                   jq -n '$ARGS.positional | [range(0; length; 2) as $i
@@ -519,9 +524,14 @@ spec:
                     "$CAS/api/update-application?id=admin/dlt-worker&columns=clientSecret" |
                     jq -e '.status == "ok"' >/dev/null || { rm -f "$jar" /tmp/rotapp; echo "WARNING: Casdoor did not confirm the new dlt-oidc secret" >&2; return 1; }
                   rm -f "$jar" /tmp/rotapp
-                elif [ -z "$next" ] || ! works "$next"; then
-                  echo "WARNING: neither dlt-oidc's value nor a pending one works; not rotated" >&2
+                elif [ -z "$next" ]; then
+                  echo "WARNING: Casdoor refuses dlt-oidc's value and none is pending; not rotated" >&2
                   return 2
+                elif ! works "$next"; then
+                  # A pending value Casdoor may hold already: only a rerun can
+                  # tell, so fail.
+                  echo "WARNING: neither dlt-oidc's value nor the pending one works; the Job retries" >&2
+                  return 1
                 fi
                 # Casdoor has the new value (now, or from an earlier run).
                 works "$next" || { echo "WARNING: the new dlt-oidc secret does not work yet; the Job retries" >&2; return 1; }
