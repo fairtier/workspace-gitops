@@ -355,7 +355,13 @@ baseDomain: "fairtier.com"
 # destination_unverified (migration 000014, additive). Roll out BEFORE
 # dlt-worker 0.31.0, which refuses a run without a binding. Rollback to 0.49.0
 # crosses 000014 down: drops one column, safe.
-image: ghcr.io/fairtier/workspace-api:0.50.0
+# 0.51.0 (workspace as code, step 1, release A): each pipeline gets an
+# immutable slug from its file stem (migration 000015; the old name becomes
+# display_name); GetPipeline by slug. Needs dlt-worker >= 0.32.0 only for
+# slug-keyed reports (older workers report by id). Rollback to 0.50.0 crosses
+# 000015 down: run its down migration first (README "Rolling back across a
+# migration").
+image: ghcr.io/fairtier/workspace-api:0.51.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
