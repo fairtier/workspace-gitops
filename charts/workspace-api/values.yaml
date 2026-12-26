@@ -419,7 +419,11 @@ baseDomain: "fairtier.com"
 # 0.67.0: stops writing the credentials' oauth.connection_id copy; requires
 # expected_version on push mirror, OAuth client and service accounts (console
 # >= 0.31.0). ROLLBACK ONLY TO 0.66.x (commit f74cfcf), never straight to <=0.65.
-image: ghcr.io/fairtier/workspace-api:0.67.0
+# 0.69.0: MCP reaches the pipelines repo (definition files only, never
+# credentials); an agent cannot start a data flow (creates disabled, cannot
+# enable, cannot trigger a disabled pipeline or workflow). 0.68.x skipped.
+# No migration: rollback 0.67.x/0.68.1 is the image alone (never <=0.65).
+image: ghcr.io/fairtier/workspace-api:0.69.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
