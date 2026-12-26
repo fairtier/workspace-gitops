@@ -435,7 +435,12 @@ baseDomain: "fairtier.com"
 # port (MaintenanceReportService) and shows the newest five in the machine
 # status, with attention lines. Migration 000027 (maintenance_runs). Rollback
 # to 0.71.0: migrate down 1 first (drops only the stored run reports).
-image: ghcr.io/fairtier/workspace-api:0.72.0
+# 0.73.0: the internal port admits the iceberg-maintenance job's own Casdoor
+# application (INTERNAL_MAINTENANCE_APP, default iceberg-maintenance) to its
+# run report and nothing else; the dlt-worker keeps every procedure, the
+# report included. No migration: rollback to 0.72.0 is the image alone, after
+# the job is back on dlt-oidc (ARCHITECTURE.md#iceberg-maintenance-identity).
+image: ghcr.io/fairtier/workspace-api:0.73.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
