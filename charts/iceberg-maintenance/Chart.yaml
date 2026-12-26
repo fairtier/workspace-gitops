@@ -15,10 +15,8 @@ description: >-
   orphanSweepMaxDeletes parameter goes up, after that box's own dry-run
   report has been read and `python -m iceberg_maintenance.verify` has proved
   its live file set disjoint from the orphan set. Authenticates to the
-  on-box Lakekeeper as the
-  box-seeded dlt-worker Casdoor client (already a warehouse writer — same reuse
-  pattern as box-rill; per-app client is a worker-side follow-up) and
-  reads/writes data files with the cloud-init-staged fairtier-storage
+  on-box Lakekeeper as its own box-seeded Casdoor client (iceberg-maintenance:
+  describe, select and modify on the warehouse) and reads/writes data files with the cloud-init-staged fairtier-storage
   credentials directly.
 type: application
 version: 0.13.0
