@@ -3,9 +3,10 @@
 # api.customer-<slug> and does its own authentication, so it stays open to
 # every source, Traefik's included. The internal mux (8081) is Service-only and
 # serves what the box's own workloads ask for: the dlt-worker's poll and run
-# records (FAIRTIER_API_URL) and box-secrets' FetchBoxSecrets, both
-# authenticated with a box Casdoor token. Before this policy any pod could reach
-# it; now only those two can. The kubelet's probes (8080) come from the node
+# records (FAIRTIER_API_URL), box-secrets' FetchBoxSecrets and the
+# iceberg-maintenance job's run report (WORKSPACE_API_URL), all authenticated
+# with a box Casdoor token. Before this policy any pod could reach it; now only
+# those three can. The kubelet's probes (8080) come from the node
 # and are let through. A new caller has to be added here
 # (ARCHITECTURE.md#ingress-policies).
 # Rolling back: networkPolicy.enabled: false, or pin the previous commit.
@@ -36,6 +37,11 @@ spec:
         - podSelector:
             matchLabels:
               app: box-secrets
+        # The nightly maintenance job's run report (charts/iceberg-maintenance).
+        - podSelector:
+            matchLabels:
+              app: iceberg-maintenance
+              tier: box
       ports:
         - {port: 8081, protocol: TCP}
 {{- end }}

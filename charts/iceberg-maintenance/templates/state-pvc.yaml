@@ -1,0 +1,19 @@
+{{- if .Values.report.enabled }}
+# The run report's outbox: reports the box workspace-api did not take wait
+# here for the next run (the job is a CronJob, so nothing else outlives the
+# pod). No storageClassName: k3s default (local-path) — the box's own disk,
+# whose directories local-path creates writable for the job's user. Losing it
+# loses only undelivered reports.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: iceberg-maintenance-state
+  labels:
+    app: iceberg-maintenance
+    tier: box
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.report.outboxSize }}
+{{- end }}
