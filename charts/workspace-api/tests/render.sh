@@ -54,8 +54,8 @@ expect "machine status: the API runs as its own account" "$(helm template worksp
 expect "machine status: two CronJobs by name" "$out" $'resources: ["cronjobs"]\n    resourceNames: ["box-backup", "iceberg-maintenance"]\n    verbs: ["get"]'
 expect "machine status: Applications read in argocd" "$out" $'resources: ["applications"]\n    verbs: ["get", "list"]'
 expect "machine status: argocd grant bound to the API" "$out" $'  namespace: argocd\n  labels:\n    app: workspace-api\n  annotations:\n    argocd.argoproj.io/sync-wave: "-2"\nroleRef:'
-verbs=$(grep -E '^\s+verbs:' <<<"$out" | sort -u | tr -d ' ')
-if [[ "$verbs" == $'verbs:["get"]\nverbs:["get","list"]' ]]; then ok "machine status: read verbs only"; else bad "machine status: verbs $verbs"; fi
+verbs=$(grep -E '^\s+verbs:' <<<"$out" | LC_ALL=C sort -u | tr -d ' ')
+if [[ "$verbs" == $'verbs:["get","list"]\nverbs:["get"]' ]]; then ok "machine status: read verbs only"; else bad "machine status: verbs $verbs"; fi
 refuse "machine status: no pods, jobs or secrets" "$out" 'resources: ["pods'
 refuse "machine status: no secrets" "$out" 'resources: ["secrets"]'
 
