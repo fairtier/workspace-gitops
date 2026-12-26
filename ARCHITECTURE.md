@@ -431,7 +431,7 @@ tokens), no DDL, no other database's tables, no superuser functions. A foreign
 key is checked as the table's owner, so the reference to `pipelines` needs no
 grant. Not closed: like any role, it can still connect to the box's other
 databases except `gitea` and `workspace_api`
-([below](#service-database-roles)), because Postgres grants `CONNECT`, `TEMP`
+([above](#service-database-roles)), because Postgres grants `CONNECT`, `TEMP`
 and `EXECUTE` on ordinary functions to `PUBLIC` by default: it can see their
 catalogs and make temporary tables there, but it has no privilege on their
 tables.
@@ -754,6 +754,13 @@ their health; a repo that isn't there yet fails the Job, which retries.
 Renaming a user (`gitUser.username`) makes a new one and moves the tokens;
 the old user, its collaborations and its tokens stay valid until it is
 deleted by hand in Gitea.
+
+workspace-api's two Gitea hooks run as their own ServiceAccount,
+`workspace-api-gitea` ([gitea-user-rbac.yaml](./charts/workspace-api/templates/gitea-user-rbac.yaml)),
+the only account in the app that may read `gitea-secrets` (the Gitea admin's
+login) and `platform-git`. The seed and the database role Job
+([above](#service-database-roles)) keep `workspace-api-seed`, which reads
+neither.
 
 **Upgrading a machine in place:** each Job moves its Secret to the user's
 token before the workload is applied, and the pod templates'
