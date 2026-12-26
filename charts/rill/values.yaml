@@ -68,12 +68,21 @@ oauth2ProxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af5
 # rollback.
 # 0.0.6 rebuilds on Go 1.27.5 and is the first multi-arch image; 0.0.5 is a
 # clean rollback.
+# 0.0.9: refuses cross-origin requests on every route, not only POST
+# /__ft/deploy: Rill's own API, and GETs other than a page navigation (one
+# runs Rill's AI agent). 0.0.10 adds DEPLOY=off, the guard-only mode the
+# viewer runs; the editor's behaviour is unchanged, so 0.0.9 is a clean
+# rollback for it (not for the viewer guard, which needs 0.0.10). Pinned by
+# digest like the other third-party images: the tag is for people, the
+# digest is what pulls.
 deployShim:
   enabled: true
-  # 0.0.9: refuses cross-origin requests on every route, not only POST
-  # /__ft/deploy: Rill's own API, and GETs other than a page navigation
-  # (one runs Rill's AI agent). 0.0.8 is a clean rollback.
-  image: ghcr.io/fairtier/rill-deploy-shim:0.0.9
+  image: ghcr.io/fairtier/rill-deploy-shim:0.0.10@sha256:085dd3281addc27ccc4f89c43b58e9b23bb1aff4677ff903590da06ca74f80e0
+  # The same image in guard-only mode as a loopback sidecar of the viewer's
+  # oauth2-proxy (oauth2-proxy-viewer.yaml), which then proxies through it.
+  # false: the viewer's oauth2-proxy goes straight to rill-viewer:9009 and
+  # only Traefik's unsafe-method guard covers dashboards.*.
+  viewerGuard: true
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed project persistence (SNAPSHOT_BACKEND=git): restore init

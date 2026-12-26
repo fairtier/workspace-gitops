@@ -49,14 +49,20 @@ spec:
             # Any user the box Casdoor authenticates is the customer's own
             # org — no email-domain restriction on a single-tenant box.
             - --email-domain=*
+            {{- if .Values.deployShim.viewerGuard }}
+            # Through the cross-origin guard next to this container (below),
+            # which listens on loopback only, so nothing in the cluster can
+            # reach the viewer around oauth2-proxy and the guard.
+            - --upstream=http://127.0.0.1:9010
+            {{- else }}
             - --upstream=http://rill-viewer:9009
+            {{- end }}
             - --skip-provider-button=true
             - --cookie-secure=true
             # __Host- for the same reason as the editor's (oauth2-proxy.yaml).
             - --cookie-name=__Host-_rill_view_oauth2
-            # Lax for the same reason as the editor's (oauth2-proxy.yaml). Unlike
-            # the editor, the viewer is not behind rill-deploy-shim: only the
-            # Traefik guard (unsafe methods) separates sibling hosts here.
+            # Lax for the same reason as the editor's (oauth2-proxy.yaml).
+            # Sibling hosts are kept out by the guard below, as on the editor.
             - --cookie-samesite=lax
             # Behind Traefik TLS termination — trust X-Forwarded-*.
             - --reverse-proxy=true
@@ -98,6 +104,39 @@ spec:
               port: 4180
             initialDelaySeconds: 3
             periodSeconds: 5
+        {{- if .Values.deployShim.viewerGuard }}
+        # rill-deploy-shim in guard-only mode (DEPLOY=off): the same
+        # cross-origin check as in front of the editor, without the Deploy
+        # button takeover, which a --preview viewer has no use for. It is
+        # needed: --preview changes only Rill's UI, the server mounts the
+        # editor's routes, and GET /v1/instances/{id}/ai/complete/stream
+        # ?prompt= runs the AI agent whenever the project has an AI service
+        # (ai_connector: in rill.yaml). A sidecar on loopback rather than a
+        # Deployment like the editor's shim: no Service, no NetworkPolicy,
+        # no way around it. No probes: kubelet probes cannot reach
+        # loopback, and the process exits on any failure, which restarts it.
+        - name: cross-origin-guard
+          image: {{ .Values.deployShim.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: LISTEN_ADDR
+              value: "127.0.0.1:9010"
+            - name: RILL_UPSTREAM
+              value: "http://rill-viewer:9009"
+            - name: DEPLOY
+              value: "off"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
