@@ -105,9 +105,11 @@ data:
     find_role
     if ! [ -s /tmp/role ]; then
       jq -n --arg n "$ROLE" '{name: $n, description: "Writes of the SQL editor (DuckFlight main engine): create and modify on the warehouse. Managed on the machine by duckflight-catalog-access."}' > /tmp/newrole
-      call "create role $ROLE" -X POST "$LK/management/v1/role" -d @/tmp/newrole
-      echo "created role $ROLE"
-      changes=$((changes + 1))
+      # A run racing this one gets a 409 and reads it.
+      if call "create role $ROLE" -X POST "$LK/management/v1/role" -d @/tmp/newrole; then
+        echo "created role $ROLE"
+        changes=$((changes + 1))
+      fi
       find_role
       [ -s /tmp/role ] || { echo "role $ROLE doesn't exist and couldn't be made" >&2; exit 1; }
     fi

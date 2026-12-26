@@ -1313,11 +1313,15 @@ That is what the editor needs to `CREATE SCHEMA`, `CREATE TABLE … AS`, `INSERT
 transformations included. The editor is the workspace's trusted surface for its
 members, who may already delete a pipeline and edit every repository; a member
 cleaning up after a pipeline, or fixing rows in one of its tables, needs exactly
-this. The same rights as the worker's client (`dlt-worker`) and Rill's. The
-warehouse-level powers that come with `modify` (delete the warehouse, change its
-storage and credential: `warehouse.fga` in Lakekeeper 0.12.4) are in the catalog's
-management API, which DuckDB does not call, and since DuckFlight 0.6.0 no client
-statement can read the credential.
+this. The worker's client (`dlt-worker`) and Rill's (`rill-iceberg`) hold the
+same two on the warehouse, as users. The warehouse-level powers that come with
+`modify` (delete, deactivate, rename and protect the warehouse, change its storage,
+storage credential and soft deletion, control its tasks: `warehouse.fga` in
+Lakekeeper 0.12.4) are in the catalog's management API, which DuckDB does not
+call, and since DuckFlight 0.6.0 no client statement can read the credential.
+The narrower alternative, `create` on the warehouse and `modify` on each
+namespace, needs a reconcile of namespaces and leaves a new pipeline's tables
+unwritable until it runs.
 
 Before this chart, the client could only read (`describe` and `select`, given by
 the control plane), so every write from the editor answered 403
@@ -1335,7 +1339,7 @@ user, finds or creates the role, makes its grants on the warehouse exactly
 `create` and `modify`, and makes DuckFlight its only member. It compares first and
 writes only what differs. A Sync hook in the DuckFlight Application runs it
 before the pod is replaced and gives up after about a minute (on a new machine the
-warehouse comes later); a CronJob runs it once a day. Like dbt's grant job it
+warehouse comes later); a CronJob runs it every hour. Like dbt's grant job it
 holds `lakekeeper-oidc`, the catalog's administrator, mounted in its pod only.
 
 **Checks after a rollout** (any pin move that includes this chart, and after a
@@ -1359,7 +1363,8 @@ drop schema lake.rollout_check;
 
 A 403 naming `can_create_namespace` means the grant is missing; run it now with
 `kubectl -n fairtier-system create job --from=cronjob/duckflight-catalog-access
-grant-now` and read its log.
+grant-now` and read its log. A failing run doesn't fail the sync; look for it
+with `kubectl -n fairtier-system get jobs -l app=duckflight-catalog-access`.
 
 **What it does not cover.** The read-only engine uses the same client, so its
 lake is read-only through DuckDB's `READ_ONLY` attach and DuckFlight's statement
@@ -1367,9 +1372,14 @@ allowlist, no longer also through the catalog. A separate reader client for that
 engine would put the catalog back behind it.
 
 **Rolling back** to a tree without this chart leaves the role and its grants in
-the catalog: Argo CD prunes the job, not what it wrote. To take the writes away,
-delete the role as the catalog's administrator
-(`DELETE /management/v1/role/<id>` of `sql-editor`).
+the catalog: Argo CD prunes the CronJob, ConfigMap and ServiceAccount (the
+finished hook Job stays), not what they wrote. To take the writes away, delete
+the role as the catalog's administrator (`DELETE /management/v1/role/<id>` of
+`sql-editor`). Schemas and tables made through the editor stay owned by
+`oidc~admin/duckflight`, and ownership lets it write and drop them; deleting the
+user (`DELETE /management/v1/user/oidc~admin%2Fduckflight`) takes that too, and
+the control plane, or DuckFlight's next request, registers it again without it
+(with this chart still in place, its next run makes it the role's member again).
 
 ## dbt's access to the catalog
 

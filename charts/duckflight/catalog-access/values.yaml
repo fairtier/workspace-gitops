@@ -10,5 +10,7 @@ warehouse: default
 principal: oidc~admin/duckflight
 # The Lakekeeper role that holds the writes, and its grants on the warehouse.
 role: sql-editor
-# Once a day, 20 minutes after dbt's grant (charts/dlt dbtContainer.catalogIdentity).
-schedule: "0 5 * * *"
+# Hourly: on a new machine the warehouse is created after the first sync, and
+# until this job finds it every write from the SQL editor answers 403. A run
+# with nothing to change is one token and four reads.
+schedule: "17 * * * *"

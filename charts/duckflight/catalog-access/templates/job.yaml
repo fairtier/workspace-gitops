@@ -35,8 +35,9 @@ spec:
       {{- include "catalogAccess.pod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 120 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob tries again'") | nindent 6 }}
 ---
 # A restored catalog, a new warehouse or a hand-removed grant needs the grant
-# again without anything changing in git. Once a day: it holds the catalog's
-# administrator, so it runs no more often than that buys.
+# again without anything changing in git. Hourly (values.yaml), so that a new
+# machine gets its grant soon after its warehouse exists. A failed run is
+# what to look for: kubectl -n fairtier-system get jobs -l app=duckflight-catalog-access
 apiVersion: batch/v1
 kind: CronJob
 metadata:
