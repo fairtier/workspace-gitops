@@ -63,7 +63,8 @@ To give up before step 3, when no data has changed yet, run
 `kf delete pod restore --ignore-not-found` and then the first block of step 7.
 
 In a new shell, set these again: the first two lines above, `bucket` and `pg`
-from step 2 (the two lines that start with these names), and `BACKUP`.
+from step 2 (the line that starts with `bucket`, and the two that start
+`pg()`), and `BACKUP`.
 
 ## 1. Stop everything except PostgreSQL
 
@@ -121,6 +122,13 @@ spec:
         - {name: PGHOST, value: postgresql}
         - {name: PGUSER, value: postgres}
         - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: postgres-credentials, key: postgres-password}}}
+        # The services' own roles (ARCHITECTURE.md#service-database-roles): steps 3 to 5
+        # sign in as them. Optional: a service on its rollback lever has none.
+        - {name: PW_casdoor, valueFrom: {secretKeyRef: {name: casdoor-db, key: password, optional: true}}}
+        - {name: PW_openfga, valueFrom: {secretKeyRef: {name: openfga-db, key: password, optional: true}}}
+        - {name: PW_lakekeeper, valueFrom: {secretKeyRef: {name: lakekeeper-db, key: password, optional: true}}}
+        - {name: PW_gitea, valueFrom: {secretKeyRef: {name: gitea-db, key: password, optional: true}}}
+        - {name: PW_workspace_api, valueFrom: {secretKeyRef: {name: workspace-api-db, key: password, optional: true}}}
       volumeMounts:
         - {name: work, mountPath: /work}
         - {name: gitea-data, mountPath: /var/lib/gitea}
@@ -132,7 +140,10 @@ spec:
 EOF
 kf wait --for=condition=Ready pod/restore --timeout=180s
 bucket() { kf exec restore -c bucket -- sh -euc "$1"; }
-pg() { kf exec restore -c pg -- sh -euo pipefail -c "$1"; }
+# `as <role> <psql arguments>` in a pg block: psql signed in as that role, with its
+# password from the pod's environment (never an argument); `as postgres` is the superuser.
+pg() { kf exec restore -c pg -- sh -euo pipefail -c 'as() { r=$1; shift; if [ "$r" = postgres ]; then psql "$@"; else PGUSER=$r PGPASSWORD=$(printenv "PW_$r") psql "$@"; fi; }
+'"$1"; }
 
 echo "This machine's PostgreSQL was created (UTC):"
 pg 'psql -d postgres -tAc "SELECT to_timestamp(system_identifier >> 32) AT TIME ZONE '\''UTC'\'' FROM pg_control_system()"'
@@ -176,14 +187,16 @@ step 8 removes them.
 Loading a dump into the database that is already there doesn't work. Its tables
 exist, so the old rows are refused, and `psql` still reports success.
 
-Each database is loaded as the role that owns it on the new machine, not as the
-superuser: Casdoor, OpenFGA, Lakekeeper, Gitea and workspace-api each have one
-([ARCHITECTURE.md](./ARCHITECTURE.md#service-database-roles)). A function, default
-or check that a service put into its database on the old machine then runs with
-that service's rights while it loads, not with the superuser's. The dump's
-`ALTER ... OWNER TO` lines are left out, so everything the load makes belongs to
-the role, also from a backup taken before the roles existed. This file does
-that; put it in place first:
+Each database is loaded by the role that owns it on the new machine, signed in
+as that role, not by the superuser: Casdoor, OpenFGA, Lakekeeper, Gitea and
+workspace-api each have one ([ARCHITECTURE.md](./ARCHITECTURE.md#service-database-roles)).
+A function, default or check that a service put into its database on the old
+machine then runs with that service's rights while it loads, and a `SET ROLE`
+in it is refused. (A superuser session that only switched to the role with
+`SET ROLE` or `-c role=` would not do: the function could switch it back.)
+The dump's `ALTER ... OWNER TO` lines are left out, so everything the load makes
+belongs to the role, also from a backup taken before the roles existed. This
+file does that; put it in place first:
 
 ```bash
 kf exec -i restore -c pg -- sh -c 'cat > /work/as-owner.awk' <<'AWK'
@@ -206,12 +219,12 @@ for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
   else
     psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "REVOKE ALL ON DATABASE ${d}_restore FROM PUBLIC"
     awk -f as-owner.awk postgres/$d/*.sql \
-      | PGOPTIONS="-c role=$owner" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${d}_restore -o /dev/null -f -
+      | as $owner -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${d}_restore -o /dev/null -f -
   fi
   echo "== $d: rows per table"
   printf "%s\n" "SET search_path = pg_catalog, pg_temp;" "SELECT format(\$\$SELECT %L, count(*) FROM %I.%I\$\$, tablename, schemaname, tablename) FROM pg_tables
     WHERE schemaname NOT IN (\$\$pg_catalog\$\$, \$\$information_schema\$\$) ORDER BY 1 \gexec" \
-    | psql -X -q -v ON_ERROR_STOP=1 -d ${d}_restore -tA -F " " | grep -v " 0$" || true
+    | as $owner -X -q -v ON_ERROR_STOP=1 -d ${d}_restore -tA -F " " | grep -v " 0$" || true
 done
 for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
   echo "ALTER DATABASE $d RENAME TO ${d}_new; ALTER DATABASE ${d}_restore RENAME TO $d;"
@@ -222,9 +235,9 @@ echo loaded'
 It must end with `loaded`. If it stops before that, the databases still have their
 old names and nothing is lost: remove the cause and run the block again.
 
-A `permission denied` with a `PL/pgSQL function` or `CONTEXT` line under it means
-that a function in the backup tried something its role may not do, such as
-changing another role. The services' own databases contain nothing like that,
+A `permission denied` with a `PL/pgSQL function` or `CONTEXT` line under it, or
+`permission denied to set role`, means that the backup tried something its
+role may not do, such as changing another role or becoming the superuser. The services' own databases contain nothing like that,
 so the backup may have been tampered with. Don't load that database as the
 superuser to get past it; find out what the function is first.
 
@@ -315,11 +328,10 @@ databases know the old machine's. This copies the new ones over, for the
 services' own accounts only. People and their service accounts aren't touched.
 
 ```bash
-pg 'q() { psql -X -q -v ON_ERROR_STOP=1 -tA -d "$1"; }
-# the applications the services sign in with, and the two admin users
-# As the casdoor role, like the gitea part below.
-{ echo "SET ROLE casdoor;"; q casdoor_new <<"SQL"; } > /work/casdoor.sql
-SET ROLE casdoor;
+pg 'q() { as "$2" -X -q -v ON_ERROR_STOP=1 -tA -d "$1"; }   # q <database> <its role>
+# the applications the services sign in with, and the two admin users. Signed in
+# as the role that owns each database, so nothing put there runs as the superuser.
+q casdoor_new casdoor <<"SQL" > /work/casdoor.sql
 SELECT format($$UPDATE application SET client_id=%L, client_secret=%L WHERE owner=%L AND name=%L;$$, client_id, client_secret, owner, name)
   FROM application WHERE name IN ($$web$$, $$lakekeeper$$, $$duckflight$$, $$dlt-worker$$, $$rill-iceberg$$, $$rill$$, $$gitea$$, $$console$$);
 SELECT format($$UPDATE provider SET client_id=%L, client_secret=%L WHERE owner=%L AND name=%L;$$, client_id, client_secret, owner, name)
@@ -327,15 +339,13 @@ SELECT format($$UPDATE provider SET client_id=%L, client_secret=%L WHERE owner=%
 SELECT format($$UPDATE "user" SET password=%L, password_salt=%L, password_type=%L WHERE owner=%L AND name=%L;$$, password, password_salt, password_type, owner, name)
   FROM "user" WHERE name = $$admin$$;
 SQL
-psql -X -v ON_ERROR_STOP=1 --single-transaction -d casdoor -f /work/casdoor.sql
+as casdoor -X -v ON_ERROR_STOP=1 --single-transaction -d casdoor -f /work/casdoor.sql
 
 # Gitea: the admin password, the service tokens (of the admin and of the
 # users of the pipeline worker, the Rill sidecars and workspace-api), and the
-# sign-in through Casdoor. As the gitea role: it owns these databases, so
-# nothing it put there runs as the superuser. No apostrophes in this block:
-# it is one single-quoted shell argument.
-{ echo "SET ROLE gitea;"; q gitea_new <<"SQL"; } > /work/gitea.sql
-SET ROLE gitea;
+# sign-in through Casdoor. As the gitea role, like the part above. No
+# apostrophes in this block: it is one single-quoted shell argument.
+q gitea_new gitea <<"SQL" > /work/gitea.sql
 SELECT format($$UPDATE "user" SET passwd=%L, passwd_hash_algo=%L, salt=%L, rands=%L WHERE name=%L;$$, passwd, passwd_hash_algo, salt, rands, name)
   FROM "user" WHERE name = $$fairtier-admin$$;
 SELECT format($$UPDATE login_source SET cfg=%L WHERE name=%L;$$, cfg, name) FROM login_source WHERE name = $$casdoor$$;
@@ -345,12 +355,12 @@ INSERT INTO access_token (uid, name, token_hash, token_salt, token_last_eight, s
     t.name, u.name, t.name, token_hash, token_salt, token_last_eight, scope, t.created_unix, t.updated_unix, u.name)
   FROM access_token t JOIN "user" u ON u.id = t.uid WHERE u.name IN ($$fairtier-admin$$, $$fairtier-dlt-worker$$, $$fairtier-rill$$, $$fairtier-workspace-api$$);
 SQL
-psql -X -v ON_ERROR_STOP=1 --single-transaction -d gitea -f /work/gitea.sql
+as gitea -X -v ON_ERROR_STOP=1 --single-transaction -d gitea -f /work/gitea.sql
 rm /work/casdoor.sql /work/gitea.sql
 echo "passwords fit"'
 ```
 
-After a first `SET`, every line must say `UPDATE 1`, `DELETE 1` or `INSERT 0 1`, with
+Every line must say `UPDATE 1`, `DELETE 1` or `INSERT 0 1`, with
 `passwords fit` at the end. One `UPDATE 0` is normal: a `provider` that only the
 new machine has. So is `DELETE 0`: a token the old machine didn't have.
 
@@ -390,8 +400,7 @@ kf patch secret workspace-api-crypto --type merge \
 password nobody can read can't be opened, changed or deleted.
 
 ```bash
-pg 'psql -X -v ON_ERROR_STOP=1 --single-transaction -d workspace_api <<"SQL"
-SET ROLE workspace_api;
+pg 'as workspace_api -X -v ON_ERROR_STOP=1 --single-transaction -d workspace_api <<"SQL"
 \echo Enter the password again for these:
 SELECT $$pipeline$$ AS what, name FROM pipelines WHERE source_credentials LIKE $$enc:%$$
 UNION ALL SELECT $$transformation$$, name FROM transformations WHERE git_credentials LIKE $$enc:%$$

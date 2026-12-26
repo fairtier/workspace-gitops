@@ -36,10 +36,13 @@ rules:
       - lakekeeper-audiences
       # The federation client this box mints for itself and deposits.
       - fairtier-central-oidc
-      # Casdoor's database password, made by the casdoor-db-role Job
-      # (db-role.yaml), which runs as this account.
-      - casdoor-db
     verbs: ["get", "patch"]
+  # Casdoor's database password, made by the casdoor-db-role Job
+  # (db-role.yaml), which runs as this account: read only, never rewritten.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["casdoor-db"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["create"]

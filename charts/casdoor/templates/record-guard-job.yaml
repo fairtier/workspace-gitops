@@ -32,23 +32,30 @@ spec:
             - --no-psqlrc
             - --host={{ .Values.database.host }}
             - --port={{ .Values.database.port }}
+            {{- if eq .Values.database.user "postgres" }}
             - --username=postgres
+            {{- else }}
+            # As Casdoor's own role (db-role.yaml), which owns everything the
+            # guard touches. Signed in as that role, not as the superuser with
+            # `role` set: a superuser session that merely switched could be
+            # switched back by any function of the role's that the ALTER below
+            # runs (a CHECK on `record`), and that function would then run
+            # with the superuser's rights.
+            - --username={{ .Values.database.user }}
+            {{- end }}
             - --dbname={{ .Values.database.name }}
             - --file=/config/record-guard.sql
           env:
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
+                  {{- if eq .Values.database.user "postgres" }}
                   name: postgres-credentials
                   key: postgres-password
-            {{- if ne .Values.database.user "postgres" }}
-            # As Casdoor's own role (db-role.yaml), which owns the database:
-            # a superuser session there could run a function the role put in
-            # its schema. The superuser only signs in; everything the guard
-            # does, and owns, is the role's.
-            - name: PGOPTIONS
-              value: "-c role={{ .Values.database.user }}"
-            {{- end }}
+                  {{- else }}
+                  name: casdoor-db
+                  key: password
+                  {{- end }}
           volumeMounts:
             - name: sql
               mountPath: /config

@@ -20,16 +20,18 @@ expect "role: hook" "$out" "name: casdoor-db-role"
 expect "role: Casdoor signs in as it" "$deploy" 'value: "user=casdoor password=$(CASDOOR_DB_PASSWORD) host=postgresql.fairtier-system.svc.cluster.local port=5432 sslmode=disable dbname=casdoor"'
 expect "role: its password" "$deploy" $'name: casdoor-db\n                  key: password'
 refuse "role: no superuser DSN for Casdoor" "$deploy" $'name: casdoor-conf\n'
-expect "role: record guard runs as the role" "$guard" 'value: "-c role=casdoor"'
+expect "role: record guard signs in as the role" "$guard" $'- --username=casdoor'
+expect "role: with the role's password" "$guard" $'name: casdoor-db\n                  key: password'
+refuse "role: not the superuser" "$guard" "postgres-credentials"
 expect "role: owner of its database" "$out" "ALTER DATABASE %I OWNER TO casdoor"
 expect "role: nobody else connects" "$out" "REVOKE ALL ON DATABASE casdoor FROM PUBLIC"
-expect "role: seed account may read its Secret" "$(render --show-only templates/seed-rbac.yaml)" "- casdoor-db"
+expect "role: seed account may read its Secret" "$(render --show-only templates/seed-rbac.yaml)" 'resourceNames: ["casdoor-db"]'
 expect "role: hook changes reach the box" "$(render --show-only templates/seed-revision-configmap.yaml)" "dbRoleSha:"
 
 out=$(render --set database.user=postgres)
 refuse "rollback: no role hook" "$out" "name: casdoor-db-role"
 expect "rollback: the DSN cloud-init wrote" "$(render --set database.user=postgres --show-only templates/deployment.yaml)" $'name: casdoor-conf\n                  key: dataSourceName'
-refuse "rollback: record guard as the superuser" "$(render --set database.user=postgres --show-only templates/record-guard-job.yaml)" "PGOPTIONS"
+expect "rollback: record guard as the superuser" "$(render --set database.user=postgres --show-only templates/record-guard-job.yaml)" "- --username=postgres"
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 

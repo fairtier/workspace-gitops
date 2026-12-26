@@ -506,23 +506,34 @@ migration made as the superuser in the meantime is handed over by the next
 sync with the role.
 
 **The superuser in a role's database.** Each role owns its schema `public`
-and may create functions and operators there. A superuser session in that
-database with the default `search_path` would pick one of them up for an
-unqualified call and run it as the superuser, which turns the role into the
-superuser. So every superuser session in these databases pins
-`search_path = pg_catalog, pg_temp`: `owner.sql` and the worker's
-`grants.sql` set it first, and the hooks set it for all their sessions
-(`PGOPTIONS`), the postgres app's ensure-databases hook too (it reindexes in
-`lakekeeper`). Casdoor's record guard signs in as the superuser but runs as
-`casdoor` (`PGOPTIONS=-c role=casdoor`). Anything new that runs as the
-superuser in one of the five databases has to do one or the other, as
-[RESTORE.md](./RESTORE.md) does: step 3 loads each backup as its owner,
-steps 4 and 5 `SET ROLE`.
+and may create functions, operators, triggers and checks there. Two ways
+that turns the role into the superuser, and the rule against each:
+
+- A superuser session with the default `search_path` picks up one of the
+  role's functions or operators for an unqualified call. So every superuser
+  session in these databases pins `search_path = pg_catalog, pg_temp`:
+  `owner.sql` and the worker's `grants.sql` set it first, and the hooks set
+  it for all their sessions (`PGOPTIONS`), the postgres app's
+  ensure-databases hook too (it reindexes in `lakekeeper`; `REINDEX` runs
+  index expressions as the table's owner, in a restricted context).
+- Anything that runs the role's code (a write to its tables, which fires
+  its triggers and checks, an `ALTER TABLE` that rewrites one, a load) runs
+  it with the session's rights. A superuser session that switched to the
+  role with `SET ROLE` or `-c role=` is no boundary: `session_user` stays
+  the superuser, so that code can `SET ROLE postgres` back (tested). So such
+  work signs in as the role itself, with its own password: Casdoor's record
+  guard (`ALTER TABLE record ... USING`) does, and so do
+  [RESTORE.md](./RESTORE.md) steps 3 to 5 (the restore pod gets the five
+  passwords).
+
+What still runs as the superuser in these databases only reads the catalog
+or changes owners and grants (`owner.sql`, `grants.sql`), which runs none of
+the role's code. Anything new has to fit one of the two.
 
 Still the superuser: the hooks that make roles and databases, the nightly
 backup (it dumps every database, a customer's own ones included),
-[RESTORE.md](./RESTORE.md) (it creates the databases, then loads each as its
-owner), the postgres exporter (over localhost, in the Postgres pod, where
+[RESTORE.md](./RESTORE.md) (it creates the databases; the loads sign in as
+their owners), the postgres exporter (over localhost, in the Postgres pod, where
 Postgres trusts it without the password), and the standalone `workspace`
 database (charts/workspace-db), which a box on the local plane doesn't use.
 No service that runs all the time signs in as the superuser.
@@ -530,7 +541,7 @@ No service that runs all the time signs in as the superuser.
 The roles live in PostgreSQL's globals, which the nightly dump doesn't hold,
 but a restore runs on a new machine whose first sync made them.
 [RESTORE.md](./RESTORE.md) step 3 makes each restored database owned by the
-role and loads the dump as that role, without the dump's `OWNER TO` lines, so
+role and loads the dump signed in as that role, without the dump's `OWNER TO` lines, so
 a backup from before the roles existed loads the same way, and runs
 `owner.sql` afterwards as a check.
 Anything else that empties PostgreSQL in place, or a deleted Secret, needs a
@@ -545,41 +556,53 @@ a role of its own, so the nightly `gitea_config` archives of up to 90 days
 before that carry it too. None of those can be taken back; a new password makes
 them worthless. Do it once on every machine whose services all run on their own
 roles (the five above and the [worker's](#worker-database-role)), as `root` on the
-machine:
+machine. Paste the whole block: it runs in a shell of its own and stops at the
+first thing that is not right.
 
 ```bash
-set -euo pipefail
+bash -euo pipefail <<'ROTATE'
 kf() { kubectl -n fairtier-system "$@"; }
-# 1. Nothing that runs all the time may still sign in as the superuser over the
-#    network. Postgres trusts localhost, so the exporter needs no password.
-#    Anything listed here would lose its connection at its next reconnect; a
-#    hook or backup Job that happens to run is fine.
-kf exec postgresql-0 -c postgresql -- psql -U postgres -tAc "SELECT application_name, client_addr
+m=/var/lib/rancher/k3s/server/manifests/fairtier-bootstrap.yaml
+# 1. k3s re-applies cloud-init's manifest, with the old password, at every start
+#    until charts/bootstrap-retire has retired it; a reboot would undo the rotation.
+[ ! -e "$m" ] || [ -e "$m.skip" ] || { echo "STOP: $m is not retired yet"; exit 1; }
+# 2. Nothing that runs all the time may still sign in as the superuser over the
+#    network (Postgres trusts localhost, so the exporter needs no password). A
+#    hook or backup Job that happens to run shows here too: wait and run again.
+c=$(kf exec postgresql-0 -c postgresql -- psql -U postgres -tAc "SELECT application_name || ' ' || client_addr
   FROM pg_stat_activity WHERE usename = 'postgres' AND backend_type = 'client backend'
-  AND client_addr IS NOT NULL AND client_addr NOT IN ('127.0.0.1', '::1')"
-# 2. The new password, made here and never printed or passed as an argument.
+  AND client_addr IS NOT NULL AND client_addr NOT IN ('127.0.0.1', '::1')")
+[ -z "$c" ] || { echo "STOP: still signed in as the superuser: $c"; exit 1; }
+# 3. The new password, made here and never printed or passed as an argument. It
+#    reaches the server as SQL text, which Postgres logs only if the statement
+#    fails (the box ships its logs off the machine), as the role hooks' does.
 pw=$(dd if=/dev/urandom bs=1024 count=1 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 40)
 [ ${#pw} -eq 40 ]
 printf '%s\n' "$pw" | kf exec -i postgresql-0 -c postgresql -- sh -c 'read -r pw; export pw
   printf "%s\n" "\\getenv pw pw" "ALTER ROLE postgres PASSWORD :'"'"'pw'"'"';" | psql -X -q -U postgres -v ON_ERROR_STOP=1 -f -'
-# 3. Every Secret that holds it: the one the hooks and the backup read, and the
-#    three DSNs cloud-init wrote, which an earlier commit (a rollback) uses.
+# 4. Every Secret that holds it: the one the hooks and the backup read, and the
+#    three DSNs cloud-init wrote, which an earlier commit (a rollback) uses. The
+#    values have no quote or backslash, so printf, a shell builtin, writes the JSON.
 get() { kf get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
-# The values have no quote or backslash (letters, digits and the DSNs' own
-# characters), so printf, a shell builtin, can write the JSON.
 put() { v=$(cat); printf '{"stringData":{"%s":"%s"}}' "$2" "$v" | kf patch secret "$1" --type merge --patch-file /dev/stdin; }
 printf '%s' "$pw" | put postgres-credentials postgres-password
 printf '%s' "$pw" | put lakekeeper-postgres postgres-password
 get casdoor-conf dataSourceName | P=$pw awk '{ sub(/password=[^ ]*/, "password=" ENVIRON["P"]) } 1' | put casdoor-conf dataSourceName
 get openfga-postgres datastore-uri | P=$pw awk '{ sub(/^postgres:\/\/postgres:[^@]*@/, "postgres://postgres:" ENVIRON["P"] "@") } 1' | put openfga-postgres datastore-uri
-unset pw
-# 4. Check: a backup signs in over the network with the Secret, and dumps everything.
+# 5. Check: a backup signs in over the network with the Secret and dumps everything.
+kf delete job backup-after-rotation --ignore-not-found
 kf create job --from=cronjob/box-backup backup-after-rotation
 kf wait --for=condition=complete job/backup-after-rotation --timeout=900s
+kf delete job backup-after-rotation
+echo rotated
+ROTATE
 ```
 
-Step 1 must print nothing. Step 4 must end with `condition met`; if it doesn't, its log says
-which sign-in failed. The password the cloud provider and the platform's
+It must end with `rotated`. If it stops anywhere, run it again from the top:
+step 3 signs in over the local socket, which needs no password, so a run that
+stopped after the `ALTER ROLE` makes a new password and writes it everywhere.
+Until then the hooks and the backup can't sign in. The password the cloud
+provider and the platform's
 Terraform state still hold is the old one, so they no longer open the box's
 Postgres; nothing central signs in with it. A later restore needs nothing: the
 new machine has its own.
