@@ -79,8 +79,8 @@ spec:
             # setting, and when Casdoor already has a session it redirects
             # straight back to /oauth2/callback inside the same navigation,
             # which started cross-site, so the browser withholds a Strict CSRF
-            # cookie and the callback fails; a bookmarked editor link opened
-            # from mail would also arrive without the session. Neither value
+            # cookie and the callback fails; a link to the editor clicked in
+            # webmail would also arrive without the session. Neither value
             # stops a sibling workspace host (same site): rill-deploy-shim's
             # cross-origin check does that.
             - --cookie-samesite=lax

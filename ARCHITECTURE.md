@@ -842,8 +842,8 @@ record `*.customer-<slug>.<baseDomain>` → VM IPv4, managed by Terraform
   (0.0.9+) refuses the rest of what another origin's page can send: any GET
   that is not a top-level page navigation (images, frames, fetches,
   EventSource, WebSocket handshakes), and a navigation to one of Rill's API
-  routes, some of which change state on a GET (its README, "Cross-origin
-  requests"). The viewer has only the Traefik check. Both proxies set
+  routes, some of which change state on a GET, or to its Rill Cloud deploy
+  pages, which act on load (its README, "Cross-origin requests"). The viewer has only the Traefik check. Both proxies set
   `--cookie-samesite=lax`: unset, Firefox and Safari send the cookie on
   cross-site requests too; Strict would make a sign-in started by a link on
   another site fail at the callback (the CSRF cookie inherits it). Interim,

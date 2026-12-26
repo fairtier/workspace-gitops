@@ -54,7 +54,9 @@ spec:
             - --cookie-secure=true
             # __Host- for the same reason as the editor's (oauth2-proxy.yaml).
             - --cookie-name=__Host-_rill_view_oauth2
-            # Lax for the same reason as the editor's (oauth2-proxy.yaml).
+            # Lax for the same reason as the editor's (oauth2-proxy.yaml). Unlike
+            # the editor, the viewer is not behind rill-deploy-shim: only the
+            # Traefik guard (unsafe methods) separates sibling hosts here.
             - --cookie-samesite=lax
             # Behind Traefik TLS termination — trust X-Forwarded-*.
             - --reverse-proxy=true
