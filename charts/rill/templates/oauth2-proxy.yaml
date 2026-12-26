@@ -72,6 +72,18 @@ spec:
             # the CSRF cookie becomes __Host-_rill_oauth2_csrf, Path=/,
             # Secure, no Domain.
             - --cookie-name=__Host-_rill_oauth2
+            # Lax, not Strict, and not left unset. Unset, oauth2-proxy writes
+            # no SameSite attribute, and Firefox and Safari then send the
+            # cookie on every cross-site request. Strict would break sign-in
+            # from a link on another site: the CSRF cookie inherits this
+            # setting, and when Casdoor already has a session it redirects
+            # straight back to /oauth2/callback inside the same navigation,
+            # which started cross-site, so the browser withholds a Strict CSRF
+            # cookie and the callback fails; a link to the editor clicked in
+            # webmail would also arrive without the session. Neither value
+            # stops a sibling workspace host (same site): rill-deploy-shim's
+            # cross-origin check does that.
+            - --cookie-samesite=lax
             # Behind Traefik TLS termination — trust X-Forwarded-*.
             - --reverse-proxy=true
           env:
