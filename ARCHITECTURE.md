@@ -594,12 +594,12 @@ it starts; a sync that changes nothing else doesn't restart it).
 app ([superuser-job.yaml](./charts/postgres/superuser-job.yaml), script in
 [superuser-configmap.yaml](./charts/postgres/superuser-configmap.yaml)) makes
 Secret `postgres-credentials` when it is absent, before the StatefulSet that
-initialises Postgres with it, and keeps the password nowhere else. Cloud-init
-still writes that Secret until the platform stops delivering it, which it can
-only once this hook is on every channel: until then the hook finds the Secret
-and keeps it, and the password is still in `user_data` and Terraform state
-(the [contract](#cloud-init-secretconfig-contract-fairtier-system) lists it
-until then). When the Secret is missing but the data volume
+initialises Postgres with it, and keeps the password nowhere else: not in
+cloud-init, the machine's `user_data` or the platform's Terraform state. On a
+machine created before cloud-init stopped writing that Secret, the hook finds
+it and keeps it. The platform's cloud-init depends on this hook: a commit
+without it can't start Postgres on a machine created since, so no channel may
+point at one. When the Secret is missing but the data volume
 `data-postgresql-0` exists, the hook stops instead, because that Postgres was
 initialised with a password a new one wouldn't match. Put the Secret back, or
 make one with a new 40-character password first and then set that password
@@ -614,10 +614,10 @@ a machine that has synced this.
 
 <a id="superuser-rotation"></a>
 **Rotating the superuser's password.** A machine whose `postgres-credentials`
-came from cloud-init (every machine until the platform stops writing it,
-above) has the password in the machine's `user_data`
-(kept by the cloud provider for the machine's life) and in the platform's
-Terraform state, and Gitea's `app.ini` held it until Gitea had a role of its
+came from cloud-init (created before cloud-init stopped writing it, above)
+has the password in the machine's `user_data`
+(kept by the cloud provider for the machine's life) and in older versions
+of the platform's Terraform state (the current one drops it), and Gitea's `app.ini` held it until Gitea had a role of its
 own, so the nightly `gitea_config` archives of up to 90 days before that carry
 it too. None of those can be taken back; a new password makes them worthless.
 Do it once on each such machine whose services all run on their own roles (the
@@ -667,8 +667,8 @@ It must end with `rotated`. If it stops anywhere, run it again from the top:
 step 3 signs in over the local socket, which needs no password, so a run that
 stopped after the `ALTER ROLE` makes a new password and writes it to the Secret.
 Until then the hooks and the backup can't sign in. The password the cloud
-provider and the platform's
-Terraform state still hold is the old one, so they no longer open the box's
+provider and old Terraform state versions still hold is the old one, so they
+no longer open the box's
 Postgres; nothing central signs in with it. A later restore needs nothing: the
 new machine has its own.
 
@@ -1157,7 +1157,6 @@ deliberately minimal — **only credentials the platform must know centrally**
 
 | Object                                                                                                                                                                   | Keys                                                                                                                                                                                                                                                 | Consumed by                                                                                    |
 |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
-| Secret `postgres-credentials`                                                                                                                                            | `postgres-password` (superuser)                                                                                                                                                                                                                      | [postgres/statefulset.yaml](./charts/postgres/statefulset.yaml); leaves this table once the platform stops writing it ([why](#superuser-password))|
 | Secret `lakekeeper-secrets`                                                                                                                                              | `encryption-key`                                                                                                                                                                                                                                     | [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml)                                             |
 | Secret `lakekeeper-oidc`                                                                                                                                                 | `client-id`, `client-secret` — **the** centrally-known Casdoor client: the worker authenticates to Lakekeeper with it, the Console shows it to the customer, and the [dbt grant job](#dbts-access-to-the-catalog) uses it when that is on                                                                                          | [casdoor seed Job](./charts/casdoor/templates/seed-job.yaml) (seeds the matching Casdoor application) |
 | Secret `duckflight-auth-secrets`                                                                                                                                         | `auth-tokens`, `auth-users`, `basic-username`, `basic-password` (token surfaced in the Console)                                                                                                                                                      | [duckflight/values.yaml](./charts/duckflight/values.yaml)                                             |
@@ -1180,8 +1179,8 @@ Everything else in `fairtier-system` is **generated on the box** by seed
 Jobs and never passes through Terraform:
 
 - [postgres superuser](./charts/postgres/superuser-job.yaml) —
-  `postgres-credentials`, the box superuser's password, when cloud-init did
-  not write it ([above](#superuser-password))
+  `postgres-credentials`, the box superuser's password
+  ([above](#superuser-password))
 - [casdoor seed](./charts/casdoor/templates/seed-job.yaml) — `casdoor-init-data`,
   `casdoor-admin-credentials`, `casdoor-builtin-admin` (the password of
   Casdoor's own `built-in/admin` account: created before Casdoor first starts
