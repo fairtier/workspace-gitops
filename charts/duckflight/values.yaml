@@ -178,7 +178,15 @@ image:
   # credentials are files, so /proc/self/environ no longer holds them.
   # Rollback: image 0.5.9 with chart 0.0.18. After it is live, rotate the
   # credentials once (platform docs/runbooks/member-removal.md, steps 2-3).
-  tag: "0.6.0"
+  # The editor's writes need the catalog grant of catalog-access/ (they
+  # answered 403 before it): check them after a rollout,
+  # ARCHITECTURE.md#duckflights-access-to-the-catalog.
+  # 0.6.1, with chart 0.0.20: the read-only engine (agent SQL) signs in to the
+  # catalog with its own client (values-agent-sql.yaml readOnly.icebergSecret),
+  # which may only read, so the catalog refuses its writes too. No schema
+  # change. Rollback: 0.6.0 with chart 0.0.19, and only with the catalog-access
+  # role taken away (ARCHITECTURE.md#duckflights-access-to-the-catalog).
+  tag: "0.6.1"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default
 # (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's

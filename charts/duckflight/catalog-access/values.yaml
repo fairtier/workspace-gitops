@@ -1,0 +1,22 @@
+# By digest: this image gets the catalog's administrator (Secret
+# lakekeeper-oidc). alpine/k8s 1.36.4, the same as dbt's grant job.
+image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
+# The warehouse DuckFlight attaches (iceberg.warehouse in ../values.yaml).
+warehouse: default
+# DuckFlight's principal in Lakekeeper: `oidc~` and the `sub` of the token
+# Casdoor issues to the client in Secret duckflight-iceberg-secrets, which for
+# the box-seeded application `duckflight` of organization `admin` is
+# `admin/duckflight`.
+principal: oidc~admin/duckflight
+# The read-only engine's own client (Secret duckflight-readonly-iceberg-secrets,
+# application `duckflight-readonly`): describe and select on the warehouse,
+# nothing else.
+readerPrincipal: oidc~admin/duckflight-readonly
+# The Lakekeeper role that holds the writes, and its grants on the warehouse.
+role: sql-editor
+# Every 5 minutes. On a new machine the warehouse is created after the first
+# sync, and with agent access on DuckFlight 0.6.1 does not start until the
+# read-only engine's client may read: its catalog ATTACH fails, and so does the
+# whole server, the editor included. A restored catalog or a removed grant
+# does the same. A run with nothing to change is one token and a few reads.
+schedule: "*/5 * * * *"

@@ -1,0 +1,64 @@
+# DuckFlight's grants in the catalog (script: configmap.yaml). The account
+# may do nothing in Kubernetes: the script needs only Lakekeeper and Casdoor.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: duckflight-catalog-access
+  labels:
+    app: duckflight-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+automountServiceAccountToken: false
+---
+# Before DuckFlight's pod is replaced. Never blocks the sync: on a new machine
+# the warehouse is created later, and a hook that can't finish would hold
+# Argo CD at this commit. The CronJob goes on trying, every 5 minutes. Until
+# it has run, the editor's writes answer 403, and with agent access on
+# DuckFlight does not start at all (its read-only engine may not read yet); on
+# an existing machine the old pod keeps serving meanwhile.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: duckflight-catalog-access-initial
+  labels:
+    app: duckflight-catalog-access
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: duckflight-catalog-access
+    spec:
+      {{- include "catalogAccess.pod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 120 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob tries again'") | nindent 6 }}
+---
+# A restored catalog, a new warehouse or a hand-removed grant needs the grant
+# again without anything changing in git. Every 5 minutes (values.yaml), so
+# that a new machine gets its grants soon after its warehouse exists. A failed run is
+# what to look for: kubectl -n fairtier-system get jobs -l app=duckflight-catalog-access
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: duckflight-catalog-access
+  labels:
+    app: duckflight-catalog-access
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: duckflight-catalog-access
+        spec:
+          {{- include "catalogAccess.pod" (dict "root" . "command" "/bin/bash /config/grant.sh") | nindent 10 }}

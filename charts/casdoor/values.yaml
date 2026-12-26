@@ -107,6 +107,21 @@ initDataApplications:
     enablePassword: false
     credentialsSecret: duckflight-iceberg-secrets
     generated: true
+  # DuckFlight's read-only engine (agent SQL) signs in with a client of its
+  # own, principal oidc~admin/duckflight-readonly, which may only read
+  # (charts/duckflight/catalog-access): so the catalog refuses its writes too,
+  # not only DuckDB. Mounted only while charts/root mcpEnabled is true
+  # (charts/duckflight/values-agent-sql.yaml); made on every workspace.
+  - name: duckflight-readonly
+    displayName: DuckFlight (read-only engine)
+    description: DuckFlight read-only engine catalog client
+    host: duckflight
+    callbackPath: /oauth2/callback
+    grantTypes: ["client_credentials"]
+    tags: ["dcr"]
+    enablePassword: false
+    credentialsSecret: duckflight-readonly-iceberg-secrets
+    generated: true
   # dlt-worker (charts/dlt) uses ONE client-credentials pair for both the
   # on-box Lakekeeper catalog (writer principal oidc~admin/dlt-worker,
   # granted by the platform worker) and the central FairTier API
