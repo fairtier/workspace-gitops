@@ -17,7 +17,8 @@ data:
     # exactly `create` and `modify` on the warehouse. Before that, give the
     # read-only engine's own principal READER exactly `describe` and `select`,
     # so that the catalog refuses the agents' writes whatever the editor may.
-    # Writes only what differs.
+    # After it, give the iceberg-maintenance job's principal MAINTAINER
+    # exactly `describe`, `select` and `modify`. Writes only what differs.
     #
     # Why a role and not grants on the user: the FairTier control plane, where
     # there is one, registers the same user with `describe` and `select` and
@@ -33,6 +34,8 @@ data:
     PRINCIPAL={{ .Values.principal | squote }}
     READER={{ .Values.readerPrincipal | squote }}
     READ='["describe","select"]'
+    MAINTAINER={{ .Values.maintenancePrincipal | squote }}
+    MAINTAIN='["describe","select","modify"]'
     ROLE={{ .Values.role | squote }}
     WANT='["create","modify"]'
 
@@ -154,6 +157,21 @@ data:
          deletes: [$now[] | select(.user != $id)]}' /tmp/answer > /tmp/change
     change "role $ROLE" "$members" /tmp/change
 
+    # The maintenance job's principal on the warehouse: exactly MAINTAIN.
+    # Last, so that DuckFlight's grants never wait on it.
+    if [ -n "$MAINTAINER" ]; then
+      jq -n --arg id "$MAINTAINER" --arg name "${MAINTAINER##*/}" \
+        '{id: $id, name: $name, "user-type": "application", "update-if-exists": true}' > /tmp/user
+      call "register $MAINTAINER" -X POST "$LK/management/v1/user" -d @/tmp/user
+      call "read the warehouse's grants" "$grants"
+      jq --arg id "$MAINTAINER" --argjson want "$MAINTAIN" '
+        [.assignments[] | select(.user == $id) | .type] as $have
+        | ($have - ["ownership", "pass_grants", "manage_grants"]) as $managed
+        | {writes: [($want - $have)[] | {type: ., user: $id}],
+           deletes: [($managed - $want)[] | {type: ., user: $id}]}' /tmp/answer > /tmp/change
+      change "warehouse $WAREHOUSE, $MAINTAINER" "$grants" /tmp/change
+    fi
+
     if [ "$changes" -eq 0 ]; then
-      echo "unchanged: $PRINCIPAL writes in warehouse $WAREHOUSE through role $ROLE; $READER reads"
+      echo "unchanged: $PRINCIPAL writes in warehouse $WAREHOUSE through role $ROLE; $READER reads${MAINTAINER:+; $MAINTAINER maintains}"
     fi

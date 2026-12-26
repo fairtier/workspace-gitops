@@ -12,6 +12,13 @@ principal: oidc~admin/duckflight
 # application `duckflight-readonly`): describe and select on the warehouse,
 # nothing else.
 readerPrincipal: oidc~admin/duckflight-readonly
+# The nightly iceberg-maintenance job's own client (Secret
+# iceberg-maintenance-oidc, application `iceberg-maintenance`): describe,
+# select and modify on the warehouse, which is what rewriting and expiring
+# existing tables takes. No create: it makes no namespace or table. Granted
+# after DuckFlight's, so a failure here never holds those back. Empty grants
+# nothing (the grants it already has are then left alone).
+maintenancePrincipal: oidc~admin/iceberg-maintenance
 # The Lakekeeper role that holds the writes, and its grants on the warehouse.
 role: sql-editor
 # Hourly. On a new machine the warehouse is created after the first sync, so
