@@ -594,12 +594,17 @@ it starts; a sync that changes nothing else doesn't restart it).
 app ([superuser-job.yaml](./charts/postgres/superuser-job.yaml), script in
 [superuser-configmap.yaml](./charts/postgres/superuser-configmap.yaml)) makes
 Secret `postgres-credentials` when it is absent, before the StatefulSet that
-initialises Postgres with it, and keeps the password nowhere else: not in
-cloud-init, the machine's `user_data` or the platform's Terraform state. When
-the Secret is missing but the data volume `data-postgresql-0` exists, it
-stops instead, because that Postgres was initialised with a password a new
-one wouldn't match; put the Secret back, or set a password by hand (step 3
-below) and create the Secret with it. The same hook deletes the three
+initialises Postgres with it, and keeps the password nowhere else. Cloud-init
+still writes that Secret until the platform stops delivering it, which it can
+only once this hook is on every channel: until then the hook finds the Secret
+and keeps it, and the password is still in `user_data` and Terraform state
+(the [contract](#cloud-init-secretconfig-contract-fairtier-system) lists it
+until then). When the Secret is missing but the data volume
+`data-postgresql-0` exists, the hook stops instead, because that Postgres was
+initialised with a password a new one wouldn't match. Put the Secret back, or
+make one with a new 40-character password first and then set that password
+over the local socket, which needs none (step 3 below, from a shell in
+`postgresql-0`; the pod can't restart without the Secret). The same hook deletes the three
 superuser DSNs cloud-init wrote on machines created before this
 (`casdoor-conf`, `openfga-postgres`, `lakekeeper-postgres`): every service
 has its own role, and the rollback levers that remain (Casdoor's, Gitea's,
@@ -608,20 +613,24 @@ commit from before the service roles (workspace-gitops#109) no longer runs on
 a machine that has synced this.
 
 <a id="superuser-rotation"></a>
-**Rotating the superuser's password.** Machines created before the box made
-its own (above) got it from cloud-init: it is in the machine's `user_data`
+**Rotating the superuser's password.** A machine whose `postgres-credentials`
+came from cloud-init (every machine until the platform stops writing it,
+above) has the password in the machine's `user_data`
 (kept by the cloud provider for the machine's life) and in the platform's
 Terraform state, and Gitea's `app.ini` held it until Gitea had a role of its
 own, so the nightly `gitea_config` archives of up to 90 days before that carry
 it too. None of those can be taken back; a new password makes them worthless.
 Do it once on each such machine whose services all run on their own roles (the
 five above and the [worker's](#worker-database-role)), as `root` on the
-machine; a machine created since needs none. Paste the whole block: it runs in
+machine; a machine whose Secret the hook made needs none. Paste the whole block: it runs in
 a shell of its own and stops at the first thing that is not right.
 
 ```bash
 bash -euo pipefail <<'ROTATE'
 kf() { kubectl -n fairtier-system "$@"; }
+# 0. The machine has synced the postgres app's superuser hook, which deletes the
+#    old DSN Secrets this no longer updates.
+! kf get secret casdoor-conf >/dev/null 2>&1 || { echo "STOP: casdoor-conf exists: sync the postgres app first"; exit 1; }
 m=/var/lib/rancher/k3s/server/manifests/fairtier-bootstrap.yaml
 # 1. k3s re-applies cloud-init's manifest, with the old password, at every start
 #    until charts/bootstrap-retire has retired it; a reboot would undo the rotation.
@@ -656,7 +665,7 @@ ROTATE
 
 It must end with `rotated`. If it stops anywhere, run it again from the top:
 step 3 signs in over the local socket, which needs no password, so a run that
-stopped after the `ALTER ROLE` makes a new password and writes it everywhere.
+stopped after the `ALTER ROLE` makes a new password and writes it to the Secret.
 Until then the hooks and the backup can't sign in. The password the cloud
 provider and the platform's
 Terraform state still hold is the old one, so they no longer open the box's
@@ -1148,6 +1157,7 @@ deliberately minimal — **only credentials the platform must know centrally**
 
 | Object                                                                                                                                                                   | Keys                                                                                                                                                                                                                                                 | Consumed by                                                                                    |
 |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
+| Secret `postgres-credentials`                                                                                                                                            | `postgres-password` (superuser)                                                                                                                                                                                                                      | [postgres/statefulset.yaml](./charts/postgres/statefulset.yaml); leaves this table once the platform stops writing it ([why](#superuser-password))|
 | Secret `lakekeeper-secrets`                                                                                                                                              | `encryption-key`                                                                                                                                                                                                                                     | [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml)                                             |
 | Secret `lakekeeper-oidc`                                                                                                                                                 | `client-id`, `client-secret` — **the** centrally-known Casdoor client: the worker authenticates to Lakekeeper with it, the Console shows it to the customer, and the [dbt grant job](#dbts-access-to-the-catalog) uses it when that is on                                                                                          | [casdoor seed Job](./charts/casdoor/templates/seed-job.yaml) (seeds the matching Casdoor application) |
 | Secret `duckflight-auth-secrets`                                                                                                                                         | `auth-tokens`, `auth-users`, `basic-username`, `basic-password` (token surfaced in the Console)                                                                                                                                                      | [duckflight/values.yaml](./charts/duckflight/values.yaml)                                             |
@@ -1170,8 +1180,8 @@ Everything else in `fairtier-system` is **generated on the box** by seed
 Jobs and never passes through Terraform:
 
 - [postgres superuser](./charts/postgres/superuser-job.yaml) —
-  `postgres-credentials`, the box superuser's password
-  ([above](#superuser-password))
+  `postgres-credentials`, the box superuser's password, when cloud-init did
+  not write it ([above](#superuser-password))
 - [casdoor seed](./charts/casdoor/templates/seed-job.yaml) — `casdoor-init-data`,
   `casdoor-admin-credentials`, `casdoor-builtin-admin` (the password of
   Casdoor's own `built-in/admin` account: created before Casdoor first starts
@@ -1235,10 +1245,11 @@ Databases `casdoor`, `openfga`, `lakekeeper`, `gitea` are converged on
 every sync by the idempotent
 [postgres/ensure-databases-job.yaml](./charts/postgres/ensure-databases-job.yaml)
 (day-2 safe — adding a database reaches existing boxes on their next pin
-move). The DSNs above are the superuser's, and since the services have roles
-of their own ([The worker's database role](#worker-database-role),
-[the services'](#service-database-roles)), made on the box by their own charts,
-nothing reads them but an earlier commit after a rollback. The same hook
+move). The services have roles of their own
+([The worker's database role](#worker-database-role),
+[the services'](#service-database-roles)), made on the box by their own charts;
+the superuser's password is only for the hooks, the backup and the rollback
+levers. The same hook
 reindexes the `gist_trgm_ops` GiST indexes in the `lakekeeper` database on
 every sync, as PostgreSQL 17.12 asks (`reindex-trgm.sql` in
 [postgres/databases-configmap.yaml](./charts/postgres/databases-configmap.yaml)),

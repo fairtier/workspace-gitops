@@ -36,7 +36,7 @@ spec:
             # Casdoor config keys are overridable via same-named env vars.
             # Casdoor's own role (db-role.yaml), or with database.user
             # postgres, the rollback lever (values.yaml database), the
-            # superuser. Both passwords are 40 letters and digits, so they
+            # superuser. Both passwords are letters and digits only, so they
             # need no quoting inside the DSN; Kubernetes puts it in, and it is
             # in no manifest.
             - name: CASDOOR_DB_PASSWORD

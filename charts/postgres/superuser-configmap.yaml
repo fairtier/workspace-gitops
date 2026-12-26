@@ -13,8 +13,8 @@ data:
   superuser.sh: |
     #!/bin/bash
     # The box superuser's password is made here, on the machine, and kept
-    # only in Secret postgres-credentials (ARCHITECTURE.md#superuser-password).
-    # It never passes through cloud-init, user_data or Terraform state.
+    # only in Secret postgres-credentials (ARCHITECTURE.md#superuser-password),
+    # when cloud-init didn't already write that Secret.
     set -euo pipefail
 
     if out=$(kubectl get secret postgres-credentials 2>&1 >/dev/null); then
@@ -25,9 +25,9 @@ data:
       echo "$out" | grep -qi notfound || { echo "get postgres-credentials: $out" >&2; exit 1; }
       # A data volume is already there: Postgres was initialised with a
       # password this Job can't know. A new one would lock out every hook and
-      # the backup. Put the Secret back (a backup of the cluster, or set the
-      # password by hand: ARCHITECTURE.md#superuser-rotation, step 3, then
-      # create the Secret).
+      # the backup. Put the Secret back, or create it with a new password and
+      # then set that password over the local socket, which needs none
+      # (ARCHITECTURE.md#superuser-password).
       if pvc=$(kubectl get pvc data-postgresql-0 2>&1 >/dev/null); then
         echo "STOP: no Secret postgres-credentials, but volume data-postgresql-0 exists" >&2
         exit 1
