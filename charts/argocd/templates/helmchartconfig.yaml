@@ -56,6 +56,48 @@ spec:
         # Pin tracking method — see the ArgoCD v3 label→annotation flip
         # incident on the central cluster.
         application.resourceTrackingMethod: annotation+label
+        # PVC health, replacing the built-in check (Bound Healthy, Lost
+        # Degraded, Pending Progressing, else Unknown) with one exception: a
+        # claim that opts in with the annotation
+        # fairtier.com/healthy-until-first-consumer: "true" is Healthy while
+        # Pending and no pod has been scheduled onto it yet.
+        #
+        # Why: the box StorageClass (local-path) binds WaitForFirstConsumer,
+        # so a claim used only by a CronJob stays Pending until the first run,
+        # up to a day after a box is made. Built-in, that is Progressing, which
+        # makes the whole Application Progressing and the machine status
+        # (workspace-api, MCP machine_status) flag it for that day.
+        #
+        # Why not "every Pending claim": a health script sees only the claim,
+        # not its StorageClass, so it cannot tell a claim waiting for its pod
+        # from one whose provisioner is broken. Opt-in keeps every other claim
+        # on the built-in rule. And the exception ends when the scheduler picks
+        # a node (volume.kubernetes.io/selected-node): from there a claim still
+        # Pending is a provisioning in progress or stuck, and shows as such.
+        #
+        # Tested by charts/argocd/tests/health.sh, which runs this script.
+        resource.customizations.health.PersistentVolumeClaim: |
+          hs = {}
+          local phase = nil
+          if obj.status ~= nil then
+            phase = obj.status.phase
+          end
+          if phase == "Bound" then
+            hs.status = "Healthy"
+          elseif phase == "Lost" then
+            hs.status = "Degraded"
+          elseif phase == "Pending" then
+            local a = obj.metadata.annotations or {}
+            if a["fairtier.com/healthy-until-first-consumer"] == "true" and a["volume.kubernetes.io/selected-node"] == nil then
+              hs.status = "Healthy"
+              hs.message = "Waiting for its first consumer (WaitForFirstConsumer binding)"
+            else
+              hs.status = "Progressing"
+            end
+          else
+            hs.status = "Unknown"
+          end
+          return hs
       params:
         # No inbound access to the box; the API server is only used by
         # the in-cluster controllers.

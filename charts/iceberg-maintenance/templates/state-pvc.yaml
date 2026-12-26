@@ -4,6 +4,12 @@
 # pod). No storageClassName: k3s default (local-path) — the box's own disk,
 # whose directories local-path creates writable for the job's user. Losing it
 # loses only undelivered reports.
+#
+# local-path binds WaitForFirstConsumer, so on a new box this claim stays
+# Pending until the first nightly run. The annotation lets the box ArgoCD's
+# PVC health check (charts/argocd/templates/helmchartconfig.yaml) count that
+# wait as Healthy instead of holding the Application at Progressing for a day;
+# once a run's pod is scheduled the built-in rule applies again.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -11,6 +17,8 @@ metadata:
   labels:
     app: iceberg-maintenance
     tier: box
+  annotations:
+    fairtier.com/healthy-until-first-consumer: "true"
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
