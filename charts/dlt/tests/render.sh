@@ -19,7 +19,13 @@ expect "default: pod" "$(render)" "DBT_RUN_MODE"
 
 # dbtRun.mode container: the dbt container, without anything of a run pod.
 out=$(render --set dbtRun.mode=container)
-refuse "container: no run namespace" "$out" "fairtier-transform"
+# The run namespace may appear once: the grant job's OTHER, so that a switch
+# back from mode pod hands what dbt-run owned to dlt-dbt (dbt-identity.yaml).
+# Nothing may be created there or point a run at it.
+expect "container: grant job hands over from the run account" "$out" 'OTHER="system:serviceaccount:fairtier-transform:dbt-run"'
+expect "container: grant job for the container account" "$out" 'NAME="system:serviceaccount:fairtier-system:dlt-dbt"'
+rest=$(grep -v -e '^ *#' -e 'OTHER="system:serviceaccount:fairtier-transform:dbt-run"' <<<"$out")
+refuse "container: no run namespace" "$rest" "fairtier-transform"
 refuse "container: no run pod mode" "$out" "DBT_RUN_MODE"
 expect "container: dbt container" "$out" 'name: dbt'
 expect "container: runner address" "$out" 'DBT_RUNNER_ADDR'

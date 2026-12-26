@@ -50,6 +50,20 @@ machine is pinned to. Nothing outside `charts/` is deployed.
 [PUBLIC.md](./PUBLIC.md) — what the comments in these charts
 do and do not cite, and why no machine is named in them.
 
+## Checks
+
+`charts/<name>/tests/*.sh` are render checks: each runs from anywhere, prints
+what failed and exits non-zero. Its header names the tools it needs (helm 3,
+and for some kubectl, yq v4, Lua 5.1, jq or python3). CI
+([.github/workflows/charts.yml](./.github/workflows/charts.yml)) runs
+`helm lint` on every directory with a `Chart.yaml` and every one of these
+tests on each pull request and on `master`, with helm pinned to the version
+Argo CD renders with on a machine. To run them locally:
+
+```bash
+for t in charts/*/tests/*.sh; do bash "$t" || echo "FAILED $t"; done
+```
+
 ## Contributing
 
 [CONTRIBUTING.md](./CONTRIBUTING.md) — issues yes, outside pull requests no.

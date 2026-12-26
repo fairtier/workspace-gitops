@@ -1,0 +1,84 @@
+name: Charts
+
+# `helm lint` on every local chart (a directory with a Chart.yaml; the rest of
+# charts/ is values for an upstream chart or a kustomize directory) and every
+# charts/*/tests/*.sh. The tools are pinned to what renders on a workspace
+# machine: ArgoCD's repo-server runs helm 3.19.4, and kustomize 5.8 (kubectl
+# 1.36 carries a 5.x of its own; the tests use `kubectl kustomize`).
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: charts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  charts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      YQ_VERSION: v4.55.1
+      # sha256 of yq_linux_amd64, from the release's `checksums` file.
+      YQ_SHA256: 6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.19.4
+
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        with:
+          version: v1.36.8
+
+      # yq (mikefarah, v4) and Lua 5.1 for charts/argocd/tests/health.sh: ArgoCD
+      # runs its health scripts in gopher-lua, which is 5.1. jq and python3 come
+      # with the runner.
+      - name: Install yq and Lua 5.1
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL -o "$bin/yq" "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_amd64"
+          echo "$YQ_SHA256  $bin/yq" | sha256sum -c -
+          chmod +x "$bin/yq"
+          echo "$bin" >>"$GITHUB_PATH"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1
+
+      - name: Versions
+        run: |
+          helm version --short
+          kubectl version --client
+          yq --version
+          lua5.1 -v
+          jq --version
+          python3 --version
+
+      - name: helm lint
+        run: |
+          failed=0
+          while IFS= read -r chart; do
+            echo "::group::helm lint $chart"
+            helm lint "$chart" || { echo "::error::helm lint failed: $chart"; failed=1; }
+            echo "::endgroup::"
+          done < <(find charts -name Chart.yaml -printf '%h\n' | sort)
+          exit "$failed"
+
+      - name: Chart tests
+        run: |
+          failed=0
+          shopt -s nullglob
+          for t in charts/*/tests/*.sh; do
+            echo "::group::$t"
+            bash "$t" || { echo "::error file=$t::$t failed"; failed=1; }
+            echo "::endgroup::"
+          done
+          exit "$failed"
