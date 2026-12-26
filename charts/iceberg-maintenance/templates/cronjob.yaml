@@ -169,12 +169,12 @@ spec:
                 - name: OIDC_CLIENT_ID
                   valueFrom:
                     secretKeyRef:
-                      name: {{ .Values.oidcSecret }}
+                      name: {{ required "oidcSecret" .Values.oidcSecret }}
                       key: client-id
                 - name: OIDC_CLIENT_SECRET
                   valueFrom:
                     secretKeyRef:
-                      name: {{ .Values.oidcSecret }}
+                      name: {{ required "oidcSecret" .Values.oidcSecret }}
                       key: client-secret
                 - name: OIDC_TOKEN_URL
                   value: "https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/api/login/oauth/access_token"
