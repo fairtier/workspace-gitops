@@ -1,0 +1,9 @@
+apiVersion: v2
+name: box-lakekeeper-db-role
+description: >-
+  Lakekeeper's own Postgres role on the box: a Sync hook that makes the role
+  and its password Secret and hands it the lakekeeper database
+  (ARCHITECTURE.md#service-database-roles). The catalog itself is the
+  upstream chart, values in charts/lakekeeper/values.yaml.
+type: application
+version: 0.1.0

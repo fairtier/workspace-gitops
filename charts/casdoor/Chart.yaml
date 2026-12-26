@@ -2,8 +2,9 @@ apiVersion: v2
 name: box-casdoor
 description: >-
   Per-box Casdoor OIDC provider. Deployment shape mirrors the central
-  Casdoor; per-customer state (init_data.json seed, DB DSN) comes from
-  cloud-init-written Secrets in fairtier-system.
+  Casdoor; per-customer state (the init_data.json seed, the password of
+  its own database role) is generated on the box by the seed and db-role
+  Jobs, never in git.
 type: application
 version: 0.1.0
 appVersion: "4.29.0"

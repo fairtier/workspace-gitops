@@ -24,6 +24,7 @@ resources:
   - network-policy.yaml
   - seed-rbac.yaml
   - seed-job.yaml
+  - db-role.yaml
   - migrate-job.yaml
   - deployment.yaml
   - service-http.yaml

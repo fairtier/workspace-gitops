@@ -27,11 +27,17 @@ spec:
           env:
             - name: OPENFGA_DATASTORE_ENGINE
               value: postgres
+            # OpenFGA's own role (db-role.yaml); the same three as
+            # migrate-job.yaml.
             - name: OPENFGA_DATASTORE_URI
+              value: postgres://postgresql.fairtier-system.svc.cluster.local:5432/openfga?sslmode=disable
+            - name: OPENFGA_DATASTORE_USERNAME
+              value: openfga
+            - name: OPENFGA_DATASTORE_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: openfga-postgres
-                  key: datastore-uri
+                  name: openfga-db
+                  key: password
             - name: OPENFGA_HTTP_ADDR
               value: 0.0.0.0:8080
             - name: OPENFGA_GRPC_ADDR
