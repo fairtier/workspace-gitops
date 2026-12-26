@@ -111,7 +111,11 @@ baseDomain: "fairtier.com"
 # location holds ?, #, tab, CR or LF is refused (audit 2026-12-19). 0.13.0 is
 # the rollback, minus the fix (on 0.13.0 an armed sweep deletes such live files).
 # 0.13.2: dependency patches only (opentelemetry). 0.13.1 is the rollback.
-image: ghcr.io/fairtier/iceberg-maintenance:0.13.2
+# 0.14.0: sends a run report to the box workspace-api at the end of every run
+# (report below; needs workspace-api >= 0.72.0, which an older one answers
+# `unimplemented` and the report waits in the outbox). Maintenance itself is
+# unchanged; 0.13.2 is the rollback (the outbox volume may stay).
+image: ghcr.io/fairtier/iceberg-maintenance:0.14.0
 
 # Lakekeeper warehouse to compact — box convention, same as dlt/DuckFlight/
 # Rill (charts/dlt/values.yaml warehouse).
@@ -291,6 +295,18 @@ orphanSweep:
   # still says "capped", the cap is the thing to raise — not the sweep to
   # debug. BoxIcebergOrphanBacklogStuck fires on exactly that state.
   maxDeletes: 5000
+
+# The run report (image >= 0.14.0): at the end of every run, success or not,
+# the job sends its summary to the box workspace-api's internal port, which the
+# machine status (Console, MCP machine_status) shows. Same OIDC client as the
+# catalog below (dlt-oidc), which the internal port already accepts; the
+# workspace-api NetworkPolicy lets this job's pods in. A report the API does
+# not take waits on a small volume for the next run.
+report:
+  enabled: true
+  url: http://workspace-api:8081
+  # The outbox: at most 30 small JSON files.
+  outboxSize: 64Mi
 
 resources:
   requests:

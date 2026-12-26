@@ -431,7 +431,11 @@ baseDomain: "fairtier.com"
 # 0.71.0: machine status (MachineService, MCP machine_status), read only,
 # through the chart's own ServiceAccount (templates/rbac.yaml). No migration:
 # rollback to 0.70.2 is the image alone; the account and grants may stay.
-image: ghcr.io/fairtier/workspace-api:0.71.0
+# 0.72.0: takes the iceberg-maintenance job's run reports on the internal
+# port (MaintenanceReportService) and shows the newest five in the machine
+# status, with attention lines. Migration 000027 (maintenance_runs). Rollback
+# to 0.71.0: migrate down 1 first (drops only the stored run reports).
+image: ghcr.io/fairtier/workspace-api:0.72.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 

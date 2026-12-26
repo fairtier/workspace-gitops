@@ -231,6 +231,13 @@ spec:
                   value: {{ .Values.orphanSweep.minAgeSeconds | int64 | quote }}
                 - name: ORPHAN_MAX_DELETES
                   value: {{ .Values.orphanSweep.maxDeletes | int64 | quote }}
+                {{- if .Values.report.enabled }}
+                # The run report (values.yaml report): box-local only.
+                - name: WORKSPACE_API_URL
+                  value: {{ .Values.report.url | quote }}
+                - name: REPORT_OUTBOX_DIR
+                  value: /state/run-reports
+                {{- end }}
               resources:
                 {{- toYaml .Values.resources | nindent 16 }}
               volumeMounts:
@@ -238,6 +245,10 @@ spec:
                 # freshness heartbeat here for the box Alloy to scrape.
                 - name: textfile
                   mountPath: /textfile
+                {{- if .Values.report.enabled }}
+                - name: state
+                  mountPath: /state
+                {{- end }}
           volumes:
             # Shared with the box Alloy's node_exporter textfile collector and
             # with box-backup, which already writes its own heartbeat here.
@@ -248,3 +259,9 @@ spec:
               hostPath:
                 path: /var/lib/node-exporter/textfile
                 type: DirectoryOrCreate
+            {{- if .Values.report.enabled }}
+            # Undelivered run reports (templates/state-pvc.yaml).
+            - name: state
+              persistentVolumeClaim:
+                claimName: iceberg-maintenance-state
+            {{- end }}
