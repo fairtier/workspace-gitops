@@ -43,8 +43,8 @@ readOnly:
   # not added. With resources.limits.memory at 2Gi both engines get more;
   # worth it on a machine that has the memory to spare.
   poolSize: 2
-  # s3://<this machine's bucket>/ and nothing else; the default is every
-  # bucket the key reaches.
+  # s3://<this machine's bucket>/ and nothing else; without it (DuckFlight
+  # 0.6.3) agent SQL reaches the catalog and no data file.
   warehouseBucketSecret:
     name: fairtier-storage
     key: s3Bucket
