@@ -526,9 +526,10 @@ that turns the role into the superuser, and the rule against each:
   [RESTORE.md](./RESTORE.md) steps 3 to 5 (the restore pod gets the five
   passwords).
 
-What still runs as the superuser in these databases only reads the catalog
-or changes owners and grants (`owner.sql`, `grants.sql`), which runs none of
-the role's code. Anything new has to fit one of the two.
+What still runs as the superuser in these databases runs none of the role's
+code: it reads the catalog or changes owners and grants (`owner.sql`,
+`grants.sql`), reindexes (restricted, as above), or dumps (the nightly
+`pg_dump` reads with `COPY TO`, which fires no trigger). Anything new has to fit one of the two.
 
 Still the superuser: the hooks that make roles and databases, the nightly
 backup (it dumps every database, a customer's own ones included),

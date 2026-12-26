@@ -237,8 +237,9 @@ old names and nothing is lost: remove the cause and run the block again.
 
 A `permission denied` with a `PL/pgSQL function` or `CONTEXT` line under it, or
 `permission denied to set role`, means that the backup tried something its
-role may not do, such as changing another role or becoming the superuser. The services' own databases contain nothing like that,
-so the backup may have been tampered with. Don't load that database as the
+role may not do, such as changing another role or becoming the superuser.
+The services' own databases contain nothing like that, so the backup may have
+been tampered with. Don't load that database as the
 superuser to get past it; find out what the function is first.
 
 One message means the opposite: `database "casdoor_new" already exists`. Step 3
@@ -359,6 +360,10 @@ as gitea -X -v ON_ERROR_STOP=1 --single-transaction -d gitea -f /work/gitea.sql
 rm /work/casdoor.sql /work/gitea.sql
 echo "passwords fit"'
 ```
+
+On a machine where Casdoor or Gitea runs on its rollback lever (its database
+belongs to `postgres`, step 3 said so by loading it as the superuser), write
+`postgres` instead of its role in the `q` and `as` lines.
 
 Every line must say `UPDATE 1`, `DELETE 1` or `INSERT 0 1`, with
 `passwords fit` at the end. One `UPDATE 0` is normal: a `provider` that only the
