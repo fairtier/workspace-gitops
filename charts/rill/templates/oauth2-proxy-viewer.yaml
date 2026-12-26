@@ -50,9 +50,10 @@ spec:
             # org — no email-domain restriction on a single-tenant box.
             - --email-domain=*
             {{- if .Values.deployShim.viewerGuard }}
-            # Through the cross-origin guard next to this container (below),
-            # which listens on loopback only, so nothing in the cluster can
-            # reach the viewer around oauth2-proxy and the guard.
+            # Through the cross-origin guard next to this container (below).
+            # It listens on loopback only, so no other pod can reach it; the
+            # rill-viewer NetworkPolicy (networkPolicy.enabled) keeps other
+            # pods off Rill itself.
             - --upstream=http://127.0.0.1:9010
             {{- else }}
             - --upstream=http://rill-viewer:9009
@@ -112,12 +113,18 @@ spec:
         # editor's routes, and GET /v1/instances/{id}/ai/complete/stream
         # ?prompt= runs the AI agent whenever the project has an AI service
         # (ai_connector: in rill.yaml). A sidecar on loopback rather than a
-        # Deployment like the editor's shim: no Service, no NetworkPolicy,
-        # no way around it. No probes: kubelet probes cannot reach
-        # loopback, and the process exits on any failure, which restarts it.
+        # Deployment like the editor's shim: no Service and no NetworkPolicy
+        # change. No probes: kubelet probes cannot reach loopback and the
+        # image has no shell. It exits (and restarts) only if it cannot
+        # listen; while it is down, oauth2-proxy answers 502 and nothing
+        # reaches Rill.
+        # uid 65532, the image's own nonroot user, as on the editor's shim;
+        # the pod-level 2000 is oauth2-proxy's.
         - name: cross-origin-guard
           image: {{ .Values.deployShim.image }}
           securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
