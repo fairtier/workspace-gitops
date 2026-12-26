@@ -925,7 +925,8 @@ Jobs and never passes through Terraform:
   Casdoor's own `built-in/admin` account: created before Casdoor first starts
   and handed to it as `initAdminPassword`, so 4.x never waits for a visitor to
   set one, and used to rotate 3.x's well-known `123` default), `web-oidc`,
-  `duckflight-iceberg-secrets`, `rill-iceberg-secrets`, `dlt-oidc`,
+  `duckflight-iceberg-secrets`, `duckflight-readonly-iceberg-secrets`,
+  `rill-iceberg-secrets`, `dlt-oidc`,
   `mcp-introspection-oidc`, `lakekeeper-audiences`
 - [openfga seed](./charts/openfga/seed-job.yaml) — `openfga-auth` (the key
   Lakekeeper presents to OpenFGA)
@@ -1306,11 +1307,12 @@ client the casdoor seed makes on the machine:
 | Engine | Client (Secret) | Lakekeeper user | May |
 |---|---|---|---|
 | main, behind the Console SQL editor | `duckflight` (`duckflight-iceberg-secrets`) | `oidc~admin/duckflight` | read and write the whole warehouse |
-| read-only, for agent SQL (only while `mcpEnabled`) | `duckflight-readonly` (`duckflight-readonly-iceberg-secrets`) | `oidc~admin/duckflight-readonly` | `describe` and `select` on the warehouse, nothing else |
+| read-only, for agent SQL (only while `mcpEnabled`) | `duckflight-readonly` (`duckflight-readonly-iceberg-secrets`) | `oidc~admin/duckflight-readonly` | `describe` and `select` on the warehouse |
 
-Agent SQL is therefore read-only three times over: DuckFlight's parser
-allowlist, the lake attached `READ_ONLY`, and a catalog principal that may not
-write. The read-only engine's own client needs DuckFlight 0.6.1 (chart 0.0.20,
+Agent SQL is therefore read-only three times over as far as the catalog goes:
+DuckFlight's parser allowlist, the lake attached `READ_ONLY`, and a catalog
+principal that may not write. (Storage is another matter only where DuckFlight
+holds an S3 key of its own; a box uses the catalog's vended credentials.) The read-only engine's own client needs DuckFlight 0.6.1 (chart 0.0.20,
 `readOnly.icebergSecret` in [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml));
 before it both engines used the main client.
 
@@ -1344,14 +1346,19 @@ alone, and a self-hosted machine needs no control plane for it: `modify` implies
 
 **The grant.** [catalog-access/](./charts/duckflight/catalog-access/) registers both
 users, makes the read-only one's grants on the warehouse exactly `describe` and
-`select` (taking anything more away), and only then finds or creates the role,
+`select` at warehouse level (taking `create` and `modify` away; ownership and
+grant rights are left alone, and it never creates anything to own), and only then finds or creates the role,
 makes its grants on the warehouse exactly `create` and `modify`, and makes the
 main engine's user its only member: a run that cannot set up the reader stops
 before the editor's writes. The control plane doesn't know the read-only client;
 the machine grants it alone. It compares first and
 writes only what differs. A Sync hook in the DuckFlight Application runs it
 before the pod is replaced and gives up after about a minute (on a new machine the
-warehouse comes later); a CronJob runs it every hour. Like dbt's grant job it
+warehouse comes later); a CronJob runs it every 5 minutes. With agent access on,
+DuckFlight 0.6.1 does not start until it has: the read-only engine's catalog
+`ATTACH` fails without the reader grant, and the server with it, so on a new
+machine the editor is down for up to 5 minutes after the warehouse exists (an
+existing machine keeps its old pod meanwhile). Like dbt's grant job it
 holds `lakekeeper-oidc`, the catalog's administrator, mounted in its pod only.
 
 **Checks after a rollout** (any pin move that includes this chart, and after a
@@ -1398,11 +1405,13 @@ a rollback to a tree without this chart has to take the writes away by hand, or
 agent SQL is left with the catalog as no layer at all. Argo CD prunes the
 CronJob, ConfigMap and ServiceAccount (the finished hook Job stays), not what
 they wrote. As the catalog's administrator, delete the role
-(`DELETE /management/v1/role/<id>` of `sql-editor`). Schemas and tables made
-through the editor stay owned by `oidc~admin/duckflight`, and ownership lets it
-write and drop them; deleting the user
-(`DELETE /management/v1/user/oidc~admin%2Fduckflight`) takes that too, and the
-control plane, or DuckFlight's next request, registers it again without it.
+(`DELETE /management/v1/role/<id>` of `sql-editor`) **and** the user
+(`DELETE /management/v1/user/oidc~admin%2Fduckflight`): schemas and tables made
+through the editor stay owned by that user, ownership lets it write and drop
+them, and under 0.6.0 it is the agents' principal too. The control plane, or
+DuckFlight's next request, registers it again without either. This PR's own
+intermediate commits (editor writes, without the read-only client) are not
+valid rollback targets; it is merged squashed for that reason.
 With this chart still in place, its next run makes it the role's member again.
 The client `duckflight-readonly` and its read grants can stay; nothing older
 uses them.
