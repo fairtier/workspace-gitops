@@ -51,6 +51,8 @@ expect "gitea user: revoke hook runs as its own account" "$(helm template worksp
 expect "gitea user: db role Job stays on the seed account" "$(helm template workspace-api "$chart" --show-only templates/db-role.yaml)" "serviceAccountName: workspace-api-seed"
 expect "gitea user: its account reads the admin's login and platform-git" "$gitea_rbac" $'resourceNames: ["gitea-secrets", "platform-git"]\n    verbs: ["get"]'
 expect "gitea user: its account may replace platform-git" "$gitea_rbac" $'resourceNames: ["platform-git"]\n    verbs: ["patch"]'
+expect "gitea user: its account may create platform-git" "$gitea_rbac" $'resources: ["secrets"]\n    verbs: ["create"]'
+expect "gitea user: its account is bound" "$gitea_rbac" $'  kind: Role\n  name: workspace-api-gitea\nsubjects:\n  - kind: ServiceAccount\n    name: workspace-api-gitea'
 expect "gitea user: its account may restart the API" "$gitea_rbac" $'resourceNames: ["workspace-api"]\n    verbs: ["get", "patch"]'
 refuse "gitea user: seed account can't read gitea-secrets" "$seed_rbac" "gitea-secrets"
 refuse "gitea user: seed account can't read platform-git" "$seed_rbac" "platform-git"

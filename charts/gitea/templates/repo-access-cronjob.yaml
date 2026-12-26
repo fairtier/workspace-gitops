@@ -19,8 +19,8 @@
 # hand-granted write on `pipelines` converges back to read within a tick.
 # Users are selected by source_id != 0 (OIDC auth source), so local users
 # stay out of scope: the admin owner and the services' restricted users
-# (fairtier-dlt-worker, fairtier-rill, fairtier-workspace-api;
-# ARCHITECTURE.md#service-gitea-users), whose grants their own Jobs set.
+# (fairtier-dlt-worker, ARCHITECTURE.md#worker-gitea-user; fairtier-rill and
+# fairtier-workspace-api, #service-gitea-users), whose grants their own Jobs set.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
