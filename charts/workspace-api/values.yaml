@@ -426,7 +426,8 @@ baseDomain: "fairtier.com"
 # 0.70.0: dbt and Rill files an agent writes become a proposal branch + PR in
 # the box Gitea that a person merges; agents cannot enable or repoint
 # transformations; trigger races fixed. No migration: rollback 0.69.0 alone.
-image: ghcr.io/fairtier/workspace-api:0.70.0
+# 0.70.1: agent triggers check row AND file; refusal wording; Gitea PR paging.
+image: ghcr.io/fairtier/workspace-api:0.70.1
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
