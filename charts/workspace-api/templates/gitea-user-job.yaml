@@ -1,0 +1,221 @@
+{{- $repos := .Values.gitUser.repos }}
+{{- range $repos }}
+{{- if not (regexMatch "^[a-z][a-z0-9-]*$" .) }}
+{{- fail "gitUser.repos holds plain repo names only" }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch "^[a-z][a-z0-9-]*$" .Values.gitUser.username) }}
+{{- fail "gitUser.username must be a plain Gitea user name" }}
+{{- end }}
+{{- /* The other services' Gitea users (dlt gitBot, rill gitUser): sharing one
+       would merge their access. Only their default
+       names are listed: a renamed one isn't caught here. */}}
+{{- if has .Values.gitUser.username (list "fairtier-admin" "fairtier-dlt-worker" "fairtier-rill") }}
+{{- fail "gitUser.username must not be the Gitea admin's or another service's Gitea user" }}
+{{- end }}
+# workspace-api's own Gitea user (ARCHITECTURE.md#service-gitea-users).
+#
+# The API reads and writes the box repos through Gitea's contents API (the
+# Console's repo editor on rill and transformations, the pipeline definitions
+# it renders into pipelines) and manages their push mirrors, which Gitea lets
+# only a repo admin do. Its token (Secret platform-git, BOX_GIT_TOKEN) used to
+# be the site admin's, with write on every repo, the dlt state repo included. Now it belongs to a restricted local user that is an admin
+# collaborator on {{ join ", " $repos }} and sees nothing else. A repo admin
+# may change that repo's settings, collaborators, webhooks and mirrors, but
+# not delete or transfer it (owner only).
+#
+# Wave -1 Sync hook, before the wave-0 Deployment; RBAC (seed-rbac.yaml) at
+# wave -2. The repos are made by the rill and dlt seeds, whose apps are
+# created before this one (root waves 2 and 3); a repo that isn't there yet
+# fails the Job, which retries. Idempotent, re-runs on every sync:
+#   1. create the user if absent, restricted and not an admin; stop if a user
+#      of that name signs in through Casdoor (someone's account);
+#   2. make it an admin collaborator on each repo;
+#   3. keep a working token of it in Secret platform-git: kept when Gitea
+#      lists a token platform-editor of the user's whose last eight
+#      characters match, minted otherwise (no Secret yet, the admin's token
+#      the Secret held before, or one Gitea no longer has after a restore).
+# The admin's old platform-editor token is revoked by the PostSync hook
+# gitea-admin-tokens-job.yaml once the API runs on this one.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: workspace-api-gitea-user
+  labels:
+    app: workspace-api-gitea-user
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: workspace-api-gitea-user
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: workspace-api-seed
+      containers:
+        - name: gitea-user
+          image: {{ .Values.seedImage }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              GITEA={{ .Values.giteaURL | default "http://gitea:3000" | quote }}
+              BOT={{ .Values.gitUser.username | quote }}
+
+              # Only NotFound counts as absent: a Forbidden read taken for
+              # "absent" would mint a token while the create fails on
+              # AlreadyExists.
+              secret_absent() {
+                out=$(kubectl get secret "$1" 2>&1 >/dev/null) && return 1
+                echo "$out" | grep -qi "notfound" && return 0
+                echo "secret get $1 failed (not NotFound): $out" >&2
+                exit 1
+              }
+
+              i=0
+              until curl -sf "$GITEA/api/healthz" >/dev/null || [ "$i" -ge 60 ]; do
+                echo "Waiting for Gitea..."; i=$((i + 1)); sleep 5
+              done
+              curl -sf "$GITEA/api/healthz" >/dev/null
+              GITEA_USER=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-username}' | base64 -d)
+              GITEA_PASS=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-password}' | base64 -d)
+              # Never the admin itself: that would make the admin restricted
+              # and hand its token to the API.
+              [ "$BOT" != "$GITEA_USER" ] || { echo "gitUser.username is the Gitea admin's name ($GITEA_USER)" >&2; exit 1; }
+
+              # --- 1. The user ---------------------------------------------
+              # Its password is random and kept nowhere: nobody signs in as
+              # it, the admin mints its tokens.
+              code=$(curl -s -o /tmp/bot.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
+                "$GITEA/api/v1/users/$BOT")
+              case $code in
+                200)
+                  jq -e '.source_id == 0' /tmp/bot.json >/dev/null || {
+                    echo "Gitea user $BOT signs in through an identity provider: not workspace-api's user. Rename that account." >&2
+                    exit 1
+                  }
+                  if jq -e '.restricted and (.is_admin | not)' /tmp/bot.json >/dev/null; then
+                    echo "Gitea user $BOT exists"
+                  else
+                    curl -sf -X PATCH -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                      -d '{"restricted":true,"admin":false}' "$GITEA/api/v1/admin/users/$BOT" >/dev/null
+                    echo "Gitea user $BOT made restricted and not an admin again"
+                  fi ;;
+                404)
+                  pw=$(dd if=/dev/urandom bs=1024 count=1 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 40)
+                  jq -n --arg u "$BOT" --arg pw "$pw" \
+                    --arg e "$BOT@customer-{{ .Values.slug }}.{{ .Values.baseDomain }}" \
+                    '{username: $u, email: $e, password: $pw, must_change_password: false,
+                      restricted: true, visibility: "private", send_notify: false}' \
+                    | curl -sf -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                        -d @- "$GITEA/api/v1/admin/users" >/dev/null
+                  unset pw
+                  echo "Gitea user $BOT created" ;;
+                *)
+                  echo "Gitea user lookup answered $code" >&2
+                  exit 1 ;;
+              esac
+              rm -f /tmp/bot.json
+
+              # --- 2. Its repos ---------------------------------------------
+              # Admin, not write: Gitea serves push_mirrors to repo admins
+              # only. Set on every run, so a changed grant converges back.
+              for repo in {{ join " " $repos }}; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -u "$GITEA_USER:$GITEA_PASS" \
+                  -H "Content-Type: application/json" -d '{"permission":"admin"}' \
+                  "$GITEA/api/v1/repos/$GITEA_USER/$repo/collaborators/$BOT")
+                case $code in
+                  204) echo "$BOT: admin on $repo" ;;
+                  404) echo "no Gitea repo $repo yet (its app's seed makes it)" >&2; exit 1 ;;
+                  *) echo "granting $BOT $repo answered $code" >&2; exit 1 ;;
+                esac
+              done
+
+              # --- 3. Its token in platform-git ----------------------------
+              # Gitea ignores the user name a token comes with, and the user
+              # is an admin of its repos, so asking with the token can't tell
+              # the site admin's from the user's. Gitea's own list of the
+              # user's tokens can: it shows each one's last eight characters.
+              restart_api=false
+              mint=true
+              if secret_absent platform-git; then
+                exists=false
+                # A deleted Secret: the user's token of this name, deleted
+                # below, may be the one the running API holds.
+                restart_api=true
+              else
+                exists=true
+                user=$(kubectl get secret platform-git -o jsonpath='{.data.username}' | base64 -d)
+                if [ "$user" = "$BOT" ]; then
+                  last8=$(kubectl get secret platform-git -o jsonpath='{.data.token}' | base64 -d | tail -c 8)
+                  code=$(curl -s -o /tmp/tokens.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
+                    "$GITEA/api/v1/users/$BOT/tokens?limit=50")
+                  [ "$code" = 200 ] || { echo "listing $BOT's tokens answered $code" >&2; exit 1; }
+                  if jq -e --arg l "$last8" '.[] | select(.name == "platform-editor" and .token_last_eight == $l)' \
+                       /tmp/tokens.json >/dev/null; then
+                    echo "platform-git holds a working token of $BOT"
+                    mint=false
+                  else
+                    echo "platform-git: Gitea doesn't list its token as $BOT's platform-editor: minting a new one"
+                    restart_api=true
+                  fi
+                  rm -f /tmp/tokens.json
+                  unset last8
+                else
+                  echo "platform-git holds a token of ${user:-nobody}: moving it to $BOT"
+                fi
+              fi
+              if [ "$mint" = true ]; then
+                curl -s -o /dev/null -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
+                  "$GITEA/api/v1/users/$BOT/tokens/platform-editor" || true
+                # The token never goes into an argument: jq reads it from the
+                # environment, kubectl from a file.
+                (umask 077; curl -sf -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                  -d '{"name":"platform-editor","scopes":["write:repository"]}' \
+                  "$GITEA/api/v1/users/$BOT/tokens" | jq -j '.sha1' > /tmp/token)
+                if [ ! -s /tmp/token ] || [ "$(cat /tmp/token)" = "null" ]; then
+                  rm -f /tmp/token
+                  echo "token creation failed" >&2
+                  exit 1
+                fi
+                if [ "$exists" = false ]; then
+                  printf '%s' "$BOT" > /tmp/username
+                  kubectl create secret generic platform-git \
+                    --from-file=username=/tmp/username --from-file=token=/tmp/token
+                  rm -f /tmp/username
+                else
+                  (umask 077; TOKEN=$(cat /tmp/token) jq -n --arg u "$BOT" \
+                    '{stringData: {username: $u, token: env.TOKEN}}' > /tmp/patch.json)
+                  kubectl patch secret platform-git --type merge --patch-file /tmp/patch.json
+                  rm -f /tmp/patch.json
+                fi
+                rm -f /tmp/token
+                echo "platform-git: new token of $BOT"
+              fi
+
+              # A token replaced because Gitea no longer had it, or because
+              # its Secret was deleted, reaches the API only when it starts,
+              # and nothing in its pod template changed. Not after the move
+              # from the admin's token: the fairtier.com/gitea-user annotation
+              # restarts it then, and the admin's token works until it has.
+              if [ "$restart_api" = true ]; then
+                if out=$(kubectl rollout restart deployment/workspace-api 2>&1); then
+                  echo "workspace-api restarted onto the new token"
+                elif echo "$out" | grep -qi notfound; then
+                  echo "no workspace-api Deployment yet"
+                else
+                  echo "restart workspace-api: $out" >&2; exit 1
+                fi
+              fi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}

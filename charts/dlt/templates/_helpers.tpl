@@ -31,7 +31,7 @@ by the dlt seed Job — see seed-job.yaml. Same shape as rill.gitEnv.
 {{/*
 Git env for the pipelines checkout (pipelines-restore init container +
 pipelines-sync sidecar, statefulset.yaml). Pull-only: the repo is written
-exclusively by the Console mirror (deposited platform-editor token); the
+exclusively by the Console mirror (workspace-api's platform-editor token); the
 box reads with the read-only token in Secret pipelines-git, minted by the
 dlt seed Job step 3. Author fields are unused by a pull-only sidecar but
 keep the env contract uniform with dlt.gitEnv.

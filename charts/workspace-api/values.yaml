@@ -446,6 +446,19 @@ warehouse: default
 # caller of it (SnapshotServer refuses first when RillEnabled is false), so a
 # rill-less box never dials this address.
 giteaURL: "http://gitea:3000"
+
+# The API's own Gitea user (ARCHITECTURE.md#service-gitea-users), whose token
+# is in Secret platform-git (BOX_GIT_TOKEN): a restricted local user, made by
+# templates/gitea-user-job.yaml, that is an admin collaborator on these repos
+# only (admin because Gitea serves push mirrors to repo admins only). A repo
+# the API starts to read or write needs a line here in the same change.
+# Renaming the user makes a new one and moves the token; the old user, its
+# collaborations and its token stay valid until the old user is deleted by
+# hand in Gitea. Not the Gitea admin's or another service's user name (the
+# Job refuses those).
+gitUser:
+  username: fairtier-workspace-api
+  repos: [rill, transformations, pipelines]
 rillSnapshotURL: "http://rill-snapshot:8484"
 
 # The editing Rill instance's runtime API, for the dashboard status check:

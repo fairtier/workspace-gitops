@@ -1,0 +1,69 @@
+# Revokes the admin-owned Gitea token rill-sidecar that the snapshot sidecars
+# used before they moved to tokens of their own user, in Secrets rill-git and
+# rill-viewer-git (seed-job.yaml step 3b, ARCHITECTURE.md#service-gitea-users).
+#
+# PostSync, so it runs once the app is healthy: by then both StatefulSets have
+# restarted onto the new token (the fairtier.com/gitea-user annotation rolls
+# them in the same sync), and nothing uses the admin's any more. Revoking it
+# in the seed instead would cut off the running sidecars until their pods
+# rolled. It is revoked only once both Secrets hold the user's tokens, so this
+# never takes away the one a pod still uses.
+#
+# Idempotent: on every later sync there is nothing to revoke (404). An app
+# that never turns Healthy keeps the admin's token until it does.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rill-gitea-admin-tokens
+  labels:
+    app: rill-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: rill-gitea-admin-tokens
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: rill-seed
+      containers:
+        - name: revoke
+          image: {{ .Values.seedImage }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              GITEA=http://gitea:3000
+              BOT={{ .Values.gitUser.username | quote }}
+              i=0
+              until curl -sf "$GITEA/api/healthz" >/dev/null || [ "$i" -ge 60 ]; do
+                echo "Waiting for Gitea..."; i=$((i + 1)); sleep 5
+              done
+              curl -sf "$GITEA/api/healthz" >/dev/null
+              GITEA_USER=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-username}' | base64 -d)
+              GITEA_PASS=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-password}' | base64 -d)
+              for secret in rill-git rill-viewer-git; do
+                user=$(kubectl get secret "$secret" -o jsonpath='{.data.username}' | base64 -d)
+                if [ "$user" != "$BOT" ]; then
+                  echo "$secret still holds a token of ${user:-nobody}: $GITEA_USER's rill-sidecar left alone"
+                  exit 0
+                fi
+              done
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
+                "$GITEA/api/v1/users/$GITEA_USER/tokens/rill-sidecar")
+              case $code in
+                204) echo "revoked $GITEA_USER's token rill-sidecar" ;;
+                404) echo "$GITEA_USER has no token rill-sidecar" ;;
+                *) echo "revoking $GITEA_USER's rill-sidecar answered $code" >&2; exit 1 ;;
+              esac
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}

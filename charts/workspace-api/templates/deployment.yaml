@@ -30,6 +30,12 @@ spec:
     metadata:
       labels:
         app: workspace-api
+      annotations:
+        # Whose Gitea token BOX_GIT_TOKEN is (Secret platform-git,
+        # gitea-user-job.yaml). New with the move off the admin's token, so
+        # the API restarts onto the new token in the same sync; a rename does
+        # again.
+        fairtier.com/gitea-user: {{ .Values.gitUser.username | quote }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -315,8 +321,9 @@ spec:
             # --- Box repo credentials (workspace.StaticBoxCredentials) --
             # Read locally, and since Phase 3E read ONLY locally: central's
             # copies and the deposits that filled them are gone.
-            # These are minted by the rill seed Job (platform-git,
-            # rill-snapshot-auth) and the dlt seed Job (dlt-age), so on a
+            # These are minted by this chart's gitea-user Job
+            # (platform-git: a token of the API's own Gitea user), the rill
+            # seed Job (rill-snapshot-auth) and the dlt seed Job (dlt-age), so on a
             # first boot this pod waits for them — kubelet retries and the
             # pod starts as soon as they exist.
             - name: BOX_GIT_USERNAME

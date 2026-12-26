@@ -1,3 +1,9 @@
+{{- /* The other services' Gitea users (rill and workspace-api gitUser):
+       sharing one would merge their access. Only their default
+       names are listed: a renamed one isn't caught here. */}}
+{{- if has .Values.gitBot.username (list "fairtier-admin" "fairtier-rill" "fairtier-workspace-api") }}
+{{- fail "gitBot.username must not be the Gitea admin's or another service's Gitea user" }}
+{{- end }}
 # Box-local seeding — the day-2-safe alternative to cloud-init secrets
 # (ARCHITECTURE.md, "Day-2 changes"). The dlt-worker OIDC client (Secret
 # dlt-oidc) is owned by casdoor-seed (charts/casdoor/values.yaml
@@ -24,7 +30,8 @@
 #      the read-only clone token in Secret pipelines-git
 #      (Phase 2: the pipelines-restore/-sync containers pull the checkout
 #      the worker schedules from). The box's own workspace-api writes it,
-#      with the platform-editor token from rill seed step 4.
+#      with the platform-editor token of its own Gitea user
+#      (charts/workspace-api/templates/gitea-user-job.yaml).
 #   4. box age keypair (Phase 3, localized credentials): the agekey init
 #      container (the worker image) generates it into an emptyDir; this
 #      step turns it into Secret dlt-age if absent. Neither half leaves the
@@ -119,6 +126,9 @@ spec:
               # that signs in through Casdoor is someone else's account, and
               # the Job stops rather than hand it the worker's access.
               BOT={{ .Values.gitBot.username | quote }}
+              # Never the admin itself: that would make the admin restricted
+              # and hand its token to the worker.
+              [ "$BOT" != "$GITEA_USER" ] || { echo "gitBot.username is the Gitea admin's name ($GITEA_USER)" >&2; exit 1; }
               code=$(curl -s -o /tmp/bot.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
                 "$GITEA/api/v1/users/$BOT")
               case $code in
@@ -227,10 +237,35 @@ spec:
                 fi
                 unset token
                 echo "$secret: new token of $BOT"
+                # Right after the Secret changed, not at the end of the
+                # script: a later failure, and the retry that then finds this
+                # Secret matching, must not leave the worker on a dead token.
+                if [ "$restart_worker" = true ]; then
+                  restart_worker=false
+                  restart_worker_pod
+                fi
               }
 
-              # Set when a Secret's bot token had to be replaced: the running
-              # worker read the dead one at start (end of the script).
+              # A token replaced because Gitea refused it (a restore, a Gitea
+              # database emptied in place), because it was the admin's under
+              # the bot's name, or because its Secret was deleted, reaches the
+              # worker only when it starts, and nothing in its pod template
+              # changed. Deleting the pod, rather than a rollout restart,
+              # leaves the StatefulSet as Argo CD applied it. Not after a move
+              # from the admin's tokens: the fairtier.com/gitea-user annotation
+              # restarts it then, and the admin's tokens work until it has.
+              restart_worker_pod() {
+                if out=$(kubectl delete pod dlt-worker-0 --wait=false 2>&1); then
+                  echo "dlt-worker-0 restarted onto the new token"
+                elif echo "$out" | grep -qi notfound; then
+                  echo "no dlt-worker-0 running"
+                else
+                  echo "restart dlt-worker-0: $out" >&2; exit 1
+                fi
+              }
+
+              # Set by ensure_token when a Secret's bot token has to be
+              # replaced: the running worker read the dead one at start.
               restart_worker=false
 
               if curl -sf -u "$GITEA_USER:$GITEA_PASS" \
@@ -527,24 +562,6 @@ spec:
               # flow one way, Console -> box).
               grant_bot pipelines read
               ensure_token pipelines-git pipelines-worker read:repository pipelines
-
-              # A token replaced because Gitea refused it (a restore, a Gitea
-              # database emptied in place), because it was the admin's under
-              # the bot's name, or because its Secret was deleted, reaches the worker only when it
-              # starts, and nothing in its pod template changed. Deleting the
-              # pod, rather than a rollout restart, leaves the StatefulSet as
-              # Argo CD applied it. Not after a move from the admin's tokens:
-              # the fairtier.com/gitea-user annotation restarts it then, and
-              # the admin's tokens work until it has.
-              if [ "$restart_worker" = true ]; then
-                if out=$(kubectl delete pod dlt-worker-0 --wait=false 2>&1); then
-                  echo "dlt-worker-0 restarted onto the new tokens"
-                elif echo "$out" | grep -qi notfound; then
-                  echo "no dlt-worker-0 running"
-                else
-                  echo "restart dlt-worker-0: $out" >&2; exit 1
-                fi
-              fi
 
               # --- 4. Box age keypair --------------------------------------
               # The agekey init container generated a fresh pair into
