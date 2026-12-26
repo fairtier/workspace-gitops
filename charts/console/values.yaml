@@ -173,7 +173,11 @@ baseDomain: "fairtier.com"
 # a known non-administrator everywhere; a member-directory outage keeps it on
 # offer. An older API falls back to the token API. No new FT_* configuration.
 # 0.32.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.33.0"
+# 0.34.0: a guided PostgreSQL form (tables and backend in the config; host,
+# port, database, user, password and sslmode as the connection_string
+# credential) with "Test connection". Stubs pinned to workspace-api 0.74.0;
+# nothing new from the API. No new FT_* configuration. 0.33.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.34.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
