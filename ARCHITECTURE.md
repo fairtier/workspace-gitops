@@ -755,6 +755,13 @@ Renaming a user (`gitUser.username`) makes a new one and moves the tokens;
 the old user, its collaborations and its tokens stay valid until it is
 deleted by hand in Gitea.
 
+workspace-api's two Gitea hooks run as their own ServiceAccount,
+`workspace-api-gitea` ([gitea-user-rbac.yaml](./charts/workspace-api/templates/gitea-user-rbac.yaml)),
+the only account in the app that may read `gitea-secrets` (the Gitea admin's
+login) and `platform-git`. The seed and the database role Job
+([above](#service-database-roles)) keep `workspace-api-seed`, which reads
+neither.
+
 **Upgrading a machine in place:** each Job moves its Secret to the user's
 token before the workload is applied, and the pod templates'
 `fairtier.com/gitea-user` annotation is new (and the viewer reads the new

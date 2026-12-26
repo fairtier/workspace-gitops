@@ -42,8 +42,22 @@ expect "gitea user: revoke hook diffed" "$(helm template workspace-api "$chart" 
 refuse "gitea user: no token minted for the admin" "$out" '"$GITEA/api/v1/users/$GITEA_USER/tokens" | jq'
 expect "gitea user: the API restarts onto it" "$(helm template workspace-api "$chart" --show-only templates/deployment.yaml)" 'fairtier.com/gitea-user: "fairtier-workspace-api"'
 expect "gitea user: admin's token revoked after" "$out" '"$GITEA/api/v1/users/$GITEA_USER/tokens/platform-editor"'
-expect "gitea user: seed may read and replace platform-git" "$out" $'resourceNames: ["platform-git"]\n    verbs: ["patch"]'
-expect "gitea user: seed may restart the API" "$out" $'resourceNames: ["workspace-api"]\n    verbs: ["get", "patch"]'
+# The Gitea hooks run as their own account; the seed and the database role
+# Job (workspace-api-seed) can't read the Gitea admin's login or the API's token.
+gitea_rbac=$(helm template workspace-api "$chart" --show-only templates/gitea-user-rbac.yaml)
+seed_rbac=$(helm template workspace-api "$chart" --show-only templates/seed-rbac.yaml | grep -v "^ *#")
+expect "gitea user: hook runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/gitea-user-job.yaml)" "serviceAccountName: workspace-api-gitea"
+expect "gitea user: revoke hook runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/gitea-admin-tokens-job.yaml)" "serviceAccountName: workspace-api-gitea"
+expect "gitea user: db role Job stays on the seed account" "$(helm template workspace-api "$chart" --show-only templates/db-role.yaml)" "serviceAccountName: workspace-api-seed"
+expect "gitea user: its account reads the admin's login and platform-git" "$gitea_rbac" $'resourceNames: ["gitea-secrets", "platform-git"]\n    verbs: ["get"]'
+expect "gitea user: its account may replace platform-git" "$gitea_rbac" $'resourceNames: ["platform-git"]\n    verbs: ["patch"]'
+expect "gitea user: its account may create platform-git" "$gitea_rbac" $'resources: ["secrets"]\n    verbs: ["create"]'
+expect "gitea user: its account is bound" "$gitea_rbac" $'  kind: Role\n  name: workspace-api-gitea\nsubjects:\n  - kind: ServiceAccount\n    name: workspace-api-gitea'
+expect "gitea user: its account may restart the API" "$gitea_rbac" $'resourceNames: ["workspace-api"]\n    verbs: ["get", "patch"]'
+refuse "gitea user: seed account can't read gitea-secrets" "$seed_rbac" "gitea-secrets"
+refuse "gitea user: seed account can't read platform-git" "$seed_rbac" "platform-git"
+refuse "gitea user: seed account can't touch Deployments" "$seed_rbac" "deployments"
+if [[ $(grep -c 'serviceAccountName: workspace-api-seed' <<<"$out") == 2 ]]; then ok "gitea user: only seed and db role on the seed account"; else bad "gitea user: workspace-api-seed used $(grep -c 'serviceAccountName: workspace-api-seed' <<<"$out") times, want 2"; fi
 fails "gitea user: not another service's user" "another service's Gitea user" --set 'gitUser.username=fairtier-rill'
 fails "gitea user: plain repo names only" "plain repo names only" --set 'gitUser.repos={rill,a;b}'
 

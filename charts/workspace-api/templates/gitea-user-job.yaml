@@ -24,7 +24,7 @@
 # may change that repo's settings, collaborators, webhooks and mirrors, but
 # not delete or transfer it (owner only).
 #
-# Wave -1 Sync hook, before the wave-0 Deployment; RBAC (seed-rbac.yaml) at
+# Wave -1 Sync hook, before the wave-0 Deployment; RBAC (gitea-user-rbac.yaml) at
 # wave -2. The repos are made by the rill and dlt seeds, whose apps are
 # created before this one (root waves 2 and 3); a repo that isn't there yet
 # fails the Job, which retries. Idempotent, re-runs on every sync:
@@ -55,7 +55,7 @@ spec:
         app: workspace-api-gitea-user
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: workspace-api-seed
+      serviceAccountName: workspace-api-gitea
       containers:
         - name: gitea-user
           image: {{ .Values.seedImage }}
