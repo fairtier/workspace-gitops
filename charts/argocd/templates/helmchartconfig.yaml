@@ -56,6 +56,62 @@ spec:
         # Pin tracking method — see the ArgoCD v3 label→annotation flip
         # incident on the central cluster.
         application.resourceTrackingMethod: annotation+label
+        # PVC health, replacing the built-in check (Bound Healthy, Lost
+        # Degraded, Pending Progressing, else Unknown) with one exception: a
+        # claim that opts in with the annotation
+        # fairtier.com/healthy-until-first-consumer: "true" is Healthy while
+        # Pending and no pod has been scheduled onto it yet.
+        #
+        # Why: the box StorageClass (local-path) binds WaitForFirstConsumer,
+        # so a claim used only by a CronJob stays Pending until the first run,
+        # up to a day after a box is made. Built-in, that is Progressing, which
+        # makes the whole Application Progressing and the machine status
+        # (workspace-api, MCP machine_status) flag it for that day.
+        #
+        # Why not "every Pending claim": the script sees only the claim, not
+        # its StorageClass, and a Pending claim is also what a broken
+        # provisioner leaves. Opt-in keeps every other claim on the built-in
+        # rule. Even an opted-in claim is Healthy only while two annotations
+        # are both absent:
+        #   - volume.kubernetes.io/selected-node: the scheduler sets it when a
+        #     pod is placed, only for WaitForFirstConsumer classes;
+        #   - volume.(beta.)kubernetes.io/storage-provisioner: the PV
+        #     controller sets it when provisioning starts, at once for an
+        #     Immediate class and after selected-node for WaitForFirstConsumer.
+        # So on a self-hosted cluster whose default class binds Immediate, a
+        # stuck claim is Progressing as before. Not covered: a claim naming a
+        # StorageClass that does not exist, or no default class at all; then
+        # neither annotation ever appears, and a health script has no clock.
+        #
+        # Replaces Argo's built-in PVC check on the box: re-read
+        # gitops-engine's health_pvc.go on an ArgoCD minor bump. Like any cm
+        # edit, a change here restarts the application controller and server
+        # once (the chart's checksum/cm). Tested by charts/argocd/tests/health.sh.
+        resource.customizations.health.PersistentVolumeClaim: |
+          hs = {}
+          local phase = nil
+          if obj.status ~= nil then
+            phase = obj.status.phase
+          end
+          if phase == "Bound" then
+            hs.status = "Healthy"
+          elseif phase == "Lost" then
+            hs.status = "Degraded"
+          elseif phase == "Pending" then
+            local a = obj.metadata.annotations or {}
+            local waiting = a["volume.kubernetes.io/selected-node"] == nil
+              and a["volume.kubernetes.io/storage-provisioner"] == nil
+              and a["volume.beta.kubernetes.io/storage-provisioner"] == nil
+            if a["fairtier.com/healthy-until-first-consumer"] == "true" and waiting then
+              hs.status = "Healthy"
+              hs.message = "Waiting for its first consumer (WaitForFirstConsumer binding)"
+            else
+              hs.status = "Progressing"
+            end
+          else
+            hs.status = "Unknown"
+          end
+          return hs
       params:
         # No inbound access to the box; the API server is only used by
         # the in-cluster controllers.
