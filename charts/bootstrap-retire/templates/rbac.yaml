@@ -3,9 +3,9 @@
 # later wave would apply (same shape as the gitea seed).
 #
 # Read-only, and every rule is a GUARD lookup — the script never writes to
-# the API, it writes one sentinel file on the host. `get` on Secrets is
-# name-scoped to the single contract Secret used to prove cloud-init's
-# bootstrap manifest was applied on this box.
+# the API, it writes one sentinel file on the host. No Secret is read: the
+# proof that cloud-init's bootstrap manifest was applied on this box is
+# ConfigMap box-config.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

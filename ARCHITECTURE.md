@@ -616,8 +616,8 @@ a machine that has synced this.
 **Rotating the superuser's password.** A machine whose `postgres-credentials`
 came from cloud-init (created before cloud-init stopped writing it, above)
 has the password in the machine's `user_data`
-(kept by the cloud provider for the machine's life) and in the platform's
-Terraform state, and Gitea's `app.ini` held it until Gitea had a role of its
+(kept by the cloud provider for the machine's life) and in older versions
+of the platform's Terraform state (the current one drops it), and Gitea's `app.ini` held it until Gitea had a role of its
 own, so the nightly `gitea_config` archives of up to 90 days before that carry
 it too. None of those can be taken back; a new password makes them worthless.
 Do it once on each such machine whose services all run on their own roles (the
@@ -667,8 +667,8 @@ It must end with `rotated`. If it stops anywhere, run it again from the top:
 step 3 signs in over the local socket, which needs no password, so a run that
 stopped after the `ALTER ROLE` makes a new password and writes it to the Secret.
 Until then the hooks and the backup can't sign in. The password the cloud
-provider and the platform's
-Terraform state still hold is the old one, so they no longer open the box's
+provider and old Terraform state versions still hold is the old one, so they
+no longer open the box's
 Postgres; nothing central signs in with it. A later restore needs nothing: the
 new machine has its own.
 
