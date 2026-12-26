@@ -1,0 +1,97 @@
+# The API's own identity in the cluster, for the machine status
+# (machine.v1.MachineService, MCP machine_status; workspace-api docs/mcp.md,
+# "Machine status: read, never act"). Before this the pod ran as the
+# namespace's `default` account, which holds no grant; an image that reads
+# the machine status reports those parts as "not permitted" there, so either
+# order of chart and image is safe.
+#
+# Read only, and as narrow as RBAC allows: get on two CronJobs by name, and
+# get + list on Argo CD Applications (list because the status reports every
+# Application; RBAC cannot name-scope a list). No write of any kind, and no
+# pods, logs or exec: running a backup or maintenance by hand would be
+# `create` on jobs, a restart `delete` on pods, logs and exec grants on every
+# pod — none of which RBAC can restrict to a name, so none is here.
+#
+# Wave -2, like the seed's RBAC: the ServiceAccount must exist before the
+# Deployment (wave 0) is applied.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workspace-api
+  labels:
+    app: workspace-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workspace-api
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    app: workspace-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  # The nightly backup (charts/backup) and maintenance
+  # (charts/iceberg-maintenance): lastScheduleTime, lastSuccessfulTime.
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    resourceNames: ["box-backup", "iceberg-maintenance"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workspace-api
+  # Argo CD's namespace on every machine; the API reads it under this name
+  # (workspace-api kube.ArgoCDNamespace), so it is not a value.
+  namespace: argocd
+  labels:
+    app: workspace-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  # Sync and health status, synced revision and conditions of every
+  # Application, and box-root's targetRevision. Never patch: moving a
+  # machine's pin is box-release's (charts/box-release), on one name.
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workspace-api
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    app: workspace-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workspace-api
+subjects:
+  - kind: ServiceAccount
+    name: workspace-api
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workspace-api
+  namespace: argocd
+  labels:
+    app: workspace-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workspace-api
+subjects:
+  - kind: ServiceAccount
+    name: workspace-api
+    # The ServiceAccount stays in this chart's namespace; only the grant travels.
+    namespace: {{ .Release.Namespace | quote }}

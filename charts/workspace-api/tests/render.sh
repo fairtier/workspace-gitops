@@ -47,4 +47,16 @@ expect "gitea user: seed may restart the API" "$out" $'resourceNames: ["workspac
 fails "gitea user: not another service's user" "another service's Gitea user" --set 'gitUser.username=fairtier-rill'
 fails "gitea user: plain repo names only" "plain repo names only" --set 'gitUser.repos={rill,a;b}'
 
+# The API's own service account: read-only grants for the machine status
+# (templates/rbac.yaml).
+out=$(helm template workspace-api "$chart" -n fairtier-system --show-only templates/rbac.yaml)
+expect "machine status: the API runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/deployment.yaml)" "serviceAccountName: workspace-api"
+expect "machine status: two CronJobs by name" "$out" $'resources: ["cronjobs"]\n    resourceNames: ["box-backup", "iceberg-maintenance"]\n    verbs: ["get"]'
+expect "machine status: Applications read in argocd" "$out" $'resources: ["applications"]\n    verbs: ["get", "list"]'
+expect "machine status: argocd grant bound to the API" "$out" $'  namespace: argocd\n  labels:\n    app: workspace-api\n  annotations:\n    argocd.argoproj.io/sync-wave: "-2"\nroleRef:'
+verbs=$(grep -E '^\s+verbs:' <<<"$out" | sort -u | tr -d ' ')
+if [[ "$verbs" == $'verbs:["get"]\nverbs:["get","list"]' ]]; then ok "machine status: read verbs only"; else bad "machine status: verbs $verbs"; fi
+refuse "machine status: no pods, jobs or secrets" "$out" 'resources: ["pods'
+refuse "machine status: no secrets" "$out" 'resources: ["secrets"]'
+
 exit $failed
