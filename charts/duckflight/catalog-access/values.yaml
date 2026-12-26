@@ -1,0 +1,14 @@
+# By digest: this image gets the catalog's administrator (Secret
+# lakekeeper-oidc). alpine/k8s 1.36.4, the same as dbt's grant job.
+image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
+# The warehouse DuckFlight attaches (iceberg.warehouse in ../values.yaml).
+warehouse: default
+# DuckFlight's principal in Lakekeeper: `oidc~` and the `sub` of the token
+# Casdoor issues to the client in Secret duckflight-iceberg-secrets, which for
+# the box-seeded application `duckflight` of organization `admin` is
+# `admin/duckflight`.
+principal: oidc~admin/duckflight
+# The Lakekeeper role that holds the writes, and its grants on the warehouse.
+role: sql-editor
+# Once a day, 20 minutes after dbt's grant (charts/dlt dbtContainer.catalogIdentity).
+schedule: "0 5 * * *"

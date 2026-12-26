@@ -1,0 +1,8 @@
+apiVersion: v2
+name: box-duckflight-catalog-access
+description: >-
+  What DuckFlight's catalog identity may write in the warehouse: membership of
+  the Lakekeeper role sql-editor, which holds create and modify on it. Granted
+  on the machine by a Job that compares first and writes only what differs.
+type: application
+version: 0.1.0

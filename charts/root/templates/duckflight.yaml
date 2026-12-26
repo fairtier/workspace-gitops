@@ -48,6 +48,13 @@ spec:
             value: "{{ .Values.slug }}"
           - name: baseDomain
             value: "{{ .Values.baseDomain }}"
+    # What the main engine (the Console SQL editor) may write in the catalog:
+    # ARCHITECTURE.md#duckflights-access-to-the-catalog.
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.targetRevision }}"
+      path: charts/duckflight/catalog-access
+      helm:
+        releaseName: duckflight-catalog-access
     {{- if include "root.switchOn" .Values.mcpEnabled }}
     - repoURL: "{{ .Values.repoURL }}"
       targetRevision: "{{ .Values.targetRevision }}"

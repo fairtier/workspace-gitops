@@ -1,0 +1,61 @@
+# DuckFlight's writes in the catalog (script: configmap.yaml). The account
+# may do nothing in Kubernetes: the script needs only Lakekeeper and Casdoor.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: duckflight-catalog-access
+  labels:
+    app: duckflight-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+automountServiceAccountToken: false
+---
+# Before DuckFlight's pod is replaced. Never blocks the sync: on a new machine
+# the warehouse is created later, and a hook that can't finish would hold
+# Argo CD at this commit. The CronJob goes on trying; until then the editor
+# reads and its writes answer 403.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: duckflight-catalog-access-initial
+  labels:
+    app: duckflight-catalog-access
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: duckflight-catalog-access
+    spec:
+      {{- include "catalogAccess.pod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 120 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob tries again'") | nindent 6 }}
+---
+# A restored catalog, a new warehouse or a hand-removed grant needs the grant
+# again without anything changing in git. Once a day: it holds the catalog's
+# administrator, so it runs no more often than that buys.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: duckflight-catalog-access
+  labels:
+    app: duckflight-catalog-access
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: duckflight-catalog-access
+        spec:
+          {{- include "catalogAccess.pod" (dict "root" . "command" "/bin/bash /config/grant.sh") | nindent 10 }}

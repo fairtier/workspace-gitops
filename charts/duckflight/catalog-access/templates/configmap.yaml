@@ -1,0 +1,139 @@
+# The grant script. An ordinary resource, not inline in the hook: Argo CD
+# doesn't compare hooks, so a change to the script alone would never start a
+# sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: duckflight-catalog-access
+  labels:
+    app: duckflight-catalog-access
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  grant.sh: |
+    #!/bin/bash
+    # Let DuckFlight's main engine (the Console SQL editor) write to the lake:
+    # make its principal the one member of the role ROLE, and give the role
+    # exactly `create` and `modify` on the warehouse. Writes only what differs.
+    #
+    # Why a role and not grants on the user: the FairTier control plane, where
+    # there is one, registers the same user with `describe` and `select` and
+    # takes `create` and `modify` off it on every reconcile. A role is a
+    # principal of its own, which that leaves alone, and a self-hosted machine
+    # needs no control plane for it. `modify` implies `select` and `describe`,
+    # so the role alone also lets DuckFlight read.
+    set -euo pipefail
+    umask 077
+    cd /tmp
+    LK=http://lakekeeper:8181
+    WAREHOUSE={{ .Values.warehouse | squote }}
+    PRINCIPAL={{ .Values.principal | squote }}
+    ROLE={{ .Values.role | squote }}
+    WANT='["create","modify"]'
+
+    if ! [ -s /admin/client-id ] || ! [ -s /admin/client-secret ]; then
+      echo "Secret lakekeeper-oidc doesn't exist yet" >&2
+      exit 1
+    fi
+
+    # Credentials go from file to file, never into an argument. In-cluster
+    # Casdoor: it stamps the public issuer whatever name it is called by.
+    curl -sSf --max-time 20 -X POST http://casdoor:8000/api/login/oauth/access_token \
+      -d grant_type=client_credentials \
+      --data-urlencode client_id@/admin/client-id \
+      --data-urlencode client_secret@/admin/client-secret > /tmp/login
+    jq -je '"Authorization: Bearer " + (.access_token // error("no access token"))' \
+      /tmp/login > /tmp/auth
+
+    # call <what for> <curl arguments>: the answer is in /tmp/answer.
+    call() {
+      what=$1; shift
+      status=$(curl -sS --max-time 20 -o /tmp/answer -w '%{http_code}' \
+        -H @/tmp/auth -H 'Content-Type: application/json' "$@") || status=none
+      case "$status" in
+        2*) ;;
+        *) echo "$what: Lakekeeper answered $status: $(head -c 300 /tmp/answer 2>/dev/null || :)" >&2
+           return 1 ;;
+      esac
+    }
+
+    # list <what for> <url with a query> <jq filter> <file>: every page's lines.
+    list() {
+      : > "$4"
+      page=""
+      while :; do
+        call "$1" "$2${page:+&pageToken=$page}"
+        jq -r "$3" /tmp/answer >> "$4"
+        page=$(jq -r '."next-page-token" // empty | @uri' /tmp/answer)
+        [ -n "$page" ] || break
+        jq -e '[.[] | arrays | length] | add // 0 | . > 0' /tmp/answer >/dev/null || break
+      done
+    }
+
+    # change <what for> <assignments url> <file with {writes, deletes}>
+    changes=0
+    change() {
+      if jq -e '.writes == [] and .deletes == []' "$3" >/dev/null; then
+        return 0
+      fi
+      call "$1" -X POST "$2" -d @"$3"
+      jq -r --arg what "$1" '"\($what): " + ([(.writes[] | "+\(.type) \(.user // .role)"), (.deletes[] | "-\(.type) \(.user // .role)")] | join(", "))' "$3"
+      changes=$((changes + 1))
+    }
+
+    call "list warehouses" "$LK/management/v1/warehouse"
+    warehouse=$(jq -r --arg n "$WAREHOUSE" '.warehouses[] | select(.name == $n) | .id' /tmp/answer)
+    if [ -z "$warehouse" ]; then
+      echo "warehouse $WAREHOUSE doesn't exist yet" >&2
+      exit 1
+    fi
+
+    # Registered, so that the role may name it before DuckFlight's first
+    # request. Lakekeeper registers it by itself on that request too.
+    jq -n --arg id "$PRINCIPAL" --arg name "${PRINCIPAL##*/}" \
+      '{id: $id, name: $name, "user-type": "application", "update-if-exists": true}' > /tmp/user
+    call "register DuckFlight's account" -X POST "$LK/management/v1/user" -d @/tmp/user
+
+    # find_role: the role's id in /tmp/role, empty if there is none. Names are
+    # unique per project without regard to case.
+    export ROLE
+    find_role() {
+      list "list roles" "$LK/management/v1/role?pageSize=1000&name=$ROLE" \
+        '.roles[] | select(.name | ascii_downcase == (env.ROLE | ascii_downcase)) | .id' /tmp/roles
+      head -n1 /tmp/roles > /tmp/role
+    }
+    find_role
+    if ! [ -s /tmp/role ]; then
+      jq -n --arg n "$ROLE" '{name: $n, description: "Writes of the SQL editor (DuckFlight main engine): create and modify on the warehouse. Managed on the machine by duckflight-catalog-access."}' > /tmp/newrole
+      call "create role $ROLE" -X POST "$LK/management/v1/role" -d @/tmp/newrole
+      echo "created role $ROLE"
+      changes=$((changes + 1))
+      find_role
+      [ -s /tmp/role ] || { echo "role $ROLE doesn't exist and couldn't be made" >&2; exit 1; }
+    fi
+    role=$(cat /tmp/role)
+
+    # The role on the warehouse: exactly WANT. Ownership and grant rights are
+    # not this job's business and are left alone.
+    grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
+    call "read the warehouse's grants" "$grants"
+    jq --arg role "$role" --argjson want "$WANT" '
+      [.assignments[] | select(.role == $role) | .type] as $have
+      | ($have - ["ownership", "pass_grants", "manage_grants"]) as $managed
+      | {writes: [($want - $have)[] | {type: ., role: $role}],
+         deletes: [($managed - $want)[] | {type: ., role: $role}]}' /tmp/answer > /tmp/change
+    change "warehouse $WAREHOUSE, role $ROLE" "$grants" /tmp/change
+
+    # Its members: exactly DuckFlight. Whoever else is a member writes where
+    # the editor writes.
+    members="$LK/management/v1/permissions/role/$role/assignments"
+    call "read the members of role $ROLE" "$members"
+    jq --arg id "$PRINCIPAL" '
+      [.assignments[] | select(.type == "assignee")] as $now
+      | {writes: (if any($now[]; .user == $id) then [] else [{type: "assignee", user: $id}] end),
+         deletes: [$now[] | select(.user != $id)]}' /tmp/answer > /tmp/change
+    change "role $ROLE" "$members" /tmp/change
+
+    if [ "$changes" -eq 0 ]; then
+      echo "unchanged: $PRINCIPAL writes in warehouse $WAREHOUSE through role $ROLE"
+    fi
