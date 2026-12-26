@@ -14,9 +14,10 @@ principal: oidc~admin/duckflight
 readerPrincipal: oidc~admin/duckflight-readonly
 # The Lakekeeper role that holds the writes, and its grants on the warehouse.
 role: sql-editor
-# Every 5 minutes. On a new machine the warehouse is created after the first
-# sync, and with agent access on DuckFlight 0.6.1 does not start until the
-# read-only engine's client may read: its catalog ATTACH fails, and so does the
-# whole server, the editor included. A restored catalog or a removed grant
-# does the same. A run with nothing to change is one token and a few reads.
-schedule: "*/5 * * * *"
+# Hourly. On a new machine the warehouse is created after the first sync, so
+# the grants come within the hour after it exists; until then the editor's
+# writes answer 403 and agent SQL answers UNAVAILABLE (DuckFlight 0.6.2 keeps
+# the editor serving and retries the read-only engine by itself). A restored
+# catalog or a removed grant is put right the same way. Run it at once with
+# `kubectl -n fairtier-system create job --from=cronjob/duckflight-catalog-access grant-now`.
+schedule: "17 * * * *"
