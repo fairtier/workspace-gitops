@@ -413,7 +413,10 @@ baseDomain: "fairtier.com"
 # workflow files; unknown keys and old forms (id:, name:, trigger/step ids,
 # connection by display name) refused; expected_version required on 13 RPCs
 # (console >= 0.30.0). No migration: rollback to 0.64.x is the image alone.
-image: ghcr.io/fairtier/workspace-api:0.65.0
+# 0.66.0: pipelines.connection_id is the source of truth; still writes the
+# credentials' oauth.connection_id copy, so this commit is the rollback target
+# for 0.67.x (0.67 -> <=0.65 directly would detach Google pipelines).
+image: ghcr.io/fairtier/workspace-api:0.66.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
