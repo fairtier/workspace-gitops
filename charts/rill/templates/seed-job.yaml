@@ -2,7 +2,8 @@
 {{- fail "gitUser.username must be a plain Gitea user name" }}
 {{- end }}
 {{- /* The other services' Gitea users (dlt gitBot, workspace-api gitUser):
-       sharing one would merge their access. */}}
+       sharing one would merge their access. Only their default names are
+       listed: a renamed one isn't caught here. */}}
 {{- if has .Values.gitUser.username (list "fairtier-admin" "fairtier-dlt-worker" "fairtier-workspace-api") }}
 {{- fail "gitUser.username must not be the Gitea admin's or another service's Gitea user" }}
 {{- end }}
@@ -416,14 +417,41 @@ spec:
               # the environment, kubectl from a file. The admin's old token is
               # revoked after the pods have restarted with these
               # (gitea-admin-tokens-job.yaml).
-              restart_pods=""
+              #
+              # A token replaced because Gitea no longer had it (a restore, a
+              # Gitea database emptied in place) or because its Secret was
+              # deleted reaches a sidecar only when its pod starts, and nothing
+              # in its template changed, so the pod is deleted right after its
+              # Secret changes: a later failure in this Job, and the retry that
+              # then finds the Secret matching, must not leave it on the dead
+              # token. Not after the move from the admin's token: the
+              # fairtier.com/gitea-user annotation (and, for the viewer, its new
+              # Secret) restarts them then, and the admin's token works until
+              # they have.
+              restart_pod() {
+                if out=$(kubectl delete pod "$1" --wait=false 2>&1); then
+                  echo "$1 restarted onto the new token"
+                elif echo "$out" | grep -qi notfound; then
+                  echo "no $1 running"
+                else
+                  echo "restart $1: $out" >&2; exit 1
+                fi
+              }
               ensure_token() {
-                local secret=$1 name=$2 scope=$3 pod=$4 exists user last8 code
+                local secret=$1 name=$2 scope=$3 pod=$4 exists user last8 code restart=false
                 if secret_absent "$secret"; then
                   exists=false
-                  # A deleted Secret: the bot's token of this name, deleted
-                  # below, may be the one a running pod holds.
-                  restart_pods="$restart_pods $pod"
+                  # A deleted Secret: if the bot has a token of this name, it
+                  # may be the one a running pod holds, and it is deleted
+                  # below. No such token (a new machine, or the viewer's first
+                  # own token) means no pod holds one.
+                  code=$(curl -s -o /tmp/tokens.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
+                    "$GITEA/api/v1/users/$BOT/tokens?limit=50")
+                  [ "$code" = 200 ] || { echo "listing $BOT's tokens answered $code" >&2; exit 1; }
+                  if jq -e --arg n "$name" '.[] | select(.name == $n)' /tmp/tokens.json >/dev/null; then
+                    restart=true
+                  fi
+                  rm -f /tmp/tokens.json
                 else
                   exists=true
                   user=$(kubectl get secret "$secret" -o jsonpath='{.data.username}' | base64 -d)
@@ -440,7 +468,7 @@ spec:
                     fi
                     rm -f /tmp/tokens.json
                     echo "$secret: Gitea doesn't list its token as $BOT's $name: minting a new one"
-                    restart_pods="$restart_pods $pod"
+                    restart=true
                   else
                     echo "$secret holds a token of ${user:-nobody}: moving it to $BOT"
                   fi
@@ -468,6 +496,7 @@ spec:
                 fi
                 rm -f /tmp/token
                 echo "$secret: new token of $BOT"
+                if [ "$restart" = true ]; then restart_pod "$pod"; fi
               }
 
               # The editor's sidecar pulls and pushes; the viewer's only pulls,
@@ -475,27 +504,10 @@ spec:
               ensure_token rill-git rill-sidecar write:repository rill-0
               ensure_token rill-viewer-git rill-viewer read:repository rill-viewer-0
 
-              # A token replaced because Gitea no longer had it (a restore, a
-              # Gitea database emptied in place) or because its Secret was
-              # deleted reaches a sidecar only when its pod starts, and nothing
-              # in its template changed. Not after the move from the admin's
-              # token: the fairtier.com/gitea-user annotation (and, for the
-              # viewer, its new Secret) restarts them then, and the admin's
-              # token works until they have.
-              for pod in $restart_pods; do
-                if out=$(kubectl delete pod "$pod" --wait=false 2>&1); then
-                  echo "$pod restarted onto the new token"
-                elif echo "$out" | grep -qi notfound; then
-                  echo "no $pod running"
-                else
-                  echo "restart $pod: $out" >&2; exit 1
-                fi
-              done
-
               # Step 4 (the platform-editor token, Secret platform-git) moved to
               # the workspace-api chart (templates/gitea-user-job.yaml), the app
               # that uses it: its user is a collaborator on repos the dlt seed
-              # makes, which exist by the time that app syncs.
+              # makes too; that Job retries until they exist.
 
               # --- 5. Snapshot-sidecar bearer: mint ----------------------
               # Gates the published rill-snapshot endpoint

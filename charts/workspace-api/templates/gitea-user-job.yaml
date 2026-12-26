@@ -8,7 +8,8 @@
 {{- fail "gitUser.username must be a plain Gitea user name" }}
 {{- end }}
 {{- /* The other services' Gitea users (dlt gitBot, rill gitUser): sharing one
-       would merge their access. */}}
+       would merge their access. Only their default
+       names are listed: a renamed one isn't caught here. */}}
 {{- if has .Values.gitUser.username (list "fairtier-admin" "fairtier-dlt-worker" "fairtier-rill") }}
 {{- fail "gitUser.username must not be the Gitea admin's or another service's Gitea user" }}
 {{- end }}

@@ -627,8 +627,10 @@ working until then; a PostSync hook in each app
 revokes the admin's `rill-sidecar` and `platform-editor` once the app is
 Healthy, and only when the Secrets already hold the user's tokens. When a Job
 has to replace a user token the workload already holds (Gitea refused it, or
-its Secret was deleted), it deletes the `rill-0` and `rill-viewer-0` pods, or
-restarts the `workspace-api` Deployment. Check with the query in
+its Secret was deleted), it deletes the pod that reads it (`rill-0` or
+`rill-viewer-0`) or restarts the `workspace-api` Deployment, right after that
+Secret changes, so a later failure in the Job and its retry can't leave a
+pod on the dead token. Check with the query in
 [the worker's section](#worker-gitea-user). A restore carries both users'
 tokens over like the worker's ([RESTORE.md](./RESTORE.md) step 4); a backup
 from before the users existed gets them back from a sync of `rill` and then
@@ -638,7 +640,8 @@ the backup brought back.
 **Rolling back** (an earlier commit): the earlier rill seed keeps whatever
 token `rill-git` and `platform-git` hold, so the sidecars (both on `rill-git`
 again) and the API stay on the users' tokens, which keep working; nothing
-needs the admin's back. `rill-viewer-git` stays unused. The
+needs the admin's back. `rill-viewer-git` and its Gitea token `rill-viewer`
+stay valid and unused; the next upgrade picks them up again. The
 users and their collaborations stay. An earlier seed that finds `platform-git`
 deleted mints the admin's token again, as it did before.
 
