@@ -427,25 +427,39 @@ dlt app and then a restart of the worker (it reads the password when it
 starts).
 
 <a id="service-database-roles"></a>
-#### Gitea's and workspace-api's database roles
+#### The services' database roles
 
-Gitea and workspace-api connect to the box's Postgres as roles of their own,
-not as the superuser. Each owns its database and every object in it, and
-nothing else:
+Casdoor, OpenFGA, Lakekeeper, Gitea and workspace-api connect to the box's
+Postgres as roles of their own, not as the superuser. Each owns its database
+and every object in it, and nothing else:
 
 | Role | Owns | Secret | Made by | Lever |
 |---|---|---|---|---|
+| `casdoor` | database `casdoor` | `casdoor-db` | [casdoor/templates/db-role.yaml](./charts/casdoor/templates/db-role.yaml) | `database.user` in [casdoor/values.yaml](./charts/casdoor/values.yaml) |
+| `openfga` | database `openfga` | `openfga-db` | [openfga/db-role.yaml](./charts/openfga/db-role.yaml) | none: the app is kustomize; pin an earlier commit |
+| `lakekeeper` | database `lakekeeper` | `lakekeeper-db` | [lakekeeper/db-role](./charts/lakekeeper/db-role/templates/db-role.yaml), a third source of the `lakekeeper` app | `externalDatabase` in [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml) |
 | `gitea` | database `gitea` | `gitea-db` | [gitea/templates/db-role.yaml](./charts/gitea/templates/db-role.yaml) | `database.user` in [gitea/values.yaml](./charts/gitea/values.yaml) |
 | `workspace_api` | database `workspace_api` | `workspace-api-db` | [workspace-api/templates/db-role.yaml](./charts/workspace-api/templates/db-role.yaml) | `postgres.user` in [workspace-api/values.yaml](./charts/workspace-api/values.yaml) |
 
-Owning the schema is all either needs: both migrate their own tables at
-startup (`gitea migrate` in gitea-init, the API binary before it serves), and
-neither uses an extension or anything else only a superuser may do. Both are
-plain login roles: no `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION` or
-`BYPASSRLS`. `CONNECT` and `TEMP` on the two databases are revoked from
-`PUBLIC`, so no other role can connect to them; the worker's role keeps its
-explicit `CONNECT` on `workspace_api` ([above](#worker-database-role)), and
-the superuser needs none.
+Owning the schema is all each needs: each makes and migrates its own tables
+(Casdoor's xorm sync at startup, `openfga migrate` and Lakekeeper's migration
+Job as Sync hooks, `gitea migrate` in gitea-init, the API binary before it
+serves). Lakekeeper's migrations create five extensions (`uuid-ossp`,
+`pgcrypto`, `pg_trgm`, `btree_gin`, `btree_gist`); all are trusted ones, which
+the owner of a database may create, so a new machine needs the superuser for
+none of it. On an upgraded machine they stay the superuser's, which changes
+nothing. Casdoor's record guard (below the contract table) installs its
+triggers as `casdoor` too. All five are plain login roles: no `SUPERUSER`,
+`CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`. `CONNECT` and `TEMP`
+on their databases are revoked from `PUBLIC`, so no other role can connect to
+them; the worker's role keeps its explicit `CONNECT` on `workspace_api`
+([above](#worker-database-role)), and the superuser needs none.
+
+How each gets its password: Gitea, the API and Lakekeeper read the Secret's
+`password` as such; OpenFGA as `OPENFGA_DATASTORE_PASSWORD` next to a URI
+without credentials; Casdoor, which takes one DSN, as `CASDOOR_DB_PASSWORD`,
+which Kubernetes puts into `dataSourceName` (the password is 40 letters and
+digits, so it needs no quoting there).
 
 Who makes them: a Sync hook in each app, before the workload that connects,
 does what the worker's hook does. It creates the Secret with a random
@@ -461,22 +475,32 @@ database itself is still made by the postgres app (ensure-databases); on a
 new machine the hook retries until it exists.
 
 **Upgrading a machine in place** loses nothing and needs no step by hand.
-The hook runs while Gitea and the API still connect as the superuser, which
-may use a table whoever owns it, so they keep working while ownership moves;
+The hook runs while the service still connects as the superuser, which
+may use a table whoever owns it, so it keeps working while ownership moves;
 each `ALTER ... OWNER` is its own statement, with a 5 s `lock_timeout`, so a
-running query waits at most for one table. Then gitea-init, Gitea and the API
-start as the new roles. Measured on a copy of a box's database (Gitea 1.27.3
+running query waits at most for one table. Then the workloads start as the new
+roles: gitea-init and Gitea, the API, Casdoor (then its record guard, wave 1),
+OpenFGA's migration and Deployment, and Lakekeeper's migration Job and catalog,
+which follow the hook in their own apps' waves. Measured on a copy of a box's database (Gitea 1.27.3
 with its 116 tables, workspace-api's 22): 6 to 7 s per hook, pod start
-included, Gitea answering throughout the ownership move. What the workspace
-sees is what any release that changes the two does: Gitea and the API restart
-once (Gitea was away for 14 s in the test). Two hook pods of 32Mi request,
+included, Gitea answering throughout the ownership move. Casdoor, OpenFGA and
+Lakekeeper were tested the same way on a copy of a box's state, with their
+pinned images (Casdoor 4.29.0, OpenFGA v1.23.0, Lakekeeper v0.12.4): about
+1.5 s per hook, after which each migrated, started, served sign-ins and writes
+(Casdoor's record guard masking them) as its role, and a new machine where the
+roles exist before any table did the same. What the workspace sees is what any
+release that changes these does: each restarts once. Two hook pods of 32Mi request,
 one after the other, are the memory it costs. The superuser's grants to the
 worker's role on `workspace_api` survive the owner change: Postgres rewrites
 them as the new owner's.
 
-**Rolling back** is `user: postgres` in either chart, or pinning an earlier
-commit: the app connects as the superuser again, which still reads, writes
-and migrates every table whoever owns it, and the hook is not rendered. The
+**Rolling back** is the lever in the table, or pinning an earlier commit:
+the app connects as the superuser again, which still reads, writes and
+migrates every table whoever owns it. In the Gitea, API and Casdoor charts the
+hook is then not rendered; Lakekeeper's keeps running, which is harmless for
+the same reason. Casdoor, OpenFGA and Lakekeeper go back to the DSNs cloud-init
+wrote ([the contract](#cloud-init-secretconfig-contract-fairtier-system)),
+which is why the rotation below updates those too. The
 role and its Secret stay and are reused on the way forward; a table a
 migration made as the superuser in the meantime is handed over by the next
 sync with the role.
@@ -488,25 +512,77 @@ unqualified call and run it as the superuser, which turns the role into the
 superuser. So every superuser session in these databases pins
 `search_path = pg_catalog, pg_temp`: `owner.sql` and the worker's
 `grants.sql` set it first, and the hooks set it for all their sessions
-(`PGOPTIONS`). Anything new that runs as the superuser in `gitea` or
-`workspace_api` has to do the same, or switch to the owner (`SET ROLE`) as
-[RESTORE.md](./RESTORE.md) steps 4 and 5 do.
+(`PGOPTIONS`), the postgres app's ensure-databases hook too (it reindexes in
+`lakekeeper`). Casdoor's record guard signs in as the superuser but runs as
+`casdoor` (`PGOPTIONS=-c role=casdoor`). Anything new that runs as the
+superuser in one of the five databases has to do one or the other, as
+[RESTORE.md](./RESTORE.md) does: step 3 loads each backup as its owner,
+steps 4 and 5 `SET ROLE`.
 
 Still the superuser: the hooks that make roles and databases, the nightly
 backup (it dumps every database, a customer's own ones included),
-[RESTORE.md](./RESTORE.md), the postgres exporter (over localhost, in the
-Postgres pod), Casdoor, OpenFGA and Lakekeeper (their DSNs come from
-cloud-init, see [the contract](#cloud-init-secretconfig-contract-fairtier-system)),
-and the standalone `workspace` database (charts/workspace-db), which a box on
-the local plane doesn't use.
+[RESTORE.md](./RESTORE.md) (it creates the databases, then loads each as its
+owner), the postgres exporter (over localhost, in the Postgres pod, where
+Postgres trusts it without the password), and the standalone `workspace`
+database (charts/workspace-db), which a box on the local plane doesn't use.
+No service that runs all the time signs in as the superuser.
 
 The roles live in PostgreSQL's globals, which the nightly dump doesn't hold,
-but a restore runs on a new machine whose first sync made them. A database
-loaded from a dump belongs to the superuser, whatever its tables do, so
-[RESTORE.md](./RESTORE.md) step 3 runs `owner.sql` again after the load.
+but a restore runs on a new machine whose first sync made them.
+[RESTORE.md](./RESTORE.md) step 3 makes each restored database owned by the
+role and loads the dump as that role, without the dump's `OWNER TO` lines, so
+a backup from before the roles existed loads the same way, and runs
+`owner.sql` afterwards as a check.
 Anything else that empties PostgreSQL in place, or a deleted Secret, needs a
-sync of the app and a restart of Gitea or the API (they read the password
-when they start; a sync that changes nothing else doesn't restart them).
+sync of the app and a restart of its workload (each reads the password when
+it starts; a sync that changes nothing else doesn't restart it).
+
+<a id="superuser-rotation"></a>
+**Rotating the superuser's password.** Cloud-init wrote the box superuser's
+password into the machine's `user_data` (kept by the cloud provider for the
+machine's life), into four Secrets, and Gitea's `app.ini` held it until Gitea had
+a role of its own, so the nightly `gitea_config` archives of up to 90 days
+before that carry it too. None of those can be taken back; a new password makes
+them worthless. Do it once on every machine whose services all run on their own
+roles (the five above and the [worker's](#worker-database-role)), as `root` on the
+machine:
+
+```bash
+set -euo pipefail
+kf() { kubectl -n fairtier-system "$@"; }
+# 1. Nothing that runs all the time may still sign in as the superuser over the
+#    network. Postgres trusts localhost, so the exporter needs no password.
+#    Anything listed here would lose its connection at its next reconnect; a
+#    hook or backup Job that happens to run is fine.
+kf exec postgresql-0 -c postgresql -- psql -U postgres -tAc "SELECT application_name, client_addr
+  FROM pg_stat_activity WHERE usename = 'postgres' AND backend_type = 'client backend'
+  AND client_addr IS NOT NULL AND client_addr NOT IN ('127.0.0.1', '::1')"
+# 2. The new password, made here and never printed or passed as an argument.
+pw=$(dd if=/dev/urandom bs=1024 count=1 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 40)
+[ ${#pw} -eq 40 ]
+printf '%s\n' "$pw" | kf exec -i postgresql-0 -c postgresql -- sh -c 'read -r pw; export pw
+  printf "%s\n" "\\getenv pw pw" "ALTER ROLE postgres PASSWORD :'"'"'pw'"'"';" | psql -X -q -U postgres -v ON_ERROR_STOP=1 -f -'
+# 3. Every Secret that holds it: the one the hooks and the backup read, and the
+#    three DSNs cloud-init wrote, which an earlier commit (a rollback) uses.
+get() { kf get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
+# The values have no quote or backslash (letters, digits and the DSNs' own
+# characters), so printf, a shell builtin, can write the JSON.
+put() { v=$(cat); printf '{"stringData":{"%s":"%s"}}' "$2" "$v" | kf patch secret "$1" --type merge --patch-file /dev/stdin; }
+printf '%s' "$pw" | put postgres-credentials postgres-password
+printf '%s' "$pw" | put lakekeeper-postgres postgres-password
+get casdoor-conf dataSourceName | P=$pw awk '{ sub(/password=[^ ]*/, "password=" ENVIRON["P"]) } 1' | put casdoor-conf dataSourceName
+get openfga-postgres datastore-uri | P=$pw awk '{ sub(/^postgres:\/\/postgres:[^@]*@/, "postgres://postgres:" ENVIRON["P"] "@") } 1' | put openfga-postgres datastore-uri
+unset pw
+# 4. Check: a backup signs in over the network with the Secret, and dumps everything.
+kf create job --from=cronjob/box-backup backup-after-rotation
+kf wait --for=condition=complete job/backup-after-rotation --timeout=900s
+```
+
+Step 1 must print nothing. Step 4 must end with `condition met`; if it doesn't, its log says
+which sign-in failed. The password the cloud provider and the platform's
+Terraform state still hold is the old one, so they no longer open the box's
+Postgres; nothing central signs in with it. A later restore needs nothing: the
+new machine has its own.
 
 <a id="worker-gitea-user"></a>
 #### The worker's Gitea user
@@ -896,9 +972,9 @@ derived from it:
 | Object                                                                                                                                                                   | Keys                                                                                                                                                                                                                                                 | Consumed by                                                                                    |
 |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
 | Secret `postgres-credentials`                                                                                                                                            | `postgres-password` (superuser)                                                                                                                                                                                                                      | [postgres/statefulset.yaml](./charts/postgres/statefulset.yaml)                                       |
-| Secret `casdoor-conf`                                                                                                                                                    | `dataSourceName` (full beego DSN incl. password, `dbname=casdoor`)                                                                                                                                                                                   | [casdoor deployment](./charts/casdoor/templates/deployment.yaml) (env override of `app.conf`)         |
-| Secret `openfga-postgres`                                                                                                                                                | `datastore-uri` (postgres URI incl. password, db `openfga`)                                                                                                                                                                                          | [openfga](./charts/openfga/)                                                                          |
-| Secret `lakekeeper-postgres`                                                                                                                                             | `postgres-user`, `postgres-password`                                                                                                                                                                                                                 | [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml)                                             |
+| Secret `casdoor-conf`                                                                                                                                                    | `dataSourceName` (full beego DSN incl. password, `dbname=casdoor`)                                                                                                                                                                                   | only the rollback lever and earlier commits ([service roles](#service-database-roles))           |
+| Secret `openfga-postgres`                                                                                                                                                | `datastore-uri` (postgres URI incl. password, db `openfga`)                                                                                                                                                                                          | only earlier commits ([service roles](#service-database-roles))                                      |
+| Secret `lakekeeper-postgres`                                                                                                                                             | `postgres-user`, `postgres-password`                                                                                                                                                                                                                 | only the rollback lever and earlier commits ([service roles](#service-database-roles))           |
 | Secret `lakekeeper-secrets`                                                                                                                                              | `encryption-key`                                                                                                                                                                                                                                     | [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml)                                             |
 | Secret `lakekeeper-oidc`                                                                                                                                                 | `client-id`, `client-secret` — **the** centrally-known Casdoor client: the worker authenticates to Lakekeeper with it, the Console shows it to the customer, and the [dbt grant job](#dbts-access-to-the-catalog) uses it when that is on                                                                                          | [casdoor seed Job](./charts/casdoor/templates/seed-job.yaml) (seeds the matching Casdoor application) |
 | Secret `duckflight-auth-secrets`                                                                                                                                         | `auth-tokens`, `auth-users`, `basic-username`, `basic-password` (token surfaced in the Console)                                                                                                                                                      | [duckflight/values.yaml](./charts/duckflight/values.yaml)                                             |
@@ -978,11 +1054,10 @@ Databases `casdoor`, `openfga`, `lakekeeper`, `gitea` are converged on
 every sync by the idempotent
 [postgres/ensure-databases-job.yaml](./charts/postgres/ensure-databases-job.yaml)
 (day-2 safe — adding a database reaches existing boxes on their next pin
-move); the DSNs above may use the `postgres` superuser (MVP) or
-per-service users — that choice lives in cloud-init, not here. The dlt worker,
-Gitea and workspace-api are the exception: their roles are made on the box,
-by their own charts ([The worker's database role](#worker-database-role),
-[Gitea's and workspace-api's](#service-database-roles)). The same hook
+move). The DSNs above are the superuser's, and since the services have roles
+of their own ([The worker's database role](#worker-database-role),
+[the services'](#service-database-roles)), made on the box by their own charts,
+nothing reads them but an earlier commit after a rollback. The same hook
 reindexes the `gist_trgm_ops` GiST indexes in the `lakekeeper` database on
 every sync, as PostgreSQL 17.12 asks (`reindex-trgm.sql` in
 [postgres/databases-configmap.yaml](./charts/postgres/databases-configmap.yaml)),

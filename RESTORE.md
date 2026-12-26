@@ -176,11 +176,38 @@ step 8 removes them.
 Loading a dump into the database that is already there doesn't work. Its tables
 exist, so the old rows are refused, and `psql` still reports success.
 
+Each database is loaded as the role that owns it on the new machine, not as the
+superuser: Casdoor, OpenFGA, Lakekeeper, Gitea and workspace-api each have one
+([ARCHITECTURE.md](./ARCHITECTURE.md#service-database-roles)). A function, default
+or check that a service put into its database on the old machine then runs with
+that service's rights while it loads, not with the superuser's. The dump's
+`ALTER ... OWNER TO` lines are left out, so everything the load makes belongs to
+the role, also from a backup taken before the roles existed. This file does
+that; put it in place first:
+
+```bash
+kf exec -i restore -c pg -- sh -c 'cat > /work/as-owner.awk' <<'AWK'
+# The dump without its ALTER ... OWNER TO lines; the data of a COPY stays as it is.
+/^COPY .* FROM stdin;$/ { copy = 1 }
+copy { print; if ($0 == "\\.") copy = 0; next }
+/^ALTER [A-Z ]+ .* OWNER TO [^ ]+;$/ { next }
+{ print }
+AWK
+```
+
 ```bash
 pg 'cd /work
 for d in casdoor openfga lakekeeper gitea workspace workspace_api; do
-  psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS ${d}_restore" -c "CREATE DATABASE ${d}_restore TEMPLATE template0"
-  psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${d}_restore -o /dev/null -f postgres/$d/*.sql
+  owner=$(psql -X -d postgres -tAc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = \$\$$d\$\$")
+  [ -n "$owner" ] || { echo "this machine has no database $d"; exit 1; }
+  psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS ${d}_restore" -c "CREATE DATABASE ${d}_restore OWNER $owner TEMPLATE template0"
+  if [ "$owner" = postgres ]; then
+    psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${d}_restore -o /dev/null -f postgres/$d/*.sql
+  else
+    psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "REVOKE ALL ON DATABASE ${d}_restore FROM PUBLIC"
+    awk -f as-owner.awk postgres/$d/*.sql \
+      | PGOPTIONS="-c role=$owner" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${d}_restore -o /dev/null -f -
+  fi
   echo "== $d: rows per table"
   printf "%s\n" "SET search_path = pg_catalog, pg_temp;" "SELECT format(\$\$SELECT %L, count(*) FROM %I.%I\$\$, tablename, schemaname, tablename) FROM pg_tables
     WHERE schemaname NOT IN (\$\$pg_catalog\$\$, \$\$information_schema\$\$) ORDER BY 1 \gexec" \
@@ -194,6 +221,12 @@ echo loaded'
 
 It must end with `loaded`. If it stops before that, the databases still have their
 old names and nothing is lost: remove the cause and run the block again.
+
+A `permission denied` with a `PL/pgSQL function` or `CONTEXT` line under it means
+that a function in the backup tried something its role may not do, such as
+changing another role. The services' own databases contain nothing like that,
+so the backup may have been tampered with. Don't load that database as the
+superuser to get past it; find out what the function is first.
 
 One message means the opposite: `database "casdoor_new" already exists`. Step 3
 has **already worked**, and you ran it a second time. Nothing was changed. If it
@@ -259,13 +292,13 @@ backup that has the grants on a machine without the role stops step 3 at
 `role "dlt_worker" does not exist`: make it with the block above, then run
 step 3 again.
 
-**Gitea's and workspace-api's roles.** Gitea and workspace-api connect as roles
-of their own, which the new machine made on its first sync, and each owns its
-database. A database loaded here belongs to the superuser, and in a backup
-from before those roles existed so do its tables. Give them back:
+**The services' roles.** Casdoor, OpenFGA, Lakekeeper, Gitea and workspace-api
+connect as roles of their own, which the new machine made on its first sync, and
+each owns its database. The load above made everything as that role already.
+This checks it and does the rest of what each role's hook does on a sync:
 
 ```bash
-for d in gitea:gitea-db-role workspace_api:workspace-api-db-role; do
+for d in casdoor:casdoor-db-role openfga:openfga-db-role lakekeeper:lakekeeper-db-role gitea:gitea-db-role workspace_api:workspace-api-db-role; do
   kf get configmap "${d#*:}" -o jsonpath='{.data.owner\.sql}' \
     | kf exec -i restore -c pg -- psql -X -q -v ON_ERROR_STOP=1 -d "${d%%:*}" -f -
 done
@@ -284,7 +317,9 @@ services' own accounts only. People and their service accounts aren't touched.
 ```bash
 pg 'q() { psql -X -q -v ON_ERROR_STOP=1 -tA -d "$1"; }
 # the applications the services sign in with, and the two admin users
-q casdoor_new <<"SQL" > /work/casdoor.sql
+# As the casdoor role, like the gitea part below.
+{ echo "SET ROLE casdoor;"; q casdoor_new <<"SQL"; } > /work/casdoor.sql
+SET ROLE casdoor;
 SELECT format($$UPDATE application SET client_id=%L, client_secret=%L WHERE owner=%L AND name=%L;$$, client_id, client_secret, owner, name)
   FROM application WHERE name IN ($$web$$, $$lakekeeper$$, $$duckflight$$, $$dlt-worker$$, $$rill-iceberg$$, $$rill$$, $$gitea$$, $$console$$);
 SELECT format($$UPDATE provider SET client_id=%L, client_secret=%L WHERE owner=%L AND name=%L;$$, client_id, client_secret, owner, name)

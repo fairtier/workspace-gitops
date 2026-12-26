@@ -15,7 +15,9 @@
 #   - no HTTPRoute; ingress lives in charts/lakekeeper/ingress/
 #
 # Secrets (fairtier-system, existingSecret pattern — nothing in git):
-#   lakekeeper-postgres:  postgres-user, postgres-password (cloud-init)
+#   lakekeeper-db:        password of the catalog's own Postgres role
+#                         (generated ON THE BOX by the lakekeeper-db-role
+#                         Job, charts/lakekeeper/db-role)
 #   lakekeeper-secrets:   encryption-key (cloud-init)
 #   lakekeeper-audiences: LAKEKEEPER__OPENID_AUDIENCE (comma-separated
 #                         client IDs of the seeded Casdoor applications —
@@ -36,10 +38,19 @@ externalDatabase:
   host_write: postgresql.fairtier-system.svc.cluster.local
   port: 5432
   database: lakekeeper
-  userSecret: lakekeeper-postgres
-  userSecretKey: postgres-user
-  passwordSecret: lakekeeper-postgres
-  passwordSecretKey: postgres-password
+  # The catalog's own role (ARCHITECTURE.md#service-database-roles), made
+  # with its Secret by the Sync hook in charts/lakekeeper/db-role before the
+  # migration Job and the catalog roll; `user` must match database.user
+  # there. Rolling back is the four lines that were here before:
+  #   userSecret: lakekeeper-postgres, userSecretKey: postgres-user,
+  #   passwordSecret: lakekeeper-postgres, passwordSecretKey: postgres-password
+  # (the superuser, from cloud-init). The superuser still reads, writes and
+  # migrates every table whoever owns it; the role and its Secret stay and
+  # are reused on the way forward.
+  user: lakekeeper
+  userSecret: ""
+  passwordSecret: lakekeeper-db
+  passwordSecretKey: password
 
 secretBackend:
   type: postgres

@@ -22,7 +22,9 @@ rules:
   # only ever creates openfga-auth.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["openfga-auth"]
+    # openfga-db: the database password, made by the openfga-db-role Job
+    # (db-role.yaml), which runs as this account.
+    resourceNames: ["openfga-auth", "openfga-db"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]

@@ -54,6 +54,13 @@ spec:
               set -eu
               PGHOST=postgresql.fairtier-system.svc.cluster.local
               export PGHOST
+              # Only the catalog for every session: the lakekeeper database
+              # belongs to Lakekeeper's own role, which may put functions and
+              # operators in its schema public, and a superuser session
+              # there must not resolve to one of them
+              # (ARCHITECTURE.md#service-database-roles).
+              PGOPTIONS='-c search_path=pg_catalog,pg_temp'
+              export PGOPTIONS
               psql -U postgres -v ON_ERROR_STOP=1 -f /config/ensure-databases.sql
               # GiST gist_trgm_ops indexes in Lakekeeper's database (see
               # reindex-trgm.sql in databases-configmap.yaml). Skipped where no

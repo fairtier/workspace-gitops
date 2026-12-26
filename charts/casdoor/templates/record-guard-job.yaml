@@ -30,9 +30,10 @@ spec:
           command:
             - psql
             - --no-psqlrc
-            - --host=postgresql.fairtier-system.svc.cluster.local
+            - --host={{ .Values.database.host }}
+            - --port={{ .Values.database.port }}
             - --username=postgres
-            - --dbname=casdoor
+            - --dbname={{ .Values.database.name }}
             - --file=/config/record-guard.sql
           env:
             - name: PGPASSWORD
@@ -40,6 +41,14 @@ spec:
                 secretKeyRef:
                   name: postgres-credentials
                   key: postgres-password
+            {{- if ne .Values.database.user "postgres" }}
+            # As Casdoor's own role (db-role.yaml), which owns the database:
+            # a superuser session there could run a function the role put in
+            # its schema. The superuser only signs in; everything the guard
+            # does, and owns, is the role's.
+            - name: PGOPTIONS
+              value: "-c role={{ .Values.database.user }}"
+            {{- end }}
           volumeMounts:
             - name: sql
               mountPath: /config

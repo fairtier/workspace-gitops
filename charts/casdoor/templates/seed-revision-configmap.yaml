@@ -25,3 +25,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 data:
   seedSha: {{ include (print $.Template.BasePath "/seed-job.yaml") . | sha256sum | quote }}
+  # Same for the database role hook and the record guard's Job; their SQL is
+  # in diffed ConfigMaps already.
+  dbRoleSha: {{ include (print $.Template.BasePath "/db-role.yaml") . | sha256sum | quote }}
+  recordGuardJobSha: {{ include (print $.Template.BasePath "/record-guard-job.yaml") . | sha256sum | quote }}

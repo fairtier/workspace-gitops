@@ -37,14 +37,20 @@ spec:
           env:
             - name: OPENFGA_DATASTORE_ENGINE
               value: postgres
+            # OpenFGA's own role, made by the openfga-db-role Job
+            # (db-role.yaml) at wave -1; database "openfga" is created by the
+            # postgres ensure-databases Job. Same three as deployment.yaml.
+            # Rolling back is pinning an earlier commit, which reads the
+            # superuser's URI cloud-init wrote (Secret openfga-postgres).
             - name: OPENFGA_DATASTORE_URI
+              value: postgres://postgresql.fairtier-system.svc.cluster.local:5432/openfga?sslmode=disable
+            - name: OPENFGA_DATASTORE_USERNAME
+              value: openfga
+            - name: OPENFGA_DATASTORE_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  # Written by cloud-init (full postgres URI incl. password,
-                  # database "openfga" — created by the postgres
-                  # ensure-databases Job).
-                  name: openfga-postgres
-                  key: datastore-uri
+                  name: openfga-db
+                  key: password
           resources:
             requests:
               cpu: 50m

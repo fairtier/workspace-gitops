@@ -37,6 +37,13 @@ spec:
     - repoURL: "{{ .Values.repoURL }}"
       targetRevision: "{{ .Values.targetRevision }}"
       ref: values
+    # The catalog's own Postgres role: a Sync hook before the migration Job
+    # (ARCHITECTURE.md#service-database-roles).
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.targetRevision }}"
+      path: charts/lakekeeper/db-role
+      helm:
+        releaseName: lakekeeper-db-role
     - repoURL: "{{ .Values.repoURL }}"
       targetRevision: "{{ .Values.targetRevision }}"
       path: charts/lakekeeper/ingress
