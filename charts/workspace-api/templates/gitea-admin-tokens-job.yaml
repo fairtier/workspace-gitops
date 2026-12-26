@@ -27,7 +27,7 @@ spec:
         app: workspace-api-gitea-admin-tokens
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: workspace-api-gitea
+      serviceAccountName: workspace-api-gitea-admin-tokens
       containers:
         - name: revoke
           image: {{ .Values.seedImage }}

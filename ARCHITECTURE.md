@@ -475,7 +475,7 @@ and every object in it, and nothing else:
 | Role | Owns | Secret | Made by | Lever |
 |---|---|---|---|---|
 | `casdoor` | database `casdoor` | `casdoor-db` | [casdoor/templates/db-role.yaml](./charts/casdoor/templates/db-role.yaml) | `database.user` in [casdoor/values.yaml](./charts/casdoor/values.yaml) |
-| `openfga` | database `openfga` | `openfga-db` | [openfga/db-role.yaml](./charts/openfga/db-role.yaml) | none: the app is kustomize; pin an earlier commit |
+| `openfga` | database `openfga` | `openfga-db` | [openfga/db-role.yaml](./charts/openfga/db-role.yaml) | none: the app is kustomize, and a commit from before the role no longer runs ([why](#superuser-password)) |
 | `lakekeeper` | database `lakekeeper` | `lakekeeper-db` | [lakekeeper/db-role](./charts/lakekeeper/db-role/templates/db-role.yaml), a third source of the `lakekeeper` app | `externalDatabase` in [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml) |
 | `gitea` | database `gitea` | `gitea-db` | [gitea/templates/db-role.yaml](./charts/gitea/templates/db-role.yaml) | `database.user` in [gitea/values.yaml](./charts/gitea/values.yaml) |
 | `workspace_api` | database `workspace_api` | `workspace-api-db` | [workspace-api/templates/db-role.yaml](./charts/workspace-api/templates/db-role.yaml) | `postgres.user` in [workspace-api/values.yaml](./charts/workspace-api/values.yaml) |
@@ -533,13 +533,14 @@ one after the other, are the memory it costs. The superuser's grants to the
 worker's role on `workspace_api` survive the owner change: Postgres rewrites
 them as the new owner's.
 
-**Rolling back** is the lever in the table, or pinning an earlier commit:
-the app connects as the superuser again, which still reads, writes and
+**Rolling back** is the lever in the table: the app connects as the
+superuser again, with the password in Secret `postgres-credentials`
+([made on the box](#superuser-password)), which still reads, writes and
 migrates every table whoever owns it. In the Gitea, API and Casdoor charts the
 hook is then not rendered; Lakekeeper's keeps running, which is harmless for
-the same reason. Casdoor, OpenFGA and Lakekeeper go back to the DSNs cloud-init
-wrote ([the contract](#cloud-init-secretconfig-contract-fairtier-system)),
-which is why the rotation below updates those too. The
+the same reason. OpenFGA has no lever. Pinning a commit from before the roles
+is no way back: those read the superuser DSNs cloud-init once wrote, which
+the postgres app deletes. The
 role and its Secret stay and are reused on the way forward; a table a
 migration made as the superuser in the meantime is handed over by the next
 sync with the role.
@@ -588,16 +589,35 @@ Anything else that empties PostgreSQL in place, or a deleted Secret, needs a
 sync of the app and a restart of its workload (each reads the password when
 it starts; a sync that changes nothing else doesn't restart it).
 
+<a id="superuser-password"></a>
+**The superuser's password is made on the box.** A Sync hook of the postgres
+app ([superuser-job.yaml](./charts/postgres/superuser-job.yaml), script in
+[superuser-configmap.yaml](./charts/postgres/superuser-configmap.yaml)) makes
+Secret `postgres-credentials` when it is absent, before the StatefulSet that
+initialises Postgres with it, and keeps the password nowhere else: not in
+cloud-init, the machine's `user_data` or the platform's Terraform state. When
+the Secret is missing but the data volume `data-postgresql-0` exists, it
+stops instead, because that Postgres was initialised with a password a new
+one wouldn't match; put the Secret back, or set a password by hand (step 3
+below) and create the Secret with it. The same hook deletes the three
+superuser DSNs cloud-init wrote on machines created before this
+(`casdoor-conf`, `openfga-postgres`, `lakekeeper-postgres`): every service
+has its own role, and the rollback levers that remain (Casdoor's, Gitea's,
+workspace-api's, Lakekeeper's, the worker's) read `postgres-credentials`. A
+commit from before the service roles (workspace-gitops#109) no longer runs on
+a machine that has synced this.
+
 <a id="superuser-rotation"></a>
-**Rotating the superuser's password.** Cloud-init wrote the box superuser's
-password into the machine's `user_data` (kept by the cloud provider for the
-machine's life), into four Secrets, and Gitea's `app.ini` held it until Gitea had
-a role of its own, so the nightly `gitea_config` archives of up to 90 days
-before that carry it too. None of those can be taken back; a new password makes
-them worthless. Do it once on every machine whose services all run on their own
-roles (the five above and the [worker's](#worker-database-role)), as `root` on the
-machine. Paste the whole block: it runs in a shell of its own and stops at the
-first thing that is not right.
+**Rotating the superuser's password.** Machines created before the box made
+its own (above) got it from cloud-init: it is in the machine's `user_data`
+(kept by the cloud provider for the machine's life) and in the platform's
+Terraform state, and Gitea's `app.ini` held it until Gitea had a role of its
+own, so the nightly `gitea_config` archives of up to 90 days before that carry
+it too. None of those can be taken back; a new password makes them worthless.
+Do it once on each such machine whose services all run on their own roles (the
+five above and the [worker's](#worker-database-role)), as `root` on the
+machine; a machine created since needs none. Paste the whole block: it runs in
+a shell of its own and stops at the first thing that is not right.
 
 ```bash
 bash -euo pipefail <<'ROTATE'
@@ -620,15 +640,11 @@ pw=$(dd if=/dev/urandom bs=1024 count=1 2>/dev/null | tr -dc 'A-Za-z0-9' | head 
 [ ${#pw} -eq 40 ]
 printf '%s\n' "$pw" | kf exec -i postgresql-0 -c postgresql -- sh -c 'read -r pw; export pw
   printf "%s\n" "\\getenv pw pw" "ALTER ROLE postgres PASSWORD :'"'"'pw'"'"';" | psql -X -q -U postgres -v ON_ERROR_STOP=1 -f -'
-# 4. Every Secret that holds it: the one the hooks and the backup read, and the
-#    three DSNs cloud-init wrote, which an earlier commit (a rollback) uses. The
-#    values have no quote or backslash, so printf, a shell builtin, writes the JSON.
-get() { kf get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
+# 4. The Secret that holds it, which the hooks and the backup read (the three
+#    DSNs cloud-init also wrote are deleted by the postgres app's hook, above).
+#    The value has no quote or backslash, so printf, a shell builtin, writes the JSON.
 put() { v=$(cat); printf '{"stringData":{"%s":"%s"}}' "$2" "$v" | kf patch secret "$1" --type merge --patch-file /dev/stdin; }
 printf '%s' "$pw" | put postgres-credentials postgres-password
-printf '%s' "$pw" | put lakekeeper-postgres postgres-password
-get casdoor-conf dataSourceName | P=$pw awk '{ sub(/password=[^ ]*/, "password=" ENVIRON["P"]) } 1' | put casdoor-conf dataSourceName
-get openfga-postgres datastore-uri | P=$pw awk '{ sub(/^postgres:\/\/postgres:[^@]*@/, "postgres://postgres:" ENVIRON["P"] "@") } 1' | put openfga-postgres datastore-uri
 # 5. Check: a backup signs in over the network with the Secret and dumps everything.
 kf delete job backup-after-rotation --ignore-not-found
 kf create job --from=cronjob/box-backup backup-after-rotation
@@ -755,12 +771,18 @@ Renaming a user (`gitUser.username`) makes a new one and moves the tokens;
 the old user, its collaborations and its tokens stay valid until it is
 deleted by hand in Gitea.
 
-workspace-api's two Gitea hooks run as their own ServiceAccount,
-`workspace-api-gitea` ([gitea-user-rbac.yaml](./charts/workspace-api/templates/gitea-user-rbac.yaml)),
-the only account in the app that may read `gitea-secrets` (the Gitea admin's
-login) and `platform-git`. The seed and the database role Job
+workspace-api's two Gitea hooks run as accounts of their own
+([gitea-user-rbac.yaml](./charts/workspace-api/templates/gitea-user-rbac.yaml)),
+the only ones in the app that may read `gitea-secrets` (the Gitea admin's
+login) and `platform-git`: `workspace-api-gitea` for the user Job, which also
+writes `platform-git` and restarts the API, and
+`workspace-api-gitea-admin-tokens` for the PostSync revoke, which only reads
+those two. The seed and the database role Job
 ([above](#service-database-roles)) keep `workspace-api-seed`, which reads
-neither.
+neither. Likewise the worker's database role Job runs as `dlt-worker-db`
+([worker-db-rbac.yaml](./charts/dlt/templates/worker-db-rbac.yaml)), which
+reads only its own Secret, not as `dlt-seed`, which holds the Gitea admin's
+login and the worker's Gitea tokens.
 
 **Upgrading a machine in place:** each Job moves its Secret to the user's
 token before the workload is applied, and the pod templates'
@@ -1114,8 +1136,7 @@ the traefik Application does not prune, so a rollback leaves it in place.
 No secret is ever committed to git. The manifests reference these by fixed
 name; cloud-init must create them **before** the root app syncs. The set is
 deliberately minimal — **only credentials the platform must know centrally**
-(worker automation / Console display) plus the postgres superuser DSNs
-derived from it:
+(worker automation / Console display):
 
 > **This table is closed to new entries.** Everything here is bootstrap
 > identity — needed before anything on the box can run, therefore before
@@ -1127,10 +1148,6 @@ derived from it:
 
 | Object                                                                                                                                                                   | Keys                                                                                                                                                                                                                                                 | Consumed by                                                                                    |
 |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
-| Secret `postgres-credentials`                                                                                                                                            | `postgres-password` (superuser)                                                                                                                                                                                                                      | [postgres/statefulset.yaml](./charts/postgres/statefulset.yaml)                                       |
-| Secret `casdoor-conf`                                                                                                                                                    | `dataSourceName` (full beego DSN incl. password, `dbname=casdoor`)                                                                                                                                                                                   | only the rollback lever and earlier commits ([service roles](#service-database-roles))           |
-| Secret `openfga-postgres`                                                                                                                                                | `datastore-uri` (postgres URI incl. password, db `openfga`)                                                                                                                                                                                          | only earlier commits ([service roles](#service-database-roles))                                      |
-| Secret `lakekeeper-postgres`                                                                                                                                             | `postgres-user`, `postgres-password`                                                                                                                                                                                                                 | only the rollback lever and earlier commits ([service roles](#service-database-roles))           |
 | Secret `lakekeeper-secrets`                                                                                                                                              | `encryption-key`                                                                                                                                                                                                                                     | [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml)                                             |
 | Secret `lakekeeper-oidc`                                                                                                                                                 | `client-id`, `client-secret` — **the** centrally-known Casdoor client: the worker authenticates to Lakekeeper with it, the Console shows it to the customer, and the [dbt grant job](#dbts-access-to-the-catalog) uses it when that is on                                                                                          | [casdoor seed Job](./charts/casdoor/templates/seed-job.yaml) (seeds the matching Casdoor application) |
 | Secret `duckflight-auth-secrets`                                                                                                                                         | `auth-tokens`, `auth-users`, `basic-username`, `basic-password` (token surfaced in the Console)                                                                                                                                                      | [duckflight/values.yaml](./charts/duckflight/values.yaml)                                             |
@@ -1152,6 +1169,9 @@ provisioned before the amendment must receive it once by hand
 Everything else in `fairtier-system` is **generated on the box** by seed
 Jobs and never passes through Terraform:
 
+- [postgres superuser](./charts/postgres/superuser-job.yaml) —
+  `postgres-credentials`, the box superuser's password
+  ([above](#superuser-password))
 - [casdoor seed](./charts/casdoor/templates/seed-job.yaml) — `casdoor-init-data`,
   `casdoor-admin-credentials`, `casdoor-builtin-admin` (the password of
   Casdoor's own `built-in/admin` account: created before Casdoor first starts

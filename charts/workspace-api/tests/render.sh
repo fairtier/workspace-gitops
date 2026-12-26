@@ -47,7 +47,13 @@ expect "gitea user: admin's token revoked after" "$out" '"$GITEA/api/v1/users/$G
 gitea_rbac=$(helm template workspace-api "$chart" --show-only templates/gitea-user-rbac.yaml)
 seed_rbac=$(helm template workspace-api "$chart" --show-only templates/seed-rbac.yaml | grep -v "^ *#")
 expect "gitea user: hook runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/gitea-user-job.yaml)" "serviceAccountName: workspace-api-gitea"
-expect "gitea user: revoke hook runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/gitea-admin-tokens-job.yaml)" "serviceAccountName: workspace-api-gitea"
+expect "gitea user: revoke hook runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/gitea-admin-tokens-job.yaml)" "serviceAccountName: workspace-api-gitea-admin-tokens"
+revoke_role=$(helm template workspace-api "$chart" --show-only templates/gitea-user-rbac.yaml | python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d["kind"] == "Role" and d["metadata"]["name"] == "workspace-api-gitea-admin-tokens":
+        print(yaml.safe_dump(d["rules"]))')
+if [[ "$revoke_role" == $'- apiGroups:\n  - \'\'\n  resourceNames:\n  - gitea-secrets\n  - platform-git\n  resources:\n  - secrets\n  verbs:\n  - get' ]]; then ok "gitea user: revoke hook may only read two Secrets"; else bad "gitea user: revoke hook rules: $revoke_role"; fi
 expect "gitea user: db role Job stays on the seed account" "$(helm template workspace-api "$chart" --show-only templates/db-role.yaml)" "serviceAccountName: workspace-api-seed"
 expect "gitea user: its account reads the admin's login and platform-git" "$gitea_rbac" $'resourceNames: ["gitea-secrets", "platform-git"]\n    verbs: ["get"]'
 expect "gitea user: its account may replace platform-git" "$gitea_rbac" $'resourceNames: ["platform-git"]\n    verbs: ["patch"]'

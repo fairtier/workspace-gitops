@@ -29,7 +29,7 @@ dltOidcRotation: "2026-12-25"
 # Casdoor's own Postgres role (templates/db-role.yaml,
 # ARCHITECTURE.md#service-database-roles): it owns the casdoor database and
 # nothing else. `postgres` is the rollback lever: Casdoor connects as the
-# superuser again, with the DSN cloud-init wrote (Secret casdoor-conf), which
+# superuser again, with its password from Secret postgres-credentials, which
 # still reads, writes and migrates every table whoever owns it, and the role
 # hook is not rendered. The role and Secret casdoor-db stay and are reused on
 # the way forward; a table Casdoor made as the superuser in the meantime is

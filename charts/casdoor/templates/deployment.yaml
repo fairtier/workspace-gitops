@@ -34,26 +34,24 @@ spec:
           image: {{ .Values.image }}
           env:
             # Casdoor config keys are overridable via same-named env vars.
-            {{- if eq .Values.database.user "postgres" }}
-            # The rollback lever (values.yaml database): the superuser's full
-            # DSN, as cloud-init wrote it.
-            - name: dataSourceName
-              valueFrom:
-                secretKeyRef:
-                  name: casdoor-conf
-                  key: dataSourceName
-            {{- else }}
-            # Casdoor's own role (db-role.yaml). The password is 40 letters
-            # and digits, so it needs no quoting inside the DSN; Kubernetes
-            # puts it in, and it is in no manifest.
+            # Casdoor's own role (db-role.yaml), or with database.user
+            # postgres, the rollback lever (values.yaml database), the
+            # superuser. Both passwords are 40 letters and digits, so they
+            # need no quoting inside the DSN; Kubernetes puts it in, and it is
+            # in no manifest.
             - name: CASDOOR_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
+                  {{- if eq .Values.database.user "postgres" }}
+                  # Made on the box by charts/postgres (superuser-job.yaml).
+                  name: postgres-credentials
+                  key: postgres-password
+                  {{- else }}
                   name: casdoor-db
                   key: password
+                  {{- end }}
             - name: dataSourceName
               value: "user={{ .Values.database.user }} password=$(CASDOOR_DB_PASSWORD) host={{ .Values.database.host }} port={{ .Values.database.port }} sslmode=disable dbname={{ .Values.database.name }}"
-            {{- end }}
             # The password Casdoor gives built-in/admin when it creates that
             # account, which it does once, on an empty database. Casdoor 4.x
             # otherwise creates it with NO password and lets the first visitor

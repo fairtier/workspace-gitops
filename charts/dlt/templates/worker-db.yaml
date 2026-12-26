@@ -92,7 +92,7 @@ spec:
         app: dlt-worker-db
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: dlt-seed
+      serviceAccountName: dlt-worker-db
       initContainers:
         - name: secret
           image: {{ .Values.seedImage }}

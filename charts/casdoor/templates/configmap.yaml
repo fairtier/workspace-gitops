@@ -4,7 +4,7 @@
 #     from environment variables first (conf.GetConfigString), and the
 #     deployment injects `dataSourceName` with the password of Casdoor's own
 #     role (Secret casdoor-db, db-role.yaml), or on the rollback lever the
-#     cloud-init-written casdoor-conf Secret. No DSN/password in git.
+#     superuser's (Secret postgres-credentials). No DSN/password in git.
 apiVersion: v1
 kind: ConfigMap
 metadata:

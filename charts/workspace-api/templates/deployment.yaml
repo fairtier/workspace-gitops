@@ -288,7 +288,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   {{- if eq .Values.postgres.user "postgres" }}
-                  # Written by cloud-init into fairtier-system (the rollback
+                  # Made on the box by charts/postgres (the rollback
                   # lever, see values.yaml postgres.user).
                   name: postgres-credentials
                   key: postgres-password

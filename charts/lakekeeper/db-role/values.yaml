@@ -2,7 +2,7 @@
 # the password from Secret lakekeeper-db and the user name from
 # externalDatabase.user in charts/lakekeeper/values.yaml, which must name the
 # same role. The rollback lever is there, not here: pointing externalDatabase
-# back at Secret lakekeeper-postgres (the superuser, from cloud-init) works
+# at the superuser and Secret postgres-credentials works
 # with this hook still in place, as the superuser uses every table whoever
 # owns it. `user: postgres` here renders nothing.
 database:

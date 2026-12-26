@@ -1,6 +1,7 @@
 # RBAC for the two Gitea hooks: workspace-api-gitea-user (gitea-user-job.yaml)
-# and workspace-api-gitea-admin-tokens (gitea-admin-tokens-job.yaml). Their
-# own account, not workspace-api-seed: the seed and the database role Job
+# runs as workspace-api-gitea, workspace-api-gitea-admin-tokens
+# (gitea-admin-tokens-job.yaml) as the read-only account at the end. Their
+# own accounts, not workspace-api-seed: the seed and the database role Job
 # (db-role.yaml) have no business with the Gitea admin's login in
 # gitea-secrets, nor with the API's Gitea token in platform-git.
 # Wave -2, like seed-rbac.yaml: it must exist before the wave -1 hook starts.
@@ -22,7 +23,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 rules:
-  # Both Jobs sign in to Gitea as the admin (gitea-secrets) and look at whose
+  # It signs in to Gitea as the admin (gitea-secrets) and looks at whose
   # token platform-git holds. A name missing here reads as Forbidden, which
   # secret_absent refuses to take for "absent".
   - apiGroups: [""]
@@ -61,3 +62,46 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: workspace-api-gitea
+---
+# The PostSync hook that revokes the admin's old token
+# (gitea-admin-tokens-job.yaml) only reads: the admin's login and whose
+# token platform-git holds. Its own account, so it holds none of the write
+# grants above.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workspace-api-gitea-admin-tokens
+  labels:
+    app: workspace-api-gitea
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workspace-api-gitea-admin-tokens
+  labels:
+    app: workspace-api-gitea
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["gitea-secrets", "platform-git"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workspace-api-gitea-admin-tokens
+  labels:
+    app: workspace-api-gitea
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workspace-api-gitea-admin-tokens
+subjects:
+  - kind: ServiceAccount
+    name: workspace-api-gitea-admin-tokens
