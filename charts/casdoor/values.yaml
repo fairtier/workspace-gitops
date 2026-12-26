@@ -180,3 +180,19 @@ initDataApplications:
     enablePassword: false
     credentialsSecret: mcp-introspection-oidc
     generated: true
+  # The nightly iceberg-maintenance job's own client (charts/iceberg-maintenance),
+  # principal oidc~admin/iceberg-maintenance: describe, select and modify on
+  # the warehouse, granted on the machine by charts/duckflight/catalog-access
+  # (no create: it only rewrites and expires what exists), and on
+  # workspace-api's internal port its run report and nothing else
+  # (INTERNAL_MAINTENANCE_APP, workspace-api >= 0.73.0). Until it the job used
+  # dlt-oidc, whose token also reaches the worker RPCs that hand out pipeline
+  # credentials. Nobody signs in through it, so no host.
+  - name: iceberg-maintenance
+    displayName: Iceberg maintenance
+    description: Nightly Iceberg maintenance catalog client
+    grantTypes: ["client_credentials"]
+    tags: ["dcr"]
+    enablePassword: false
+    credentialsSecret: iceberg-maintenance-oidc
+    generated: true

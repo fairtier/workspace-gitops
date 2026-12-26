@@ -5,6 +5,7 @@ description: >-
   engine's is the one member of the Lakekeeper role sql-editor, which holds
   create and modify on it; the read-only engine's may describe and select.
   Granted on the machine by a Job that compares first and writes only what
-  differs.
+  differs. The same Job grants the nightly iceberg-maintenance job's own
+  identity describe, select and modify on the warehouse.
 type: application
 version: 0.1.0

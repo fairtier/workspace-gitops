@@ -1146,7 +1146,7 @@ Jobs and never passes through Terraform:
   set one, and used to rotate 3.x's well-known `123` default), `web-oidc`,
   `duckflight-iceberg-secrets`, `duckflight-readonly-iceberg-secrets`,
   `rill-iceberg-secrets`, `dlt-oidc`,
-  `mcp-introspection-oidc`, `lakekeeper-audiences`
+  `mcp-introspection-oidc`, `iceberg-maintenance-oidc`, `lakekeeper-audiences`
 - [openfga seed](./charts/openfga/seed-job.yaml) — `openfga-auth` (the key
   Lakekeeper presents to OpenFGA)
 - [gitea seed](./charts/gitea/templates/seed-job.yaml) — `gitea-secrets`
@@ -1586,13 +1586,34 @@ grant exists, without a restart. (0.6.1 did not start at all without the
 reader grant, which is why the job once ran every 5 minutes.) Like dbt's grant job it
 holds `lakekeeper-oidc`, the catalog's administrator, mounted in its pod only.
 
+**The maintenance job's grant.** The same script, after DuckFlight's grants, registers
+`oidc~admin/iceberg-maintenance` (application `iceberg-maintenance`, Secret
+`iceberg-maintenance-oidc`, made by the casdoor seed) and makes its grants on the
+warehouse exactly `describe`, `select` and `modify`: compaction commits a rewrite of an
+existing table and expiry removes its old snapshots, both `modify`; it creates nothing,
+so no `create`. The orphan sweep reads and deletes files in the bucket with the
+storage key, not through the catalog. It is not the narrowest grant: `modify` on the
+warehouse also carries the warehouse's own administration (delete, deactivate, rename,
+storage, storage credential, soft deletion, protection; `warehouse.fga` in Lakekeeper
+0.12.4) and, on every table, drop and rename, so a leaked token of this client could
+deactivate the warehouse. The job holds the bucket key anyway, and the `dlt-oidc` it
+replaces holds all of that and `create` too. The narrower form, `describe` on the
+warehouse and `modify` on each namespace, needs a reconcile of namespaces here (a new
+one waits for the next hourly run) and is not built. It is a user, not a role member: the control
+plane doesn't know this principal and leaves it alone. Before this grant the job used
+`dlt-oidc`, the worker's client, which also holds `create` and reaches the worker RPCs
+on workspace-api's internal port; there the job's own application may send its run
+report and nothing else (`INTERNAL_MAINTENANCE_APP`, workspace-api 0.73.0).
+[Moving a machine over](#iceberg-maintenance-identity) has an order.
+
 **Checks after a rollout** (any pin move that includes this chart, and after a
 restored catalog):
 
 ```bash
 kubectl -n fairtier-system logs job/duckflight-catalog-access-initial
 # "unchanged: oidc~admin/duckflight writes in warehouse default through role
-# sql-editor; oidc~admin/duckflight-readonly reads", or the lines it changed. "warehouse default doesn't exist yet" on a new machine:
+# sql-editor; oidc~admin/duckflight-readonly reads; oidc~admin/iceberg-maintenance
+# maintains", or the lines it changed. "warehouse default doesn't exist yet" on a new machine:
 # the CronJob grants once it does.
 ```
 
@@ -1646,6 +1667,53 @@ valid rollback targets; it is merged squashed for that reason.
 With this chart still in place, its next run makes it the role's member again.
 The client `duckflight-readonly` and its read grants can stay; nothing older
 uses them.
+
+<a id="iceberg-maintenance-identity"></a>
+## The maintenance job's identity
+
+The nightly [iceberg-maintenance](./charts/iceberg-maintenance/) job signs in with a
+Casdoor client of its own, application `iceberg-maintenance` (Secret
+`iceberg-maintenance-oidc`), not with the worker's `dlt-oidc`:
+
+| Where | What it may do | Who grants it |
+|---|---|---|
+| Lakekeeper, `oidc~admin/iceberg-maintenance` | `describe`, `select`, `modify` on the warehouse | [catalog-access](./charts/duckflight/catalog-access/), on the machine, hourly |
+| workspace-api's internal port | `machine.v1.MaintenanceReportService/ReportMaintenanceRun`, nothing else | workspace-api >= 0.73.0 (`INTERNAL_MAINTENANCE_APP`, default `iceberg-maintenance`) |
+
+`dlt-oidc` reaches the worker RPCs, which hand out pipeline and git credentials, and
+holds `create` in the catalog; a job that rewrites existing tables needs neither.
+
+**Moving a machine over** is two pins, in this order, each safe on a running machine:
+
+1. A commit that makes the client and grants it, and runs workspace-api 0.73.0 (which
+   takes the report from either client): the casdoor seed creates the application and
+   the Secret (create-if-absent), restarts Casdoor and, because the audience list
+   grew, Lakekeeper; catalog-access registers the principal and grants it, at the
+   DuckFlight sync and hourly. The job still runs as `dlt-oidc`. Before the next step,
+   check on the machine:
+
+   ```bash
+   kubectl -n fairtier-system get secret iceberg-maintenance-oidc        # exists
+   kubectl -n fairtier-system logs job/duckflight-catalog-access-initial  # or the last hourly run:
+   # "warehouse default, oidc~admin/iceberg-maintenance: +describe ..., +select ..., +modify ..."
+   # or "unchanged: ... oidc~admin/iceberg-maintenance maintains"
+   kubectl -n fairtier-system get deploy workspace-api -o jsonpath='{.spec.template.spec.containers[0].image}'  # 0.73.0 or later
+   ```
+
+   A grant that hasn't run yet (the Sync hook gives up after a minute, for example
+   while Lakekeeper restarts) comes with the next hourly run, or at once with
+   `kubectl -n fairtier-system create job --from=cronjob/duckflight-catalog-access grant-now`.
+2. The commit that points the CronJob at `iceberg-maintenance-oidc`
+   (`oidcSecret` in [iceberg-maintenance/values.yaml](./charts/iceberg-maintenance/values.yaml)).
+   Check after the next run, or one started with
+   `kubectl -n fairtier-system create job --from=cronjob/iceberg-maintenance maint-now`:
+   it compacts or reports `nothing to compact` per table as before, with no 403, and the
+   machine status shows the run's report.
+
+**Rollback.** Step 2 back is `oidcSecret: dlt-oidc`, which still works on both sides.
+Step 1 back leaves the application, the Secret and the grant in place (harmless while
+nothing uses them); workspace-api below 0.73.0 refuses the job's own client on its
+report, which the job keeps in its outbox, so take step 2 back first.
 
 ## dbt's access to the catalog
 
