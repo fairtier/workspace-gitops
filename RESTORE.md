@@ -481,8 +481,9 @@ That is all a warehouse needs, except one that hands out temporary keys on
 Cloudflare R2. Cloudflare makes those only with an API token for the whole
 Cloudflare account. A machine that FairTier set up since 18 December 2026 doesn't
 have that token, and the block leaves such a warehouse alone and says so: its key
-then comes from whoever holds the token (see below). On an older machine the
-token is still in `fairtier-storage`, and the block uses it.
+then comes from whoever holds the token (see below). On an older machine that
+wasn't switched over, the token is still in `fairtier-storage`, and the block
+uses it.
 
 The block changes only warehouses on the workspace's own bucket. A warehouse
 somebody added on other storage needs that storage's key, which this machine
@@ -518,7 +519,7 @@ norm() { local e=${1,,}; printf '%s' "${e%/}"; }
 ours=$(norm "${s3Endpoint:-}")
 host=${s3Endpoint:-} host=${host#*://} host=${host%%[/:]*} host=${host,,}   # its host name
 keyId=${s3AccessKeyId:-} keySecret=${s3SecretAccessKey:-}
-[[ ${r2KeyId-unset} != "" ]] || { echo "STOP: a token without its token ID, nothing was changed" >&2; exit 1; }
+[[ -z ${r2KeyId+set} || $r2KeyId =~ ^[0-9a-f]{32}$ ]] || { echo "STOP: that is not a token ID, nothing was changed" >&2; exit 1; }
 warehouses=$(api http://lakekeeper:8181/management/v1/warehouse | jq -ec '.warehouses[]') ||
   { echo "STOP: can't read the list of warehouses, nothing was changed" >&2; exit 1; }
 while read -r w; do
@@ -582,6 +583,9 @@ ones included.
   read -rsp 'Cloudflare API token: ' cf_token; echo
   read -rp 'Its token ID: ' cf_token_id
   ```
+
+  The token ID is the Access Key ID that Cloudflare shows with the token, 32
+  characters of 0-9 and a-f.
 
 **Only after three `INSERT 0 0` in step 4:** make the pipeline worker's Gitea
 user and tokens again, by running the `dlt` app's sync once. Its seed restarts
