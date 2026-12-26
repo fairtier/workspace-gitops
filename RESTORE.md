@@ -479,17 +479,17 @@ one: the key pair in Secret `fairtier-storage`.
 
 That is all a warehouse needs, except one that hands out temporary keys on
 Cloudflare R2. Cloudflare makes those only with an API token for the whole
-Cloudflare account. That token is not on a machine FairTier runs for you, and the
-block leaves such a warehouse alone and says so: its key then comes from whoever
-holds the token (see below). If you run R2 yourself, you can give the block the
-token in the first line.
+Cloudflare account. A machine that FairTier set up since 18 December 2026 doesn't
+have that token, and the block leaves such a warehouse alone and says so: its key
+then comes from whoever holds the token (see below). On an older machine the
+token is still in `fairtier-storage`, and the block uses it.
 
 The block changes only warehouses on the workspace's own bucket. A warehouse
 somebody added on other storage needs that storage's key, which this machine
 doesn't have: enter it again where the warehouse was created.
 
 ```bash
-cf_token=   # stays empty, unless you run R2 yourself (see below)
+cf_token='' cf_token_id=''   # stay empty, unless you run R2 yourself (see below)
 kf apply -f - <<'EOF'
 apiVersion: v1
 kind: Pod
@@ -508,8 +508,8 @@ spec:
         - {name: SECRET, valueFrom: {secretKeyRef: {name: lakekeeper-oidc, key: client-secret}}}
 EOF
 kf wait --for=condition=Ready pod/catalog-key --timeout=180s
-# The token goes in on the pod's input, ahead of the script: never into a Secret or onto a command line.
-{ [[ -z $cf_token ]] || printf 'export cloudflareApiToken=%q\n' "$cf_token"; cat; } <<'EOF' | kf exec -i catalog-key -- bash
+# A token goes in on the pod's input, ahead of the script: never into a Secret or onto a command line.
+{ [[ -z $cf_token ]] || printf 'export cloudflareApiToken=%q r2KeyId=%q\n' "$cf_token" "$cf_token_id"; cat; } <<'EOF' | kf exec -i catalog-key -- bash
 set -euo pipefail
 token=$(curl -sf http://casdoor:8000/api/login/oauth/access_token -d grant_type=client_credentials -d "client_id=$ID" -d "client_secret=$SECRET" | jq -r .access_token)
 api() { curl -sS --fail-with-body -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$@"; }
@@ -517,6 +517,8 @@ api() { curl -sS --fail-with-body -H "Authorization: Bearer $token" -H 'Content-
 norm() { local e=${1,,}; printf '%s' "${e%/}"; }
 ours=$(norm "${s3Endpoint:-}")
 host=${s3Endpoint:-} host=${host#*://} host=${host%%[/:]*} host=${host,,}   # its host name
+keyId=${s3AccessKeyId:-} keySecret=${s3SecretAccessKey:-}
+[[ ${r2KeyId-unset} != "" ]] || { echo "STOP: a token without its token ID, nothing was changed" >&2; exit 1; }
 warehouses=$(api http://lakekeeper:8181/management/v1/warehouse | jq -ec '.warehouses[]') ||
   { echo "STOP: can't read the list of warehouses, nothing was changed" >&2; exit 1; }
 while read -r w; do
@@ -534,37 +536,51 @@ while read -r w; do
       continue
     fi
     export cloudflareAccountId=${cloudflareAccountId:-${host%%.*}}   # the endpoint starts with the account ID
+    # A token given here goes with its own key pair: its ID, and the SHA-256 of the token
+    if [[ -n ${r2KeyId:-} ]]; then
+      export s3AccessKeyId=$r2KeyId s3SecretAccessKey
+      s3SecretAccessKey=$(printf '%s' "$cloudflareApiToken" | sha256sum | cut -d' ' -f1)
+    fi
     cred=$(jq -n '{type:"s3","credential-type":"cloudflare-r2","access-key-id":env.s3AccessKeyId,"secret-access-key":env.s3SecretAccessKey,"account-id":env.cloudflareAccountId,token:env.cloudflareApiToken}')
   else
     cred=$(jq -n '{type:"s3","credential-type":"access-key","access-key-id":env.s3AccessKeyId,"secret-access-key":env.s3SecretAccessKey}')
   fi
-  jq -n --argjson c "$cred" '{"new-storage-credential":$c}' | api "http://lakekeeper:8181/management/v1/warehouse/$id/storage-credential" -d @- > /dev/null
-  echo "warehouse $name: new bucket key accepted"
+  if out=$(jq -n --argjson c "$cred" '{"new-storage-credential":$c}' |
+       api "http://lakekeeper:8181/management/v1/warehouse/$id/storage-credential" -d @- 2>&1); then
+    echo "warehouse $name: new bucket key accepted"
+  else
+    echo "warehouse $name: REFUSED: $out" >&2
+  fi
+  s3AccessKeyId=$keyId s3SecretAccessKey=$keySecret   # the Secret's pair again
 done <<< "$warehouses"
 EOF
-kf delete pod catalog-key; unset cf_token
+kf delete pod catalog-key; unset cf_token cf_token_id
 ```
 
 It must say `new bucket key accepted` or `key left to its holder` for every
-warehouse on the workspace's bucket. If it says `STOP` or the line is missing for
-one, the catalog can't read the bucket yet. Look at `kf logs deployment/lakekeeper`
-and run the block again.
+warehouse on the workspace's bucket. If it says `STOP` or `REFUSED`, or the line
+is missing for one, the catalog can't read the bucket yet. Look at the reason,
+and at `kf logs deployment/lakekeeper`, and run the block again.
 
 **`key left to its holder`:** until that warehouse has its key, the catalog can't
-read its tables, and the pipelines and dashboards that use them fail.
+read its tables, and the pipelines and dashboards that use them fail, scheduled
+ones included.
 
 - On a workspace FairTier runs, this is the warehouse `default`, and FairTier
-  sets its key at its next update of the workspace: within a day, sooner if you
-  save any setting of the workspace in the management console or ask support.
-  Wait for it before the restart at the end of this step. You see it when a
-  table opens in the console.
-- If you run R2 yourself, run the block again with the token the pair in
-  `fairtier-storage` comes from (the pair's key ID is that token's ID). One token
-  for the pair and another for the catalog is a combination Cloudflare doesn't
-  document. Instead of the block's first line:
+  sets its key at its next update of the workspace. Save any setting of the
+  workspace in the management console, or ask support; otherwise it happens
+  within a day. Then do the restart at the end of this step, and open a table in
+  the console. If it still doesn't open, the key hasn't arrived yet: wait, and
+  restart DuckFlight again, since it keeps the failed answer.
+- If you run R2 yourself, run the block again with an API token that may hand
+  out temporary keys for your account. The catalog then gets that token and its
+  own key pair (the token's ID, and the SHA-256 of the token), not the pair in
+  `fairtier-storage`. Instead of the block's first line, so that the token
+  doesn't land in the shell's history:
 
   ```bash
   read -rsp 'Cloudflare API token: ' cf_token; echo
+  read -rp 'Its token ID: ' cf_token_id
   ```
 
 **Only after three `INSERT 0 0` in step 4:** make the pipeline worker's Gitea
