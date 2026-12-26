@@ -294,10 +294,11 @@ SELECT format($$UPDATE "user" SET password=%L, password_salt=%L, password_type=%
 SQL
 psql -X -v ON_ERROR_STOP=1 --single-transaction -d casdoor -f /work/casdoor.sql
 
-# Gitea: its admin, the tokens of the services (the admin's and those of the
-# pipeline worker's, the Rill sidecars' and workspace-api's users), and the
-# sign-in through Casdoor. As Gitea's own role: it
-# owns these databases, so nothing it put there runs as the superuser.
+# Gitea: the admin password, the service tokens (of the admin and of the
+# users of the pipeline worker, the Rill sidecars and workspace-api), and the
+# sign-in through Casdoor. As the gitea role: it owns these databases, so
+# nothing it put there runs as the superuser. No apostrophes in this block:
+# it is one single-quoted shell argument.
 { echo "SET ROLE gitea;"; q gitea_new <<"SQL"; } > /work/gitea.sql
 SET ROLE gitea;
 SELECT format($$UPDATE "user" SET passwd=%L, passwd_hash_algo=%L, salt=%L, rands=%L WHERE name=%L;$$, passwd, passwd_hash_algo, salt, rands, name)
@@ -321,8 +322,8 @@ new machine has. So is `DELETE 0`: a token the old machine didn't have.
 Three `INSERT 0 0` mean that the backup is from before the pipeline worker had
 a Gitea user of its own (`fairtier-dlt-worker`, `gitBot.username` in
 `charts/dlt/values.yaml`; use yours in the block above if you changed it), so its tokens have no user to
-belong to. Go on; step 7 makes the user and its tokens again. Likewise one
-`INSERT 0 0` for `rill-sidecar` and one for `platform-editor`: the backup is
+belong to. Go on; step 7 makes the user and its tokens again. Likewise
+`INSERT 0 0` for `rill-sidecar`, `rill-viewer` and `platform-editor`: the backup is
 from before the Rill sidecars (`fairtier-rill`, `gitUser.username` in
 `charts/rill/values.yaml`) and workspace-api (`fairtier-workspace-api`,
 `gitUser.username` in `charts/workspace-api/values.yaml`) had users of their
@@ -486,7 +487,7 @@ kf rollout status statefulset dlt-worker --timeout=600s
 The seed's log says `new token of fairtier-dlt-worker` for `dlt-git`,
 `transformations-git` and `pipelines-git`.
 
-**Only after `INSERT 0 0` for `rill-sidecar` or `platform-editor` in step 4:**
+**Only after `INSERT 0 0` for `rill-sidecar`, `rill-viewer` or `platform-editor` in step 4:**
 the same for the `rill` app, then the `workspace-api` app (its user is a
 collaborator on the repos the other two make). Each restarts its pods onto the
 new token:
@@ -500,10 +501,12 @@ for app in rill:rill-seed workspace-api:workspace-api-gitea-user; do
   kf wait --for=condition=complete "job/$j" --timeout=900s
 done
 kf rollout status statefulset rill --timeout=600s
+kf rollout status statefulset rill-viewer --timeout=600s
 kf rollout status deployment workspace-api --timeout=300s
 ```
 
-The logs say `rill-git: new token of fairtier-rill` and
+The logs say `rill-git: new token of fairtier-rill` (and the same for
+`rill-viewer-git`) and
 `platform-git: new token of fairtier-workspace-api`.
 
 Catalogs and DuckFlight keep answers for a while, so restart DuckFlight.

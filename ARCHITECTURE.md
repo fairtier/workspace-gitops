@@ -561,7 +561,7 @@ kubectl -n fairtier-system exec postgresql-0 -c postgresql -- psql -U postgres -
 
 After the move it lists `fairtier-dlt-worker` with the three tokens. Once
 the Rill sidecars and workspace-api have moved too
-([below](#service-gitea-users)), `fairtier-rill` has `rill-sidecar`,
+([below](#service-gitea-users)), `fairtier-rill` has `rill-sidecar` and `rill-viewer`,
 `fairtier-workspace-api` has `platform-editor`, and `fairtier-admin` has none.
 
 **Rolling back** (an earlier commit): the earlier seed keeps whatever token
@@ -580,7 +580,8 @@ own, a collaborator on exactly the repos its consumer uses, never a site admin.
 
 | User | Secret | Token | Scope | Used by | Access | Made by |
 |---|---|---|---|---|---|---|
-| `fairtier-rill` (`gitUser.username` in [rill/values.yaml](./charts/rill/values.yaml)) | `rill-git` | `rill-sidecar` | `write:repository` | the editor's and the viewer's snapshot sidecars: pull and push | write on `rill` | [rill seed](./charts/rill/templates/seed-job.yaml), step 3b |
+| `fairtier-rill` (`gitUser.username` in [rill/values.yaml](./charts/rill/values.yaml)) | `rill-git` | `rill-sidecar` | `write:repository` | the editor's snapshot sidecar: pull and push | write on `rill` | [rill seed](./charts/rill/templates/seed-job.yaml), step 3b |
+| `fairtier-rill` | `rill-viewer-git` | `rill-viewer` | `read:repository` | the viewer's snapshot sidecar: pull only | (same user) | same |
 | `fairtier-workspace-api` (`gitUser` in [workspace-api/values.yaml](./charts/workspace-api/values.yaml)) | `platform-git` | `platform-editor` | `write:repository` | workspace-api (`BOX_GIT_TOKEN`): the Console's repo editor, the pipeline definitions it renders, push mirrors | admin on `rill`, `transformations`, `pipelines` | [gitea-user-job.yaml](./charts/workspace-api/templates/gitea-user-job.yaml) |
 
 workspace-api reads and writes files through Gitea's contents, trees and
@@ -589,10 +590,12 @@ definitions it renders), and sets, lists, deletes and syncs push mirrors on
 the same three. Gitea serves push mirrors to repo admins only (a write
 collaborator gets 403), so the user is an admin collaborator. That lets it
 change those three repos' settings, collaborators, webhooks and deploy keys,
-but not delete or transfer them, and it sees neither `dlt`, any other repo,
-nor the admin API. Before, both tokens were the site admin's: write on every
-repo and every admin endpoint. A repo the API starts to use needs a line in
-`gitUser.repos` in the same change, or its calls fail with 404.
+but not delete or transfer them, and it sees neither `dlt` nor any other
+repo. Before, both Rill sidecars and the API held the site admin's
+`write:repository` tokens: write on every repo, a repo added later included.
+A repo the API starts to use needs a line in `gitUser.repos` in the same
+change, or its calls fail with 404. The viewer is pull-only, so its token
+can only read.
 
 How a Job tells whose token a Secret holds differs from the worker's: Gitea
 ignores the user name a token comes with, and `fairtier-workspace-api` is an
@@ -605,19 +608,24 @@ has (after a restore, or a Gitea database emptied in place). The rest is the
 worker's pattern: create the user if absent with a random password kept
 nowhere, stop if a user of that name signs in through Casdoor, make it
 restricted and not an admin again if someone changed that, set its
-collaborations on every sync. The workspace-api app syncs after rill and dlt,
-whose seeds make the repos; a repo that isn't there yet fails the Job, which
-retries.
+collaborations on every sync, and refuse a user name that is the Gitea
+admin's or another service's. The repos are made by the rill and dlt seeds,
+whose apps Argo CD creates before workspace-api's but without waiting for
+their health; a repo that isn't there yet fails the Job, which retries.
+Renaming a user (`gitUser.username`) makes a new one and moves the tokens;
+the old user, its collaborations and its tokens stay valid until it is
+deleted by hand in Gitea.
 
 **Upgrading a machine in place:** each Job moves its Secret to the user's
 token before the workload is applied, and the pod templates'
-`fairtier.com/gitea-user` annotation is new, so `rill`, `rill-viewer` and
-`workspace-api` restart onto it in the same sync. The admin's old tokens keep
+`fairtier.com/gitea-user` annotation is new (and the viewer reads the new
+`rill-viewer-git`), so `rill`, `rill-viewer` and `workspace-api` restart onto
+them in the same sync. The admin's old tokens keep
 working until then; a PostSync hook in each app
 ([rill](./charts/rill/templates/gitea-admin-tokens-job.yaml),
 [workspace-api](./charts/workspace-api/templates/gitea-admin-tokens-job.yaml))
 revokes the admin's `rill-sidecar` and `platform-editor` once the app is
-Healthy, and only when the Secret already holds the user's token. When a Job
+Healthy, and only when the Secrets already hold the user's tokens. When a Job
 has to replace a user token the workload already holds (Gitea refused it, or
 its Secret was deleted), it deletes the `rill-0` and `rill-viewer-0` pods, or
 restarts the `workspace-api` Deployment. Check with the query in
@@ -628,8 +636,9 @@ from before the users existed gets them back from a sync of `rill` and then
 the backup brought back.
 
 **Rolling back** (an earlier commit): the earlier rill seed keeps whatever
-token `rill-git` and `platform-git` hold, so the sidecars and the API stay on
-the users' tokens, which keep working; nothing needs the admin's back. The
+token `rill-git` and `platform-git` hold, so the sidecars (both on `rill-git`
+again) and the API stay on the users' tokens, which keep working; nothing
+needs the admin's back. `rill-viewer-git` stays unused. The
 users and their collaborations stay. An earlier seed that finds `platform-git`
 deleted mints the admin's token again, as it did before.
 
@@ -993,7 +1002,8 @@ Jobs and never passes through Terraform:
   Lakekeeper presents to OpenFGA)
 - [gitea seed](./charts/gitea/templates/seed-job.yaml) — `gitea-secrets`
 - [rill seed](./charts/rill/templates/seed-job.yaml) — `rill-oidc`, `rill-git`
-  (a token of the snapshot sidecars' own Gitea user, `fairtier-rill`),
+  and `rill-viewer-git` (tokens of the snapshot sidecars' own Gitea user,
+  `fairtier-rill`),
   `rill-snapshot-auth`
 - [workspace-api gitea-user](./charts/workspace-api/templates/gitea-user-job.yaml) —
   `platform-git` (a token of the API's own Gitea user,

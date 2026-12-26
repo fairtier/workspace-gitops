@@ -452,8 +452,10 @@ giteaURL: "http://gitea:3000"
 # templates/gitea-user-job.yaml, that is an admin collaborator on these repos
 # only (admin because Gitea serves push mirrors to repo admins only). A repo
 # the API starts to read or write needs a line here in the same change.
-# Renaming the user makes a new one and moves the token; the old user stays
-# until deleted by hand.
+# Renaming the user makes a new one and moves the token; the old user, its
+# collaborations and its token stay valid until the old user is deleted by
+# hand in Gitea. Not the Gitea admin's or another service's user name (the
+# Job refuses those).
 gitUser:
   username: fairtier-workspace-api
   repos: [rill, transformations, pipelines]

@@ -1,13 +1,13 @@
 # Revokes the admin-owned Gitea token rill-sidecar that the snapshot sidecars
-# used before Secret rill-git moved to their own user (seed-job.yaml step 3b,
-# ARCHITECTURE.md#service-gitea-users).
+# used before they moved to tokens of their own user, in Secrets rill-git and
+# rill-viewer-git (seed-job.yaml step 3b, ARCHITECTURE.md#service-gitea-users).
 #
 # PostSync, so it runs once the app is healthy: by then both StatefulSets have
 # restarted onto the new token (the fairtier.com/gitea-user annotation rolls
 # them in the same sync), and nothing uses the admin's any more. Revoking it
 # in the seed instead would cut off the running sidecars until their pods
-# rolled. It is revoked only once rill-git holds the user's token, so this
-# never takes away the one the Secret still uses.
+# rolled. It is revoked only once both Secrets hold the user's tokens, so this
+# never takes away the one a pod still uses.
 #
 # Idempotent: on every later sync there is nothing to revoke (404). An app
 # that never turns Healthy keeps the admin's token until it does.
@@ -43,13 +43,16 @@ spec:
               until curl -sf "$GITEA/api/healthz" >/dev/null || [ "$i" -ge 60 ]; do
                 echo "Waiting for Gitea..."; i=$((i + 1)); sleep 5
               done
+              curl -sf "$GITEA/api/healthz" >/dev/null
               GITEA_USER=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-username}' | base64 -d)
               GITEA_PASS=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-password}' | base64 -d)
-              user=$(kubectl get secret rill-git -o jsonpath='{.data.username}' | base64 -d)
-              if [ "$user" != "$BOT" ]; then
-                echo "rill-git still holds a token of ${user:-nobody}: $GITEA_USER's rill-sidecar left alone"
-                exit 0
-              fi
+              for secret in rill-git rill-viewer-git; do
+                user=$(kubectl get secret "$secret" -o jsonpath='{.data.username}' | base64 -d)
+                if [ "$user" != "$BOT" ]; then
+                  echo "$secret still holds a token of ${user:-nobody}: $GITEA_USER's rill-sidecar left alone"
+                  exit 0
+                fi
+              done
               code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
                 "$GITEA/api/v1/users/$GITEA_USER/tokens/rill-sidecar")
               case $code in

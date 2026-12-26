@@ -20,7 +20,8 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 rules:
   # `get` is name-scoped; `create` cannot be (K8s RBAC limitation) but the
-  # Job only ever creates rill-oidc, rill-git and rill-snapshot-auth
+  # Job only ever creates rill-oidc, rill-git, rill-viewer-git and
+  # rill-snapshot-auth
   # (platform-git moved to the workspace-api chart). gitea-secrets is read for the Gitea admin
   # credentials (repo + token seeding, step 3); dlt-oidc is read to
   # authenticate the deposits against central (steps 4-5 — the box's
@@ -29,13 +30,13 @@ rules:
   # bricked the sync when rill-snapshot-auth was missing (2026-07-12).
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["rill-oidc", "gitea-secrets", "rill-git", "dlt-oidc", "rill-snapshot-auth"]
+    resourceNames: ["rill-oidc", "gitea-secrets", "rill-git", "rill-viewer-git", "dlt-oidc", "rill-snapshot-auth"]
     verbs: ["get"]
-  # The seed replaces the token in rill-git when it is not the sidecars'
-  # Gitea user's, or Gitea no longer has it (seed-job.yaml step 3b)...
+  # The seed replaces the token in these when it is not the sidecars' Gitea
+  # user's, or Gitea no longer has it (seed-job.yaml step 3b)...
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["rill-git"]
+    resourceNames: ["rill-git", "rill-viewer-git"]
     verbs: ["patch"]
   # ...and restarts the two pods that read it when it had to replace a token
   # they were already using.

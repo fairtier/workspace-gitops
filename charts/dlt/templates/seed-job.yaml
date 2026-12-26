@@ -1,3 +1,8 @@
+{{- /* The other services' Gitea users (rill and workspace-api gitUser):
+       sharing one would merge their access. */}}
+{{- if has .Values.gitBot.username (list "fairtier-admin" "fairtier-rill" "fairtier-workspace-api") }}
+{{- fail "gitBot.username must not be the Gitea admin's or another service's Gitea user" }}
+{{- end }}
 # Box-local seeding — the day-2-safe alternative to cloud-init secrets
 # (ARCHITECTURE.md, "Day-2 changes"). The dlt-worker OIDC client (Secret
 # dlt-oidc) is owned by casdoor-seed (charts/casdoor/values.yaml
@@ -120,6 +125,9 @@ spec:
               # that signs in through Casdoor is someone else's account, and
               # the Job stops rather than hand it the worker's access.
               BOT={{ .Values.gitBot.username | quote }}
+              # Never the admin itself: that would make the admin restricted
+              # and hand its token to the worker.
+              [ "$BOT" != "$GITEA_USER" ] || { echo "gitBot.username is the Gitea admin's name ($GITEA_USER)" >&2; exit 1; }
               code=$(curl -s -o /tmp/bot.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
                 "$GITEA/api/v1/users/$BOT")
               case $code in

@@ -4,7 +4,9 @@
 # needs postgres (0), casdoor (1), the credentials minted by the rill
 # and dlt seed Jobs (2) — rill-snapshot-auth, dlt-age — and the Gitea repos
 # those seeds make, on which its own gitea-user Job makes the API a
-# collaborator (platform-git).
+# collaborator (platform-git). Argo CD creates this app after those but
+# doesn't wait for their health; a repo that isn't there yet fails that Job,
+# which retries.
 #
 # Ships SHADOW: it reconciles the box repos into the box database, but no
 # client is pointed at it (the Console still calls central, the dlt-worker

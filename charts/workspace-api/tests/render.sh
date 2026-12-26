@@ -35,12 +35,16 @@ out=$(render)
 expect "gitea user: hook" "$out" "name: workspace-api-gitea-user"
 expect "gitea user: restricted" "$out" 'restricted: true, visibility: "private"'
 expect "gitea user: admin on its repos" "$out" "for repo in rill transformations pipelines; do"
-expect "gitea user: token minted for it" "$out" '"$GITEA/api/v1/users/$BOT/tokens" | jq -r'
+expect "gitea user: token minted for it" "$out" '"$GITEA/api/v1/users/$BOT/tokens" | jq -j'
+expect "gitea user: never the admin" "$out" '[ "$BOT" != "$GITEA_USER" ]'
+expect "gitea user: hooks diffed" "$(helm template workspace-api "$chart" --show-only templates/seed-revision-configmap.yaml)" 'giteaUserSha:'
+expect "gitea user: revoke hook diffed" "$(helm template workspace-api "$chart" --show-only templates/seed-revision-configmap.yaml)" 'adminTokensSha:'
 refuse "gitea user: no token minted for the admin" "$out" '"$GITEA/api/v1/users/$GITEA_USER/tokens" | jq'
 expect "gitea user: the API restarts onto it" "$(helm template workspace-api "$chart" --show-only templates/deployment.yaml)" 'fairtier.com/gitea-user: "fairtier-workspace-api"'
 expect "gitea user: admin's token revoked after" "$out" '"$GITEA/api/v1/users/$GITEA_USER/tokens/platform-editor"'
 expect "gitea user: seed may read and replace platform-git" "$out" $'resourceNames: ["platform-git"]\n    verbs: ["patch"]'
 expect "gitea user: seed may restart the API" "$out" $'resourceNames: ["workspace-api"]\n    verbs: ["get", "patch"]'
+fails "gitea user: not another service's user" "another service's Gitea user" --set 'gitUser.username=fairtier-rill'
 fails "gitea user: plain repo names only" "plain repo names only" --set 'gitUser.repos={rill,a;b}'
 
 exit $failed

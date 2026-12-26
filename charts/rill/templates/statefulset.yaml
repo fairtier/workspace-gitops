@@ -59,7 +59,7 @@ spec:
           image: {{ .Values.sidecarImage }}
           args: ["restore"]
           env:
-            {{- include "rill.gitEnv" . | nindent 12 }}
+            {{- include "rill.gitEnv" (dict "ctx" . "secret" "rill-git") | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -175,7 +175,7 @@ spec:
           image: {{ .Values.sidecarImage }}
           args: ["serve"]
           env:
-            {{- include "rill.gitEnv" . | nindent 12 }}
+            {{- include "rill.gitEnv" (dict "ctx" . "secret" "rill-git") | nindent 12 }}
             - name: SYNC_INTERVAL
               value: {{ .Values.git.syncInterval | quote }}
             - name: AUTOSAVE_INTERVAL

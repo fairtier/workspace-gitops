@@ -42,6 +42,7 @@ spec:
               until curl -sf "$GITEA/api/healthz" >/dev/null || [ "$i" -ge 60 ]; do
                 echo "Waiting for Gitea..."; i=$((i + 1)); sleep 5
               done
+              curl -sf "$GITEA/api/healthz" >/dev/null
               GITEA_USER=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-username}' | base64 -d)
               GITEA_PASS=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-password}' | base64 -d)
               user=$(kubectl get secret platform-git -o jsonpath='{.data.username}' | base64 -d)
