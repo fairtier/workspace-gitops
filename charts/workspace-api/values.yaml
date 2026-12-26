@@ -440,7 +440,11 @@ baseDomain: "fairtier.com"
 # run report and nothing else; the dlt-worker keeps every procedure, the
 # report included. No migration: rollback to 0.72.0 is the image alone, after
 # the job is back on dlt-oidc (ARCHITECTURE.md#iceberg-maintenance-identity).
-image: ghcr.io/fairtier/workspace-api:0.73.0
+# 0.74.0: member.v1.MemberService/WhoAmI (sign-ins only, always served): the
+# caller's identity and role from the same directory lookup as every
+# administrator check. No migration, no chart change: rollback to 0.73.0 is
+# the image alone (console 0.33 falls back to the token API there).
+image: ghcr.io/fairtier/workspace-api:0.74.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
