@@ -1,5 +1,6 @@
 {{- if .Values.crossSiteGuard.enabled }}
-# Refuse state-changing requests to Rill that another site's page started.
+# Refuse state-changing requests to Rill, and to its sign-in proxy's own
+# paths, that another site's page started.
 #
 # Every workspace's hostnames are under one registrable domain
 # (*.customer-<slug>.<baseDomain>), so to a browser they are all the SAME
@@ -17,6 +18,24 @@
 # and passes; so do the sign-in redirects (GET) and clients that are not
 # browsers (no Sec-Fetch-Site, no Origin), which have no cookie to abuse.
 # The answer is a 403 from an ipAllowList that admits nobody.
+#
+# A second route does the same for oauth2-proxy's own paths (/oauth2/*), with
+# ANY method: oauth2-proxy answers them itself, so neither rill-deploy-shim
+# nor the viewer's guard sees them, and /oauth2/sign_out ends the session on
+# a GET (an <img> or a link on a sibling workspace's page would sign the
+# person out). Refused there unless same-origin or not from a browser:
+# everything under /oauth2/ but the two legs of the Casdoor round trip,
+# /oauth2/start and /oauth2/callback, which a navigation from another host
+# (the Console's link, Casdoor's redirect back) must reach. So sign_out,
+# sign_in (with --skip-provider-button it starts the flow like start;
+# nothing links to it, an unauthenticated request starts the flow in place),
+# userinfo, auth and static, and any path a later oauth2-proxy adds there.
+# Signing out still works with the URL typed in (Sec-Fetch-Site: none) or
+# from a page served by this same host (same-origin); Rill's own logout
+# button is inert here (ARCHITECTURE.md, Rill's native cloud UI). Accepted:
+# another site may still send someone to /oauth2/start, which replaces the
+# CSRF cookie and re-runs the Casdoor sign-in; at worst a sign-in already
+# under way fails once.
 #
 # This is the edge half. On the editor, rill-deploy-shim (0.0.9+) also
 # refuses cross-origin GETs that are not page navigations, and navigations
@@ -63,6 +82,19 @@ spec:
       middlewares:
         - name: rill-refuse
       # Never reached: the middleware answers first. A route needs a service.
+      services:
+        - name: {{ $route.service }}
+          port: 4180
+    - match: >-
+        Host(`{{ $host }}`)
+        && PathPrefix(`/oauth2/`)
+        && !Path(`/oauth2/start`) && !Path(`/oauth2/callback`)
+        && (HeaderRegexp(`Sec-Fetch-Site`, `(?i)^(cross-site|same-site)$`)
+        || (HeaderRegexp(`Origin`, `.`) && !Header(`Origin`, `https://{{ $host }}`)))
+      kind: Rule
+      priority: 10000
+      middlewares:
+        - name: rill-refuse
       services:
         - name: {{ $route.service }}
           port: 4180

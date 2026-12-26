@@ -226,6 +226,11 @@ spec:
             # refused when there is none.
             - name: MCP_REQUIRE_READONLY_ENGINE
               value: "true"
+            # How long one agent statement may run (workspace-api docs/mcp.md,
+            # "Statement time limit"): shorter than a person's in the Console,
+            # and below DuckFlight's own queryTimeout, which caps it anyway.
+            - name: MCP_QUERY_TIMEOUT
+              value: {{ .Values.mcp.queryTimeout | default "30s" | quote }}
             # Made on the machine (charts/duckflight/agent-token). Optional, so
             # a missing token cannot stop this API. Then Kubernetes leaves
             # $(AGENT_SQL_TOKEN) below as it is, DuckFlight does not know that

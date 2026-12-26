@@ -1088,7 +1088,11 @@ record `*.customer-<slug>.<baseDomain>` → VM IPv4, managed by Terraform
   alone does not show that a request came from Rill's own page: Traefik
   answers 403 to any request but GET/HEAD/OPTIONS to `rill.` or `dashboards.`
   whose `Sec-Fetch-Site` is `cross-site`/`same-site`, or whose `Origin` is
-  another one ([ingressroute-cross-site.yaml](./charts/rill/templates/ingressroute-cross-site.yaml),
+  another one, and the same to a request of any method to oauth2-proxy's own
+  `/oauth2/*` except `/oauth2/start` and `/oauth2/callback`, the two legs of
+  the Casdoor round trip: `/oauth2/sign_out` ends the session on a GET, and
+  oauth2-proxy answers it before anything behind it could look
+  ([ingressroute-cross-site.yaml](./charts/rill/templates/ingressroute-cross-site.yaml),
   `crossSiteGuard.enabled`). Behind it, on the editor, rill-deploy-shim
   (0.0.9+) refuses the rest of what another origin's page can send: any GET
   that is not a top-level page navigation (images, frames, fetches,
@@ -1473,8 +1477,10 @@ a browser they dead-end. They are **not** our publish/logout paths:
   own Deploy is a no-op here.
 - *Logout* → the real session gate is the oauth2-proxy cookie; hit
   `https://rill.customer-<slug>.<baseDomain>/oauth2/sign_out` (and the same on
-  `dashboards.`) to clear it. Rill's own logout button can't reach
-  `localhost:9009` from the browser.
+  `dashboards.`) to clear it, typed into the address bar or opened from a
+  page on that same host: a link to it from the Console or any other host is
+  refused with a 403 by the cross-site guard (logout CSRF). Rill's own logout
+  button can't reach `localhost:9009` from the browser.
 
 Rill Developer exposes no flag to hide this cloud chrome, so the buttons
 remain visible but inert; a UI-level suppression (proxy-injected CSS/redirect)

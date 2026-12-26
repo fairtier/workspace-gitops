@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Render checks for the Rill sidecars' Gitea user (templates/seed-job.yaml
-# step 3b, ARCHITECTURE.md#service-gitea-users): run from anywhere with helm 3
-# on PATH. Prints what failed and exits non-zero.
+# step 3b, ARCHITECTURE.md#service-gitea-users) and the cross-site guard
+# (templates/ingressroute-cross-site.yaml): run from anywhere with helm 3 and
+# python3 (PyYAML) on PATH. Prints what failed and exits non-zero.
 set -uo pipefail
 chart=$(cd "$(dirname "$0")/.." && pwd)
 failed=0
@@ -39,5 +40,29 @@ elif has "$out" "plain Gitea user name"; then ok "plain user name only"; else ba
 
 if out=$(render --set 'gitUser.username=fairtier-dlt-worker'); then bad "not another service's user: rendered"
 elif has "$out" "another service's Gitea user"; then ok "not another service's user"; else bad "not another service's user: other error: $out"; fi
+
+# The cross-site guard: per host, one route for Rill's state-changing methods
+# and one for oauth2-proxy's own paths, whatever the method, but the two legs
+# of the Casdoor round trip.
+guard=$(render --show-only templates/ingressroute-cross-site.yaml)
+routes=$(python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d["kind"] == "IngressRoute":
+        for r in d["spec"]["routes"]:
+            print(d["metadata"]["name"], "|", " ".join(r["match"].split()), "|", r["middlewares"][0]["name"], "|", r["priority"])
+' <<<"$guard")
+for host in rill dashboards; do
+  name=$([ "$host" = rill ] && echo rill || echo rill-viewer)
+  fqdn="$host.customer-test.example.com"
+  cross="(HeaderRegexp(\`Sec-Fetch-Site\`, \`(?i)^(cross-site|same-site)\$\`) || (HeaderRegexp(\`Origin\`, \`.\`) && !Header(\`Origin\`, \`https://$fqdn\`)))"
+  methods="$name-cross-site | Host(\`$fqdn\`) && !Method(\`GET\`) && !Method(\`HEAD\`) && !Method(\`OPTIONS\`) && $cross | rill-refuse | 10000"
+  oauth="$name-cross-site | Host(\`$fqdn\`) && PathPrefix(\`/oauth2/\`) && !Path(\`/oauth2/start\`) && !Path(\`/oauth2/callback\`) && $cross | rill-refuse | 10000"
+  expect "cross-site: $host refuses another origin's writes" "$routes" "$methods"
+  expect "cross-site: $host refuses another origin's /oauth2/ but start and callback" "$routes" "$oauth"
+done
+if [ "$(wc -l <<<"$routes")" -eq 4 ]; then ok "cross-site: four routes"; else bad "cross-site: routes: $routes"; fi
+refuse "cross-site: no method spared on /oauth2/" "$(grep -F 'PathPrefix(`/oauth2/`)' <<<"$routes")" 'Method('
+refuse "cross-site: off drops it" "$(render --set crossSiteGuard.enabled=false)" "name: rill-refuse"
 
 exit $failed
