@@ -30,8 +30,12 @@
 # sign_in (with --skip-provider-button it starts the flow like start;
 # nothing links to it, an unauthenticated request starts the flow in place),
 # userinfo, auth and static, and any path a later oauth2-proxy adds there.
-# A person signing out from Rill's own page, or by typing the URL
-# (Sec-Fetch-Site: none), still can.
+# Signing out still works with the URL typed in (Sec-Fetch-Site: none) or
+# from a page served by this same host (same-origin); Rill's own logout
+# button is inert here (ARCHITECTURE.md, Rill's native cloud UI). Accepted:
+# another site may still send someone to /oauth2/start, which replaces the
+# CSRF cookie and re-runs the Casdoor sign-in; at worst a sign-in already
+# under way fails once.
 #
 # This is the edge half. On the editor, rill-deploy-shim (0.0.9+) also
 # refuses cross-origin GETs that are not page navigations, and navigations

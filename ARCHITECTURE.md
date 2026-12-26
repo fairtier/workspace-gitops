@@ -1477,8 +1477,10 @@ a browser they dead-end. They are **not** our publish/logout paths:
   own Deploy is a no-op here.
 - *Logout* → the real session gate is the oauth2-proxy cookie; hit
   `https://rill.customer-<slug>.<baseDomain>/oauth2/sign_out` (and the same on
-  `dashboards.`) to clear it. Rill's own logout button can't reach
-  `localhost:9009` from the browser.
+  `dashboards.`) to clear it, typed into the address bar or opened from a
+  page on that same host: a link to it from the Console or any other host is
+  refused with a 403 by the cross-site guard (logout CSRF). Rill's own logout
+  button can't reach `localhost:9009` from the browser.
 
 Rill Developer exposes no flag to hide this cloud chrome, so the buttons
 remain visible but inert; a UI-level suppression (proxy-injected CSS/redirect)

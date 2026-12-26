@@ -79,4 +79,9 @@ if [[ "$verbs" == $'verbs:["get","list"]\nverbs:["get"]' ]]; then ok "machine st
 refuse "machine status: no pods, jobs or secrets" "$out" 'resources: ["pods'
 refuse "machine status: no secrets" "$out" 'resources: ["secrets"]'
 
+# The agent's statement limit (mcp.queryTimeout), only with MCP on.
+expect "mcp: agent statement limit" "$(render --set mcp.enabled=true --show-only templates/deployment.yaml)" $'name: MCP_QUERY_TIMEOUT\n              value: "30s"'
+expect "mcp: agent statement limit is a value" "$(render --set mcp.enabled=true --set mcp.queryTimeout=20s --show-only templates/deployment.yaml)" $'name: MCP_QUERY_TIMEOUT\n              value: "20s"'
+refuse "mcp: no agent limit without MCP" "$(render --show-only templates/deployment.yaml)" "MCP_QUERY_TIMEOUT"
+
 exit $failed

@@ -50,19 +50,19 @@ import sys, yaml
 for d in yaml.safe_load_all(sys.stdin):
     if d and d["kind"] == "IngressRoute":
         for r in d["spec"]["routes"]:
-            print(d["metadata"]["name"], "|", " ".join(r["match"].split()), "|", r["middlewares"][0]["name"])
+            print(d["metadata"]["name"], "|", " ".join(r["match"].split()), "|", r["middlewares"][0]["name"], "|", r["priority"])
 ' <<<"$guard")
 for host in rill dashboards; do
   name=$([ "$host" = rill ] && echo rill || echo rill-viewer)
   fqdn="$host.customer-test.example.com"
   cross="(HeaderRegexp(\`Sec-Fetch-Site\`, \`(?i)^(cross-site|same-site)\$\`) || (HeaderRegexp(\`Origin\`, \`.\`) && !Header(\`Origin\`, \`https://$fqdn\`)))"
-  methods="$name-cross-site | Host(\`$fqdn\`) && !Method(\`GET\`) && !Method(\`HEAD\`) && !Method(\`OPTIONS\`) && $cross | rill-refuse"
-  oauth="$name-cross-site | Host(\`$fqdn\`) && PathPrefix(\`/oauth2/\`) && !Path(\`/oauth2/start\`) && !Path(\`/oauth2/callback\`) && $cross | rill-refuse"
+  methods="$name-cross-site | Host(\`$fqdn\`) && !Method(\`GET\`) && !Method(\`HEAD\`) && !Method(\`OPTIONS\`) && $cross | rill-refuse | 10000"
+  oauth="$name-cross-site | Host(\`$fqdn\`) && PathPrefix(\`/oauth2/\`) && !Path(\`/oauth2/start\`) && !Path(\`/oauth2/callback\`) && $cross | rill-refuse | 10000"
   expect "cross-site: $host refuses another origin's writes" "$routes" "$methods"
   expect "cross-site: $host refuses another origin's /oauth2/ but start and callback" "$routes" "$oauth"
 done
 if [ "$(wc -l <<<"$routes")" -eq 4 ]; then ok "cross-site: four routes"; else bad "cross-site: routes: $routes"; fi
-refuse "cross-site: no method spared on /oauth2/" "$(grep -A3 'PathPrefix(`/oauth2/`)' <<<"$guard")" 'Method('
+refuse "cross-site: no method spared on /oauth2/" "$(grep -F 'PathPrefix(`/oauth2/`)' <<<"$routes")" 'Method('
 refuse "cross-site: off drops it" "$(render --set crossSiteGuard.enabled=false)" "name: rill-refuse"
 
 exit $failed

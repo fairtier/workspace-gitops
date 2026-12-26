@@ -450,7 +450,12 @@ baseDomain: "fairtier.com"
 # ACCESS_TOKEN_RATE_* (none set here). The dlt-worker's maintenance report is
 # still taken, logged as deprecated. No migration, no chart change: rollback
 # to 0.74.0 is the image alone.
-image: ghcr.io/fairtier/workspace-api:0.75.0
+# 0.76.0: agent (MCP) SQL gets its own statement limit, MCP_QUERY_TIMEOUT
+# (mcp.queryTimeout, 30s; the Console keeps 65s), carried to DuckFlight as the
+# call's deadline and reported as workspace_status agent_sql
+# .statement_timeout_seconds. No migration: rollback to 0.75.0 is the image
+# alone (it ignores the variable; agents get the Console's limit again).
+image: ghcr.io/fairtier/workspace-api:0.76.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
@@ -623,6 +628,13 @@ mcp:
   # to any application on the workspace's Casdoor. PLACEHOLDER until #90 is
   # released: set it to that tag in the same change as `image`.
   oauthMinImage: "0.40.0"
+  # How long one agent (MCP) SQL statement may run before DuckFlight cancels
+  # it: run_query, list_tables, describe_table. A Go duration; keep it below
+  # charts/duckflight queryTimeout (60s), which caps it anyway. A person's
+  # statement in the Console gets 65s. Reported to agents as workspace_status
+  # agent_sql.statement_timeout_seconds. Needs workspace-api 0.76.0+ (older
+  # images ignore it and give agents the Console's limit).
+  queryTimeout: "30s"
 
 # At-rest encryption of this box's stored credentials. The key is generated on
 # the box and never leaves it, so a rotation here is the box's own business:
