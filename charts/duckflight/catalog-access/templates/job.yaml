@@ -12,10 +12,10 @@ automountServiceAccountToken: false
 ---
 # Before DuckFlight's pod is replaced. Never blocks the sync: on a new machine
 # the warehouse is created later, and a hook that can't finish would hold
-# Argo CD at this commit. The CronJob goes on trying, every 5 minutes. Until
-# it has run, the editor's writes answer 403, and with agent access on
-# DuckFlight does not start at all (its read-only engine may not read yet); on
-# an existing machine the old pod keeps serving meanwhile.
+# Argo CD at this commit. The CronJob goes on trying, hourly. Until it has
+# run, the editor's writes answer 403 and, with agent access on, agent SQL
+# answers UNAVAILABLE: DuckFlight serves the editor and boots its read-only
+# engine by itself once the reader grant exists.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -37,8 +37,7 @@ spec:
       {{- include "catalogAccess.pod" (dict "root" . "command" "while [ $SECONDS -lt 60 ]; do timeout 120 /bin/bash /config/grant.sh && exit 0; sleep 10; done; echo 'not granted yet; the CronJob tries again'") | nindent 6 }}
 ---
 # A restored catalog, a new warehouse or a hand-removed grant needs the grant
-# again without anything changing in git. Every 5 minutes (values.yaml), so
-# that a new machine gets its grants soon after its warehouse exists. A failed run is
+# again without anything changing in git. Hourly (values.yaml). A failed run is
 # what to look for: kubectl -n fairtier-system get jobs -l app=duckflight-catalog-access
 apiVersion: batch/v1
 kind: CronJob

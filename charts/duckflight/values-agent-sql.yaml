@@ -36,7 +36,7 @@ readOnly:
   # The agents' engine signs in to the catalog with a client of its own, which
   # may only read (casdoor-seed makes it, catalog-access grants it): the
   # catalog refuses its writes as well as DuckDB. Needs image 0.6.1 / chart
-  # 0.0.20. The pod waits for the Secret.
+  # 0.0.20; from 0.6.2 a missing grant leaves the editor serving. The pod waits for the Secret.
   icebergSecret: duckflight-readonly-iceberg-secrets
   # No memoryLimit here: the agents' engine then gets a quarter of
   # resources.memoryLimit above and of tempDir.maxMiB, taken out of them and
