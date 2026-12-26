@@ -161,7 +161,9 @@ baseDomain: "fairtier.com"
 # 0.29.1: dependency patches only (vue, pinia, vue-tsc). 0.29.0 is the rollback.
 # 0.30.0: sends the version it read and shows the conflict. 0.29.1 is the
 # rollback.
-image: "ghcr.io/fairtier/console:0.30.0"
+# 0.31.0: sends expected_version on push mirror, OAuth client and service
+# accounts (needed by workspace-api >= 0.67); works with 0.65/0.66 too.
+image: "ghcr.io/fairtier/console:0.31.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
