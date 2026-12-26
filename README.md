@@ -63,7 +63,7 @@ the version Argo CD renders with on a machine (helm 4 may render differently).
 To run them locally:
 
 ```bash
-find charts -path '*/tests/*.sh' | sort | while read -r t; do bash "$t" || echo "FAILED $t"; done
+rc=0; for t in $(find charts -path '*/tests/*.sh' | sort); do bash "$t" || { echo "FAILED $t"; rc=1; }; done; (exit $rc)
 ```
 
 ## Contributing
