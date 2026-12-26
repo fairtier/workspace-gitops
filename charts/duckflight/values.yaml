@@ -191,7 +191,17 @@ image:
   # server; the editor serves, agent SQL answers UNAVAILABLE, and the engine is
   # retried until it boots. No schema change. Rollback: 0.6.1 with chart
   # 0.0.20, and catalog-access back to every 5 minutes.
-  tag: "0.6.2"
+  # 0.6.3, with chart 0.0.22 (no template change): an unset allowlist
+  # (ALLOWED_DIRECTORIES, READ_ONLY_ALLOWED_DIRECTORIES) now means nothing but
+  # the catalog instead of every bucket the key reaches; this machine names
+  # its bucket through engine/readOnly warehouseBucketSecret, so nothing
+  # changes here, and a startup INFO line now lists each engine's allowlist
+  # (a WARN if it is empty). No engine reads or stores DuckDB persistent
+  # secrets any more, the unrestricted one included. From chart 0.0.22 the
+  # chart is published as committed (version 0.0.22, appVersion 0.6.3), no
+  # longer rewritten from the tag. No schema change. Rollback: 0.6.2 with
+  # chart 0.0.21.
+  tag: "0.6.3"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default
 # (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's
@@ -306,8 +316,8 @@ otel:
 # from agent-token/.
 
 # Main-engine lockdown (chart 0.0.19). The warehouse allowlist is this
-# machine's bucket only; without it the default is every bucket the storage
-# key reaches. The pod waits for the Secret.
+# machine's bucket only; without it (DuckFlight 0.6.3) the engine reaches the
+# catalog and no data file. The pod waits for the Secret.
 engine:
   warehouseBucketSecret:
     name: fairtier-storage
