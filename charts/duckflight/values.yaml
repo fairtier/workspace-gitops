@@ -201,7 +201,13 @@ image:
   # chart is published as committed (version 0.0.22, appVersion 0.6.3), no
   # longer rewritten from the tag. No schema change. Rollback: 0.6.2 with
   # chart 0.0.21.
-  tag: "0.6.3"
+  # 0.6.4, with chart 0.0.23: an allowlist entry Kubernetes left as
+  # $(VAR) (an optional bucket Secret missing) is dropped with a WARN, so an
+  # empty allowlist always WARNs; the chart's default image.tag is its
+  # appVersion (pinned here regardless), and the chart is published only once
+  # its image exists. No engine or schema change. Rollback: 0.6.3 with chart
+  # 0.0.22, or 0.6.2 with chart 0.0.21.
+  tag: "0.6.4"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default
 # (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's
