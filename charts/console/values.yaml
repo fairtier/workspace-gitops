@@ -177,7 +177,12 @@ baseDomain: "fairtier.com"
 # port, database, user, password and sslmode as the connection_string
 # credential) with "Test connection". Stubs pinned to workspace-api 0.74.0;
 # nothing new from the API. No new FT_* configuration. 0.33.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.34.0"
+# 0.35.0: run warnings where a run is summarised: a warning badge on the
+# pipelines list's Last run (a load that took only the first page succeeds),
+# and a pipeline step's warnings in the workflow run timeline. Stubs pinned to
+# workspace-api 0.77.0; against an older API the fields are empty and nothing
+# shows. No new FT_* configuration. 0.34.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.35.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a

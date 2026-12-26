@@ -455,7 +455,13 @@ baseDomain: "fairtier.com"
 # call's deadline and reported as workspace_status agent_sql
 # .statement_timeout_seconds. No migration: rollback to 0.75.0 is the image
 # alone (it ignores the variable; agents get the Console's limit again).
-image: ghcr.io/fairtier/workspace-api:0.76.0
+# 0.77.0: run warnings wherever a run is summarised: Pipeline.last_run_warnings
+# (the latest run's), WorkflowStepRun.warnings (the step's pipeline run's),
+# and in MCP list_pipelines/get_pipeline/workspace_status (attention flags a
+# pipeline whose last run had warnings: its tables may be incomplete) and the
+# workflow step runs. Read from pipeline_runs.warnings. No migration, no chart
+# change: rollback to 0.76.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.77.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
