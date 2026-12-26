@@ -431,7 +431,7 @@ tokens), no DDL, no other database's tables, no superuser functions. A foreign
 key is checked as the table's owner, so the reference to `pipelines` needs no
 grant. Not closed: like any role, it can still connect to the box's other
 databases except `gitea` and `workspace_api`
-([above](#service-database-roles)), because Postgres grants `CONNECT`, `TEMP`
+([below](#service-database-roles)), because Postgres grants `CONNECT`, `TEMP`
 and `EXECUTE` on ordinary functions to `PUBLIC` by default: it can see their
 catalogs and make temporary tables there, but it has no privilege on their
 tables.
