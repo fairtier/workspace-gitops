@@ -18,6 +18,11 @@
 # browsers (no Sec-Fetch-Site, no Origin), which have no cookie to abuse.
 # The answer is a 403 from an ipAllowList that admits nobody.
 #
+# This is the edge half. On the editor, rill-deploy-shim (0.0.9+) also
+# refuses cross-origin GETs that are not page navigations, and navigations
+# to Rill's API routes (some change state on a GET); the viewer has only
+# this one.
+#
 # A separate IngressRoute next to the Ingress (ingress.yaml,
 # ingress-viewer.yaml): Traefik matches the more specific rule first, and the
 # priority makes that explicit. Same certificate Secret as the Ingress.
