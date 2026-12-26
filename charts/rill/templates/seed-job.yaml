@@ -1,3 +1,6 @@
+{{- if not (regexMatch "^[a-z][a-z0-9-]*$" .Values.gitUser.username) }}
+{{- fail "gitUser.username must be a plain Gitea user name" }}
+{{- end }}
 # Box-local seeding — the day-2-safe alternative to cloud-init secrets
 # (ARCHITECTURE.md, "Day-2 changes"): Rill's OIDC client + oauth2-proxy
 # cookie secret are GENERATED ON THE BOX, and the Casdoor application is

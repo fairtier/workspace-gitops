@@ -27,4 +27,7 @@ expect "gitea user: admin's token revoked after" "$out" '"$GITEA/api/v1/users/$G
 expect "gitea user: seed may replace rill-git" "$out" $'resourceNames: ["rill-git"]\n    verbs: ["patch"]'
 expect "gitea user: seed may restart the two pods" "$out" 'resourceNames: ["rill-0", "rill-viewer-0"]'
 
+if out=$(render --set 'gitUser.username=a/b'); then bad "plain user name only: rendered"
+elif has "$out" "plain Gitea user name"; then ok "plain user name only"; else bad "plain user name only: other error: $out"; fi
+
 exit $failed
