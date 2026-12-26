@@ -118,9 +118,10 @@ data:
     # These have no GitOps twin by design — they are the centrally-known
     # credentials, adopted by the seed Jobs. The guard is only that the file
     # was applied on this box at all; retiring it is what makes rotating one
-    # of them stick.
-    if kubectl -n fairtier-system get configmap box-config >/dev/null 2>&1 ||
-       kubectl -n fairtier-system get secret postgres-credentials >/dev/null 2>&1; then
+    # of them stick. box-config is the proof: only that file writes it.
+    # (postgres-credentials no longer is: the postgres app makes it on the box,
+    # charts/postgres/superuser-job.yaml.)
+    if kubectl -n fairtier-system get configmap box-config >/dev/null 2>&1; then
       retire fairtier-bootstrap.yaml \
         "the box itself — seed Jobs adopt these; rotation is day-2 ops" \
         "the contract objects exist in fairtier-system"

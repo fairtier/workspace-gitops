@@ -13,8 +13,8 @@ data:
   superuser.sh: |
     #!/bin/bash
     # The box superuser's password is made here, on the machine, and kept
-    # only in Secret postgres-credentials (ARCHITECTURE.md#superuser-password),
-    # when cloud-init didn't already write that Secret.
+    # only in Secret postgres-credentials (ARCHITECTURE.md#superuser-password).
+    # Machines created before cloud-init stopped writing that Secret keep theirs.
     set -euo pipefail
 
     if out=$(kubectl get secret postgres-credentials 2>&1 >/dev/null); then
