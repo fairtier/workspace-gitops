@@ -40,8 +40,9 @@ spec:
             # OpenFGA's own role, made by the openfga-db-role Job
             # (db-role.yaml) at wave -1; database "openfga" is created by the
             # postgres ensure-databases Job. Same three as deployment.yaml.
-            # Rolling back is pinning an earlier commit, which reads the
-            # superuser's URI cloud-init wrote (Secret openfga-postgres).
+            # No superuser lever: a commit from before the role read the
+            # superuser's URI from Secret openfga-postgres, which charts/postgres
+            # deletes (superuser-job.yaml), so such a commit no longer runs.
             - name: OPENFGA_DATASTORE_URI
               value: postgres://postgresql.fairtier-system.svc.cluster.local:5432/openfga?sslmode=disable
             - name: OPENFGA_DATASTORE_USERNAME

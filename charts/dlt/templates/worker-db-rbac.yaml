@@ -1,0 +1,51 @@
+{{- if and .Values.workspaceDb.enabled (ne .Values.workspaceDb.user "postgres") }}
+# RBAC for the worker's database role Job (worker-db.yaml). Its own account,
+# not dlt-seed: the seed reads the Gitea admin's login (gitea-secrets) and the
+# worker's Gitea tokens, none of which this Job has any business with.
+# Wave -2: it must exist before the wave -1 hook starts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dlt-worker-db
+  labels:
+    app: dlt-worker-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dlt-worker-db
+  labels:
+    app: dlt-worker-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  # Whether its password Secret is there; a name missing here would read as
+  # Forbidden, which the Job refuses to take for "absent".
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["dlt-worker-db"]
+    verbs: ["get"]
+  # Making it. `create` cannot be name-scoped (a K8s RBAC limitation); the
+  # Job creates only dlt-worker-db.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dlt-worker-db
+  labels:
+    app: dlt-worker-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dlt-worker-db
+subjects:
+  - kind: ServiceAccount
+    name: dlt-worker-db
+{{- end }}

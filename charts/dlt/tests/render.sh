@@ -117,6 +117,12 @@ expect "db role: worker connects as its role" "$out" 'postgres://dlt_worker:$(PG
 expect "db role: password from its own Secret" "$out" $'name: dlt-worker-db\n                  key: password'
 expect "db role: hook before the StatefulSet" "$out" $'name: dlt-worker-db-role\n  labels:\n    app: dlt-worker-db\n  annotations:\n    argocd.argoproj.io/hook: Sync\n    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation\n    argocd.argoproj.io/sync-wave: "-1"'
 expect "db role: grants ConfigMap before the hook" "$out" $'name: dlt-worker-db-grants\n  labels:\n    app: dlt-worker-db\n  annotations:\n    argocd.argoproj.io/sync-wave: "-2"'
+expect "db role: Job on its own account" "$(helm template t "$chart" -n fairtier-system --show-only templates/worker-db.yaml 2>&1)" "serviceAccountName: dlt-worker-db"
+wdb_rbac=$(helm template t "$chart" -n fairtier-system --show-only templates/worker-db-rbac.yaml 2>&1 | grep -v '^ *#')
+expect "db role: its account reads only its Secret" "$wdb_rbac" $'resourceNames: ["dlt-worker-db"]\n    verbs: ["get"]'
+expect "db role: its account is bound" "$wdb_rbac" $'  kind: Role\n  name: dlt-worker-db\nsubjects:\n  - kind: ServiceAccount\n    name: dlt-worker-db'
+refuse "db role: its account can't read the Gitea admin's login" "$wdb_rbac" "gitea-secrets"
+refuse "db role: seed account no longer reads its Secret" "$(helm template t "$chart" -n fairtier-system --show-only templates/seed-rbac.yaml 2>&1 | grep -v '^ *#')" "dlt-worker-db"
 expect "db role: run tables only" "$out" "GRANT SELECT, INSERT, UPDATE ON public.%I TO dlt_worker"
 expect "db role: grants in the API database" "$out" "db=workspace_api"
 fails "db role: needs the local plane" "needs workspacePlaneLocal" --set workspacePlaneLocal=false
@@ -129,6 +135,8 @@ out=$(render --set workspaceDb.user=postgres)
 expect "db role rollback: superuser again" "$out" 'postgres://postgres:$(PGPASSWORD)@'
 expect "db role rollback: superuser password" "$out" "key: postgres-password"
 refuse "db role rollback: no role hook" "$out" "name: dlt-worker-db-role"
+refuse "db role rollback: no account for it" "$out" "serviceAccountName: dlt-worker-db"
+refuse "db role rollback: no RBAC for it" "$out" $'kind: Role\nmetadata:\n  name: dlt-worker-db'
 out=$(render --set workspaceDb.enabled=false)
 refuse "db role: none without the database" "$out" "name: dlt-worker-db-role"
 fails "db role: plain name only" "plain lower-case Postgres role name" --set 'workspaceDb.user=a;b'

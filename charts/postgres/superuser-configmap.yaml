@@ -1,0 +1,51 @@
+# The superuser Job's script (superuser-job.yaml). Here, in a normal diffed
+# resource, and not inline in the hook: Argo CD does not diff hooks, so an
+# edit made only inside one would never sync (databases-configmap.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-superuser
+  labels:
+    app: postgres-superuser
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  superuser.sh: |
+    #!/bin/bash
+    # The box superuser's password is made here, on the machine, and kept
+    # only in Secret postgres-credentials (ARCHITECTURE.md#superuser-password),
+    # when cloud-init didn't already write that Secret.
+    set -euo pipefail
+
+    if out=$(kubectl get secret postgres-credentials 2>&1 >/dev/null); then
+      echo "postgres-credentials exists"
+    else
+      # Only NotFound counts as absent: any other error must not take the
+      # create path.
+      echo "$out" | grep -qi notfound || { echo "get postgres-credentials: $out" >&2; exit 1; }
+      # A data volume is already there: Postgres was initialised with a
+      # password this Job can't know. A new one would lock out every hook and
+      # the backup. Put the Secret back, or create it with a new password and
+      # then set that password over the local socket, which needs none
+      # (ARCHITECTURE.md#superuser-password).
+      if pvc=$(kubectl get pvc data-postgresql-0 2>&1 >/dev/null); then
+        echo "STOP: no Secret postgres-credentials, but volume data-postgresql-0 exists" >&2
+        exit 1
+      fi
+      echo "$pvc" | grep -qi notfound || { echo "get pvc data-postgresql-0: $pvc" >&2; exit 1; }
+      umask 077
+      # Finite read: an endless one dies with SIGPIPE under pipefail.
+      dd if=/dev/urandom bs=1024 count=1 2>/dev/null \
+        | tr -dc 'A-Za-z0-9' | head -c 40 > /tmp/password
+      [ "$(wc -c < /tmp/password)" -eq 40 ]
+      kubectl create secret generic postgres-credentials --from-file=postgres-password=/tmp/password
+      rm -f /tmp/password
+      echo "postgres-credentials created"
+    fi
+
+    # Machines created before this carry the superuser's password in three
+    # more Secrets from cloud-init, one DSN each for Casdoor, OpenFGA and
+    # Lakekeeper. Every service has its own role now and nothing reads them.
+    for s in casdoor-conf openfga-postgres lakekeeper-postgres; do
+      kubectl delete secret "$s" --ignore-not-found
+    done

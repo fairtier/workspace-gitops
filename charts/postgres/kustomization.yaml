@@ -6,6 +6,9 @@ kind: Kustomization
 namespace: fairtier-system
 
 resources:
+  - superuser-rbac.yaml
+  - superuser-configmap.yaml
+  - superuser-job.yaml
   - databases-configmap.yaml
   - ensure-databases-job.yaml
   - statefulset.yaml

@@ -30,7 +30,10 @@ expect "role: hook changes reach the box" "$(render --show-only templates/seed-r
 
 out=$(render --set database.user=postgres)
 refuse "rollback: no role hook" "$out" "name: casdoor-db-role"
-expect "rollback: the DSN cloud-init wrote" "$(render --set database.user=postgres --show-only templates/deployment.yaml)" $'name: casdoor-conf\n                  key: dataSourceName'
+rdeploy=$(render --set database.user=postgres --show-only templates/deployment.yaml)
+expect "rollback: the superuser signs in" "$rdeploy" 'value: "user=postgres password=$(CASDOOR_DB_PASSWORD) host='
+expect "rollback: with the box's superuser password" "$rdeploy" $'name: postgres-credentials\n                  key: postgres-password'
+refuse "rollback: not the old cloud-init DSN" "$rdeploy" $'name: casdoor-conf\n'
 expect "rollback: record guard as the superuser" "$(render --set database.user=postgres --show-only templates/record-guard-job.yaml)" "- --username=postgres"
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'

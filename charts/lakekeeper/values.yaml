@@ -41,10 +41,10 @@ externalDatabase:
   # The catalog's own role (ARCHITECTURE.md#service-database-roles), made
   # with its Secret by the Sync hook in charts/lakekeeper/db-role before the
   # migration Job and the catalog roll; `user` must match database.user
-  # there. Rolling back is the four lines that were here before:
-  #   userSecret: lakekeeper-postgres, userSecretKey: postgres-user,
-  #   passwordSecret: lakekeeper-postgres, passwordSecretKey: postgres-password
-  # (the superuser, from cloud-init). The superuser still reads, writes and
+  # there. Rolling back to the superuser is
+  #   user: postgres, passwordSecret: postgres-credentials,
+  #   passwordSecretKey: postgres-password
+  # (made on the box by charts/postgres). The superuser still reads, writes and
   # migrates every table whoever owns it; the role and its Secret stay and
   # are reused on the way forward.
   user: lakekeeper

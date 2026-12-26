@@ -1,0 +1,60 @@
+# RBAC for the superuser Job (superuser-job.yaml). Wave -2: it must exist
+# before the wave -1 hook pod starts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgres-superuser
+  labels:
+    app: postgres-superuser
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: postgres-superuser
+  labels:
+    app: postgres-superuser
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  # Whether the Secret is there. Only NotFound counts as absent; a name
+  # missing here would read as Forbidden, which the Job refuses to take for
+  # "absent".
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["postgres-credentials"]
+    verbs: ["get"]
+  # Making it. `create` cannot be name-scoped (a K8s RBAC limitation); the
+  # Job creates only postgres-credentials.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  # The three superuser DSNs machines created before the box made its own
+  # password got from cloud-init. Nothing reads them any more.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["casdoor-conf", "openfga-postgres", "lakekeeper-postgres"]
+    verbs: ["delete"]
+  # A data volume that already exists was initialised with some password: a
+  # new one would lock every service out, so the Job stops instead.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: ["data-postgresql-0"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: postgres-superuser
+  labels:
+    app: postgres-superuser
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: postgres-superuser
+subjects:
+  - kind: ServiceAccount
+    name: postgres-superuser

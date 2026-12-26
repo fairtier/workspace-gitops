@@ -372,7 +372,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   {{- if eq .Values.workspaceDb.user "postgres" }}
-                  # Written by cloud-init into fairtier-system.
+                  # Made on the box by charts/postgres (superuser-job.yaml).
                   name: postgres-credentials
                   key: postgres-password
                   {{- else }}

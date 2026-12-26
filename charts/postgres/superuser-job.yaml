@@ -1,0 +1,45 @@
+# Makes the box superuser's password (Secret postgres-credentials) when it is
+# absent, before the StatefulSet that initialises Postgres with it, and
+# removes the three superuser DSNs older machines got from cloud-init. The
+# script is in superuser-configmap.yaml; ARCHITECTURE.md#superuser-password.
+#
+# Wave -1 Sync hook: after its RBAC and ConfigMap (wave -2), before the
+# wave-0 StatefulSet. Idempotent: on every later sync the Secret exists and
+# there is nothing to delete.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-superuser
+  labels:
+    app: postgres-superuser
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: postgres-superuser
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: postgres-superuser
+      containers:
+        - name: superuser
+          # kubectl + bash, the seed Jobs' pin (charts/gitea/values.yaml).
+          image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
+          command: ["/bin/bash", "/script/superuser.sh"]
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      volumes:
+        - name: script
+          configMap:
+            name: postgres-superuser

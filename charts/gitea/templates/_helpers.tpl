@@ -19,7 +19,7 @@ entrypoint (environment-to-ini) merges these into /etc/gitea/app.ini.
   valueFrom:
     secretKeyRef:
       {{- if eq .Values.database.user "postgres" }}
-      # Written by cloud-init (the rollback lever, see values.yaml database).
+      # Made on the box by charts/postgres (the rollback lever, see values.yaml database).
       name: postgres-credentials
       key: postgres-password
       {{- else }}

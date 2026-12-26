@@ -54,7 +54,7 @@ spec:
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  # Written by cloud-init into fairtier-system.
+                  # Made on the box by charts/postgres (superuser-job.yaml).
                   name: postgres-credentials
                   key: postgres-password
           volumeMounts:
