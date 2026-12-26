@@ -37,6 +37,9 @@ spec:
         # again.
         fairtier.com/gitea-user: {{ .Values.gitUser.username | quote }}
     spec:
+      # Its own account (templates/rbac.yaml): read-only grants for the
+      # machine status. Not `default`, which every other pod here may run as.
+      serviceAccountName: workspace-api
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

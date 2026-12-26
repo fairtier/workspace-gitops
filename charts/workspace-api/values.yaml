@@ -428,7 +428,10 @@ baseDomain: "fairtier.com"
 # transformations; trigger races fixed. No migration: rollback 0.69.0 alone.
 # 0.70.1: agent triggers check row AND file; refusal wording; Gitea PR paging.
 # 0.70.2: agent saves and workflow-step triggers check row AND file.
-image: ghcr.io/fairtier/workspace-api:0.70.2
+# 0.71.0: machine status (MachineService, MCP machine_status), read only,
+# through the chart's own ServiceAccount (templates/rbac.yaml). No migration:
+# rollback to 0.70.2 is the image alone; the account and grants may stay.
+image: ghcr.io/fairtier/workspace-api:0.71.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
