@@ -444,7 +444,13 @@ baseDomain: "fairtier.com"
 # caller's identity and role from the same directory lookup as every
 # administrator check. No migration, no chart change: rollback to 0.73.0 is
 # the image alone (console 0.33 falls back to the token API there).
-image: ghcr.io/fairtier/workspace-api:0.74.0
+# 0.75.0: rate limits on every MCP tool call and every API call with an
+# access token (per token/grant and per person; read/query/trigger/write;
+# never a Console sign-in), in memory, defaults for 4 GB, env
+# ACCESS_TOKEN_RATE_* (none set here). The dlt-worker's maintenance report is
+# still taken, logged as deprecated. No migration, no chart change: rollback
+# to 0.74.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.75.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
