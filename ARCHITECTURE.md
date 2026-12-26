@@ -280,6 +280,39 @@ ArgoCD runs with concurrency caps sized for a two-core box
 so a big release queues inside ArgoCD rather than rendering and applying
 everything in parallel.
 
+A release also moves the pin that every child Application tracks, so without
+help ArgoCD renders all of them again even when one changed (50 renders per
+release on a box in December 2026, about 30 s of repo-server time). The
+`argocd.argoproj.io/manifest-generate-paths` annotation names the directory an
+app is built from, and ArgoCD skips the render when nothing under it changed.
+This works for a pinned commit, not only for webhooks: when `targetRevision`
+moves, the controller asks the repo-server (`UpdateRevisionForPaths`) for the
+files changed between the last compared and the new commit, and if none is under
+the path it moves the cached manifests to the new commit, so the render that
+follows is a cache hit. The cache key of a git source leaves out
+`targetRevision` but keeps the rest of the source, so a change to the
+Application itself (its Helm parameters) still renders, as does every app when
+the cluster's API versions change (a k3s upgrade, a CRD added or removed); a
+hard refresh, a Redis restart or an expired cache entry (24 h) also fall back
+to a render. Every annotated app is a chart, a kustomization or a plain
+directory that reads nothing outside its own directory and takes no
+`valueFiles`. **A chart that starts using files outside its own
+directory must list those paths too**, or a change there will not reach the
+box until something under its own path changes. **Moving a file out of an
+annotated directory is not seen as a change there** (git reports a rename only
+under its new path), so the old app keeps serving the moved resource: in that
+release, also change a file in the old directory or hard-refresh that app. **Do not put it on an app that
+also has an external Helm chart as a source** (cert-manager, duckflight,
+lakekeeper, observability, betterstack-collector). ArgoCD 3.4 then tries to
+resolve the chart version as a git revision, and a release that changes that
+version fails with "failed to compare revisions … unable to resolve git
+revision". box-root has none either: it passes `targetRevision` to its own
+chart as a parameter, so its source changes on every release and it renders
+anyway. To see it work, the repo-server logs `manifest cache miss: …Path:charts/<app>…`
+once or twice per app it renders; after a release that changes one chart, only
+that chart, `charts/root`, the multi-source apps and any app whose parameters
+from charts/root changed should appear.
+
 Version pins and their sources are recorded in
 [charts/root/values.yaml](./charts/root/values.yaml) (chart versions) and the component
 values files (image tags). **Pin everything; no `:latest`.** Images from

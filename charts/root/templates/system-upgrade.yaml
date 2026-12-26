@@ -12,6 +12,7 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/manifest-generate-paths: /charts/system-upgrade
   labels:
     app.kubernetes.io/name: system-upgrade
     fairtier.com/customer: "{{ .Values.slug }}"

@@ -15,6 +15,7 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/manifest-generate-paths: /charts/bootstrap-retire
   labels:
     app.kubernetes.io/name: bootstrap-retire
     fairtier.com/customer: "{{ .Values.slug }}"

@@ -20,6 +20,7 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/manifest-generate-paths: /charts/box-release
   labels:
     app.kubernetes.io/name: box-release
     fairtier.com/customer: "{{ .Values.slug }}"
