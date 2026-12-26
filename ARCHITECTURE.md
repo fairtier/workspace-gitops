@@ -1592,7 +1592,14 @@ holds `lakekeeper-oidc`, the catalog's administrator, mounted in its pod only.
 warehouse exactly `describe`, `select` and `modify`: compaction commits a rewrite of an
 existing table and expiry removes its old snapshots, both `modify`; it creates nothing,
 so no `create`. The orphan sweep reads and deletes files in the bucket with the
-storage key, not through the catalog. It is a user, not a role member: the control
+storage key, not through the catalog. It is not the narrowest grant: `modify` on the
+warehouse also carries the warehouse's own administration (delete, deactivate, rename,
+storage, storage credential, soft deletion, protection; `warehouse.fga` in Lakekeeper
+0.12.4) and, on every table, drop and rename, so a leaked token of this client could
+deactivate the warehouse. The job holds the bucket key anyway, and the `dlt-oidc` it
+replaces holds all of that and `create` too. The narrower form, `describe` on the
+warehouse and `modify` on each namespace, needs a reconcile of namespaces here (a new
+one waits for the next hourly run) and is not built. It is a user, not a role member: the control
 plane doesn't know this principal and leaves it alone. Before this grant the job used
 `dlt-oidc`, the worker's client, which also holds `create` and reaches the worker RPCs
 on workspace-api's internal port; there the job's own application may send its run
