@@ -172,7 +172,13 @@ image:
   # value change. 0.5.7 + chart 0.0.17 is the rollback.
   # 0.5.9: golang.org/x/net 0.65.0 (GO-2026-7051, CPU on IDN hostnames). Image
   # only, chart stays 0.0.18; 0.5.8 is the rollback.
-  tag: "0.5.9"
+  # 0.6.0 (with chart 0.0.19 in charts/root/values.yaml, they move together):
+  # the main engine is locked down like the read-only one — no SET/RESET/
+  # PRAGMA, ATTACH, local files, INSTALL/LOAD or secret DDL from clients;
+  # credentials are files, so /proc/self/environ no longer holds them.
+  # Rollback: image 0.5.9 with chart 0.0.18. After it is live, rotate the
+  # credentials once (platform docs/runbooks/member-removal.md, steps 2-3).
+  tag: "0.6.0"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default
 # (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's
@@ -285,3 +291,11 @@ otel:
 # (on since 2026-12),
 # which adds values-agent-sql.yaml on top of this file and the token Secret
 # from agent-token/.
+
+# Main-engine lockdown (chart 0.0.19). The warehouse allowlist is this
+# machine's bucket only; without it the default is every bucket the storage
+# key reaches. The pod waits for the Secret.
+engine:
+  warehouseBucketSecret:
+    name: fairtier-storage
+    key: s3Bucket
