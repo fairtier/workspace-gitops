@@ -25,6 +25,8 @@ local cases = {
   { "pending, other annotations", { metadata = { annotations = { foo = "true" } }, status = { phase = "Pending" } }, "Progressing" },
   { "pending, opted in, no pod yet", { metadata = { annotations = optin }, status = { phase = "Pending" } }, "Healthy" },
   { "pending, opted in, pod scheduled", { metadata = { annotations = optin_scheduled }, status = { phase = "Pending" } }, "Progressing" },
+  { "pending, opted in, provisioning started (Immediate class)", { metadata = { annotations = { ["fairtier.com/healthy-until-first-consumer"] = "true", ["volume.kubernetes.io/storage-provisioner"] = "x" } }, status = { phase = "Pending" } }, "Progressing" },
+  { "pending, opted in, provisioning started (beta key)", { metadata = { annotations = { ["fairtier.com/healthy-until-first-consumer"] = "true", ["volume.beta.kubernetes.io/storage-provisioner"] = "x" } }, status = { phase = "Pending" } }, "Progressing" },
   { "pending, opt-in not \"true\"", { metadata = { annotations = { ["fairtier.com/healthy-until-first-consumer"] = "yes" } }, status = { phase = "Pending" } }, "Progressing" },
   { "opted in, bound", { metadata = { annotations = optin_scheduled }, status = { phase = "Bound" } }, "Healthy" },
   { "no status yet", { metadata = {} }, "Unknown" },

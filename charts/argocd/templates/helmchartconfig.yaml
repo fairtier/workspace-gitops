@@ -68,14 +68,25 @@ spec:
         # makes the whole Application Progressing and the machine status
         # (workspace-api, MCP machine_status) flag it for that day.
         #
-        # Why not "every Pending claim": a health script sees only the claim,
-        # not its StorageClass, so it cannot tell a claim waiting for its pod
-        # from one whose provisioner is broken. Opt-in keeps every other claim
-        # on the built-in rule. And the exception ends when the scheduler picks
-        # a node (volume.kubernetes.io/selected-node): from there a claim still
-        # Pending is a provisioning in progress or stuck, and shows as such.
+        # Why not "every Pending claim": the script sees only the claim, not
+        # its StorageClass, and a Pending claim is also what a broken
+        # provisioner leaves. Opt-in keeps every other claim on the built-in
+        # rule. Even an opted-in claim is Healthy only while two annotations
+        # are both absent:
+        #   - volume.kubernetes.io/selected-node: the scheduler sets it when a
+        #     pod is placed, only for WaitForFirstConsumer classes;
+        #   - volume.(beta.)kubernetes.io/storage-provisioner: the PV
+        #     controller sets it when provisioning starts, at once for an
+        #     Immediate class and after selected-node for WaitForFirstConsumer.
+        # So on a self-hosted cluster whose default class binds Immediate, a
+        # stuck claim is Progressing as before. Not covered: a claim naming a
+        # StorageClass that does not exist, or no default class at all; then
+        # neither annotation ever appears, and a health script has no clock.
         #
-        # Tested by charts/argocd/tests/health.sh, which runs this script.
+        # Replaces Argo's built-in PVC check on the box: re-read
+        # gitops-engine's health_pvc.go on an ArgoCD minor bump. Like any cm
+        # edit, a change here restarts the application controller and server
+        # once (the chart's checksum/cm). Tested by charts/argocd/tests/health.sh.
         resource.customizations.health.PersistentVolumeClaim: |
           hs = {}
           local phase = nil
@@ -88,7 +99,10 @@ spec:
             hs.status = "Degraded"
           elseif phase == "Pending" then
             local a = obj.metadata.annotations or {}
-            if a["fairtier.com/healthy-until-first-consumer"] == "true" and a["volume.kubernetes.io/selected-node"] == nil then
+            local waiting = a["volume.kubernetes.io/selected-node"] == nil
+              and a["volume.kubernetes.io/storage-provisioner"] == nil
+              and a["volume.beta.kubernetes.io/storage-provisioner"] == nil
+            if a["fairtier.com/healthy-until-first-consumer"] == "true" and waiting then
               hs.status = "Healthy"
               hs.message = "Waiting for its first consumer (WaitForFirstConsumer binding)"
             else
