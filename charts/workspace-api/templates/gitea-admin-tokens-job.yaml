@@ -1,0 +1,65 @@
+# Revokes the admin-owned Gitea token platform-editor that the API used before
+# Secret platform-git moved to its own user (gitea-user-job.yaml,
+# ARCHITECTURE.md#service-gitea-users).
+#
+# PostSync, so it runs once the app is healthy: by then the Deployment has
+# restarted onto the new token (the fairtier.com/gitea-user annotation rolls
+# it in the same sync), and nothing uses the admin's any more. It is revoked
+# only once platform-git holds the user's token, so this never takes away the
+# one the Secret still uses.
+#
+# Idempotent: on every later sync there is nothing to revoke (404). An app
+# that never turns Healthy keeps the admin's token until it does.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: workspace-api-gitea-admin-tokens
+  labels:
+    app: workspace-api-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: workspace-api-gitea-admin-tokens
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: workspace-api-seed
+      containers:
+        - name: revoke
+          image: {{ .Values.seedImage }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              GITEA={{ .Values.giteaURL | default "http://gitea:3000" | quote }}
+              BOT={{ .Values.gitUser.username | quote }}
+              i=0
+              until curl -sf "$GITEA/api/healthz" >/dev/null || [ "$i" -ge 60 ]; do
+                echo "Waiting for Gitea..."; i=$((i + 1)); sleep 5
+              done
+              GITEA_USER=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-username}' | base64 -d)
+              GITEA_PASS=$(kubectl get secret gitea-secrets -o jsonpath='{.data.admin-password}' | base64 -d)
+              user=$(kubectl get secret platform-git -o jsonpath='{.data.username}' | base64 -d)
+              if [ "$user" != "$BOT" ]; then
+                echo "platform-git still holds a token of ${user:-nobody}: $GITEA_USER's platform-editor left alone"
+                exit 0
+              fi
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
+                "$GITEA/api/v1/users/$GITEA_USER/tokens/platform-editor")
+              case $code in
+                204) echo "revoked $GITEA_USER's token platform-editor" ;;
+                404) echo "$GITEA_USER has no token platform-editor" ;;
+                *) echo "revoking $GITEA_USER's platform-editor answered $code" >&2; exit 1 ;;
+              esac
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}

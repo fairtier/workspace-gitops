@@ -24,7 +24,8 @@
 #      the read-only clone token in Secret pipelines-git
 #      (Phase 2: the pipelines-restore/-sync containers pull the checkout
 #      the worker schedules from). The box's own workspace-api writes it,
-#      with the platform-editor token from rill seed step 4.
+#      with the platform-editor token of its own Gitea user
+#      (charts/workspace-api/templates/gitea-user-job.yaml).
 #   4. box age keypair (Phase 3, localized credentials): the agekey init
 #      container (the worker image) generates it into an emptyDir; this
 #      step turns it into Secret dlt-age if absent. Neither half leaves the

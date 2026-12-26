@@ -13,11 +13,13 @@
 #      ensure it carries the callbacks for BOTH Rill hostnames (edit +
 #      dashboards viewer) — the ensure step is what converges
 #      already-provisioned boxes;
-#   3. create the Gitea repo `rill` + seed README/.gitignore if absent,
-#      and mint the sidecar access token into Secret rill-git if absent
-#      (Gitea admin credentials from gitea-secrets);
-#   4. mint the platform-editor token into Secret platform-git if absent —
-#      the box workspace-api's BOX_GIT_TOKEN;
+#   3. create the Gitea repo `rill` + seed README/.gitignore if absent
+#      (Gitea admin credentials from gitea-secrets), make the sidecars'
+#      restricted Gitea user {{ .Values.gitUser.username }} with write on
+#      `rill` only, and keep a working token of it in Secret rill-git
+#      (ARCHITECTURE.md#service-gitea-users);
+#   4. (moved: the platform-editor token, Secret platform-git, is minted by
+#      the workspace-api chart, templates/gitea-user-job.yaml);
 #   5. mint the snapshot-sidecar bearer into Secret rill-snapshot-auth if
 #      absent — what gates the published rill-snapshot endpoint
 #      (ingressroute-snapshot.yaml).
@@ -215,9 +217,8 @@ spec:
               # --- 3. Gitea: rill repo + sidecar token --------------------
               # The customer's Rill project content lives in a private repo
               # under the fixed Gitea admin (charts/gitea seed). The
-              # snapshot sidecar clones/pushes it with a scoped access
-              # token stored in Secret rill-git (create-if-absent — Gitea
-              # tokens cannot be read back).
+              # snapshot sidecars clone/push it with a token of their own
+              # restricted user (step 3b), stored in Secret rill-git.
               GITEA=http://gitea:3000
 
               i=0
@@ -340,54 +341,141 @@ spec:
                 fi
               fi
 
-              if ! secret_absent rill-git; then
-                echo "rill-git already exists"
+              # --- 3b. The Rill sidecar's Gitea user ---------------------------
+              # The editor's and the viewer's snapshot sidecars pull and push
+              # the rill repo, and nothing else. Their token belongs to a
+              # restricted local user that is a collaborator with write on
+              # `rill` only, not to the site admin, whose token reaches every
+              # repo and the admin API (ARCHITECTURE.md#service-gitea-users).
+              # Its password is random and kept nowhere: nobody signs in as it,
+              # the admin mints its tokens. A user of that name that signs in
+              # through Casdoor is someone's account, and the Job stops rather
+              # than hand it the sidecar's access.
+              BOT={{ .Values.gitUser.username | quote }}
+              code=$(curl -s -o /tmp/bot.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
+                "$GITEA/api/v1/users/$BOT")
+              case $code in
+                200)
+                  jq -e '.source_id == 0' /tmp/bot.json >/dev/null || {
+                    echo "Gitea user $BOT signs in through an identity provider: not the Rill sidecar's user. Rename that account." >&2
+                    exit 1
+                  }
+                  if jq -e '.restricted and (.is_admin | not)' /tmp/bot.json >/dev/null; then
+                    echo "Gitea user $BOT exists"
+                  else
+                    curl -sf -X PATCH -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                      -d '{"restricted":true,"admin":false}' "$GITEA/api/v1/admin/users/$BOT" >/dev/null
+                    echo "Gitea user $BOT made restricted and not an admin again"
+                  fi ;;
+                404)
+                  pw=$(rand 40)
+                  jq -n --arg u "$BOT" --arg pw "$pw" \
+                    --arg e "$BOT@customer-{{ .Values.slug }}.{{ .Values.baseDomain }}" \
+                    '{username: $u, email: $e, password: $pw, must_change_password: false,
+                      restricted: true, visibility: "private", send_notify: false}' \
+                    | curl -sf -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                        -d @- "$GITEA/api/v1/admin/users" >/dev/null
+                  unset pw
+                  echo "Gitea user $BOT created" ;;
+                *)
+                  echo "Gitea user lookup answered $code" >&2
+                  exit 1 ;;
+              esac
+              rm -f /tmp/bot.json
+
+              # Set on every run, so a changed grant converges back.
+              curl -sf -X PUT -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
+                -d '{"permission":"write"}' \
+                "$GITEA/api/v1/repos/$GITEA_USER/rill/collaborators/$BOT" >/dev/null
+              echo "$BOT: write on rill"
+
+              # Keeps a working token of the bot in Secret rill-git (Gitea token
+              # name rill-sidecar). The Secret's token is the bot's when Gitea
+              # lists a token of that name for the bot whose last eight
+              # characters match: Gitea ignores the user name a token comes
+              # with, so asking with the token itself can't tell the admin's
+              # from the bot's. Anything else gets a new bot token: no Secret
+              # yet, the admin-owned token the Secret held before, or one Gitea
+              # no longer lists (after a restore). Gitea tokens can't be read
+              # back, so the bot's token of that name is deleted first.
+              # The admin's old token is revoked after the pods have restarted
+              # with this one (gitea-admin-tokens-job.yaml).
+              restart_pods=false
+              mint=true
+              if secret_absent rill-git; then
+                exists=false
+                # A deleted Secret: the bot's token of this name, deleted below,
+                # may be the one a running pod holds.
+                restart_pods=true
               else
-                # A half-seeded run may have left a token we cannot read
-                # back — delete by name before minting a fresh one.
-                curl -sf -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens/rill-sidecar" || true
-                TOKEN=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" \
-                  -H "Content-Type: application/json" \
+                exists=true
+                user=$(kubectl get secret rill-git -o jsonpath='{.data.username}' | base64 -d)
+                if [ "$user" = "$BOT" ]; then
+                  last8=$(kubectl get secret rill-git -o jsonpath='{.data.token}' | base64 -d | tail -c 8)
+                  code=$(curl -s -o /tmp/tokens.json -w '%{http_code}' -u "$GITEA_USER:$GITEA_PASS" \
+                    "$GITEA/api/v1/users/$BOT/tokens?limit=50")
+                  [ "$code" = 200 ] || { echo "listing $BOT's tokens answered $code" >&2; exit 1; }
+                  if jq -e --arg l "$last8" '.[] | select(.name == "rill-sidecar" and .token_last_eight == $l)' \
+                       /tmp/tokens.json >/dev/null; then
+                    echo "rill-git holds a working token of $BOT"
+                    mint=false
+                  else
+                    echo "rill-git: Gitea doesn't list its token as $BOT's rill-sidecar: minting a new one"
+                    restart_pods=true
+                  fi
+                  rm -f /tmp/tokens.json
+                  unset last8
+                else
+                  echo "rill-git holds a token of ${user:-nobody}: moving it to $BOT"
+                fi
+              fi
+              if [ "$mint" = true ]; then
+                curl -s -o /dev/null -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
+                  "$GITEA/api/v1/users/$BOT/tokens/rill-sidecar" || true
+                TOKEN=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" -H "Content-Type: application/json" \
                   -d '{"name":"rill-sidecar","scopes":["write:repository"]}' \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens" | jq -r '.sha1')
+                  "$GITEA/api/v1/users/$BOT/tokens" | jq -r '.sha1')
                 if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
                   echo "token creation failed" >&2
                   exit 1
                 fi
-                kubectl create secret generic rill-git \
-                  --from-literal=username="$GITEA_USER" \
-                  --from-literal=token="$TOKEN"
-                echo "rill-git created"
+                if [ "$exists" = false ]; then
+                  kubectl create secret generic rill-git \
+                    --from-literal=username="$BOT" \
+                    --from-literal=token="$TOKEN"
+                else
+                  # Through a file, not an argument.
+                  (umask 077; jq -n --arg u "$BOT" --arg t "$TOKEN" \
+                    '{stringData: {username: $u, token: $t}}' > /tmp/patch.json)
+                  kubectl patch secret rill-git --type merge --patch-file /tmp/patch.json
+                  rm -f /tmp/patch.json
+                fi
+                unset TOKEN
+                echo "rill-git: new token of $BOT"
               fi
 
-              # --- 4. Platform editor token: mint -------------------------
-              # The box workspace-api's BOX_GIT_TOKEN: a scoped write token
-              # for the box-repo editor and the pipeline/transformation
-              # mirrors, all of which now run on the box. One token under the
-              # Gitea admin covers all admin repos (rill + transformations).
-              #
-              # It used to be deposited to central as well (the "credential
-              # inversion"), back when central converged these repos.
-              # Retired in split Phase 3E.
-              if ! secret_absent platform-git; then
-                echo "platform-git already exists"
-              else
-                curl -sf -X DELETE -u "$GITEA_USER:$GITEA_PASS" \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens/platform-editor" || true
-                PTOKEN=$(curl -sf -u "$GITEA_USER:$GITEA_PASS" \
-                  -H "Content-Type: application/json" \
-                  -d '{"name":"platform-editor","scopes":["write:repository"]}' \
-                  "$GITEA/api/v1/users/$GITEA_USER/tokens" | jq -r '.sha1')
-                if [ -z "$PTOKEN" ] || [ "$PTOKEN" = "null" ]; then
-                  echo "platform-editor token creation failed" >&2
-                  exit 1
-                fi
-                kubectl create secret generic platform-git \
-                  --from-literal=username="$GITEA_USER" \
-                  --from-literal=token="$PTOKEN"
-                echo "platform-git created"
+              # A token replaced because Gitea no longer had it (a restore, a
+              # Gitea database emptied in place) or because its Secret was
+              # deleted reaches the sidecars only when their pods start, and
+              # nothing in their templates changed. Not after the move from the
+              # admin's token: the fairtier.com/gitea-user annotation restarts
+              # them then, and the admin's token works until they have.
+              if [ "$restart_pods" = true ]; then
+                for pod in rill-0 rill-viewer-0; do
+                  if out=$(kubectl delete pod "$pod" --wait=false 2>&1); then
+                    echo "$pod restarted onto the new token"
+                  elif echo "$out" | grep -qi notfound; then
+                    echo "no $pod running"
+                  else
+                    echo "restart $pod: $out" >&2; exit 1
+                  fi
+                done
               fi
+
+              # Step 4 (the platform-editor token, Secret platform-git) moved to
+              # the workspace-api chart (templates/gitea-user-job.yaml), the app
+              # that uses it: its user is a collaborator on repos the dlt seed
+              # makes, which exist by the time that app syncs.
 
               # --- 5. Snapshot-sidecar bearer: mint ----------------------
               # Gates the published rill-snapshot endpoint
@@ -400,12 +488,11 @@ spec:
                   --from-literal=token="$(rand 48)"
               fi
 
-              # Neither secret is deposited to central any more (split Phase
-              # 3E). Both are consumed on the box: platform-git is the box
-              # workspace-api's BOX_GIT_TOKEN, and rill-snapshot-auth is what
-              # the snapshot sidecar checks and the box's own workspace-api
-              # presents. Central deleted its copies along with the RPCs, and
-              # the box is the only place either was ever authoritative.
+              # rill-snapshot-auth is not deposited to central any more
+              # (split Phase 3E): it is what the snapshot sidecar checks and
+              # the box's own workspace-api presents. Central deleted its copy
+              # along with the RPCs, and the box is the only place it was ever
+              # authoritative.
           env:
             - name: CUSTOMER_NAME
               valueFrom:

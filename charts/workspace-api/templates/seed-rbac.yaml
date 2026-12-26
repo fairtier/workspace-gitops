@@ -21,8 +21,10 @@ metadata:
 rules:
   # `get` is name-scoped; `create` cannot be (K8s RBAC limitation) but the
   # Job only ever creates workspace-api-crypto, workspace-api-oauth-state and
-  # console-oidc, and the workspace-api-db-role Job (db-role.yaml), which runs
-  # as the same account, workspace-api-db.
+  # console-oidc, the workspace-api-db-role Job (db-role.yaml), which runs
+  # as the same account, workspace-api-db, and the workspace-api-gitea-user
+  # Job (gitea-user-job.yaml) platform-git. gitea-secrets is read by the
+  # latter and by gitea-admin-tokens-job.yaml for the Gitea admin's login.
   #
   # Every Secret the Job reads must be listed here. A missing name does not
   # read as absent — it reads as Forbidden, which secret_absent refuses to
@@ -30,8 +32,19 @@ rules:
   # once already (rill-seed, rill-snapshot-auth).
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["workspace-api-crypto", "workspace-api-oauth-state", "console-oidc", "workspace-api-db"]
+    resourceNames: ["workspace-api-crypto", "workspace-api-oauth-state", "console-oidc", "workspace-api-db", "gitea-secrets", "platform-git"]
     verbs: ["get"]
+  # gitea-user-job.yaml replaces the token in platform-git when it is not the
+  # API's Gitea user's, or Gitea no longer has it...
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["platform-git"]
+    verbs: ["patch"]
+  # ...and then restarts the API, which reads it at start.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["workspace-api"]
+    verbs: ["get", "patch"]
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["create"]

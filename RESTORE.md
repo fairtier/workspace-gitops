@@ -294,8 +294,9 @@ SELECT format($$UPDATE "user" SET password=%L, password_salt=%L, password_type=%
 SQL
 psql -X -v ON_ERROR_STOP=1 --single-transaction -d casdoor -f /work/casdoor.sql
 
-# Gitea: its admin, the tokens of the services (the admin's and the pipeline
-# worker's user's), and the sign-in through Casdoor. As Gitea's own role: it
+# Gitea: its admin, the tokens of the services (the admin's and those of the
+# pipeline worker's, the Rill sidecars' and workspace-api's users), and the
+# sign-in through Casdoor. As Gitea's own role: it
 # owns these databases, so nothing it put there runs as the superuser.
 { echo "SET ROLE gitea;"; q gitea_new <<"SQL"; } > /work/gitea.sql
 SET ROLE gitea;
@@ -306,7 +307,7 @@ SELECT format($$DELETE FROM access_token WHERE name=%L AND uid=(SELECT id FROM "
 INSERT INTO access_token (uid, name, token_hash, token_salt, token_last_eight, scope, created_unix, updated_unix)
   SELECT id, %L, %L, %L, %L, %L, %s, %s FROM "user" WHERE name=%L;$$,
     t.name, u.name, t.name, token_hash, token_salt, token_last_eight, scope, t.created_unix, t.updated_unix, u.name)
-  FROM access_token t JOIN "user" u ON u.id = t.uid WHERE u.name IN ($$fairtier-admin$$, $$fairtier-dlt-worker$$);
+  FROM access_token t JOIN "user" u ON u.id = t.uid WHERE u.name IN ($$fairtier-admin$$, $$fairtier-dlt-worker$$, $$fairtier-rill$$, $$fairtier-workspace-api$$);
 SQL
 psql -X -v ON_ERROR_STOP=1 --single-transaction -d gitea -f /work/gitea.sql
 rm /work/casdoor.sql /work/gitea.sql
@@ -320,7 +321,12 @@ new machine has. So is `DELETE 0`: a token the old machine didn't have.
 Three `INSERT 0 0` mean that the backup is from before the pipeline worker had
 a Gitea user of its own (`fairtier-dlt-worker`, `gitBot.username` in
 `charts/dlt/values.yaml`; use yours in the block above if you changed it), so its tokens have no user to
-belong to. Go on; step 7 makes the user and its tokens again.
+belong to. Go on; step 7 makes the user and its tokens again. Likewise one
+`INSERT 0 0` for `rill-sidecar` and one for `platform-editor`: the backup is
+from before the Rill sidecars (`fairtier-rill`, `gitUser.username` in
+`charts/rill/values.yaml`) and workspace-api (`fairtier-workspace-api`,
+`gitUser.username` in `charts/workspace-api/values.yaml`) had users of their
+own; step 7 makes those again too.
 
 ## 5. The encryption key
 
@@ -479,6 +485,26 @@ kf rollout status statefulset dlt-worker --timeout=600s
 
 The seed's log says `new token of fairtier-dlt-worker` for `dlt-git`,
 `transformations-git` and `pipelines-git`.
+
+**Only after `INSERT 0 0` for `rill-sidecar` or `platform-editor` in step 4:**
+the same for the `rill` app, then the `workspace-api` app (its user is a
+collaborator on the repos the other two make). Each restarts its pods onto the
+new token:
+
+```bash
+for app in rill:rill-seed workspace-api:workspace-api-gitea-user; do
+  a=${app%%:*} j=${app#*:}
+  kf delete job "$j" --ignore-not-found
+  kubectl -n argocd patch application "$a" --type merge -p '{"operation":{"initiatedBy":{"username":"restore"},"sync":{}}}'
+  until kf get job "$j" > /dev/null 2>&1; do sleep 5; done
+  kf wait --for=condition=complete "job/$j" --timeout=900s
+done
+kf rollout status statefulset rill --timeout=600s
+kf rollout status deployment workspace-api --timeout=300s
+```
+
+The logs say `rill-git: new token of fairtier-rill` and
+`platform-git: new token of fairtier-workspace-api`.
 
 Catalogs and DuckFlight keep answers for a while, so restart DuckFlight.
 Restart workspace-api with it, so that it reads Casdoor's keys again:

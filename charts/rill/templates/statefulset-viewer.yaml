@@ -28,6 +28,10 @@ spec:
         # COPIED onto the PVC at boot, so without this, config edits sit
         # in the ConfigMap while the pod keeps the copy it took last boot.
         checksum/rill-project: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        # Whose Gitea token the snapshot sidecar holds (Secret rill-git, rill
+        # seed step 3b). New with the move off the admin's token, so the pod
+        # restarts onto the new token in the same sync; a rename does again.
+        fairtier.com/gitea-user: {{ .Values.gitUser.username | quote }}
     spec:
       terminationGracePeriodSeconds: 30
       # No container in this pod talks to the K8s API.
