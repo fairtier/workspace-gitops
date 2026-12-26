@@ -228,7 +228,7 @@ injection path; nothing reads config from the cluster at render time.
 | `workspace-db` (1)        | [workspace-db/](./charts/workspace-db/) (plain manifests, `migrate/migrate` Sync-hook Job) — schema of the box-local `workspace` database (created by the postgres ensure-databases Job): local-first run history for the dlt-worker on a box that has **not** been cut over, the box half of the control-plane/workspace-plane state inversion; migrations are additive-only and column-compatible with the central run tables. **Dead once `workspacePlaneLocal` is on** (Phase 3D): the worker then records runs straight into `workspace_api`, where the Console reads them, so this database stops being written and is kept only as the rollback target                                        | `fairtier-system` |
 | `openfga` (1)             | [openfga/](./charts/openfga/) (kustomize, image `openfga/openfga:v1.23.0`)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
 | `lakekeeper` (2)          | chart `lakekeeper` **0.11.0** (image `v0.12.4`) + [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml) + [lakekeeper/ingress/](./charts/lakekeeper/ingress/)                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
-| `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` **0.0.18** (image `0.5.9`, DuckDB 2.0.1 without the tpch/tpcds extensions; chart and image move together, since 0.0.8 defaults the tag to `latest`, except for an image-only release such as 0.5.9, which keeps chart 0.0.18; 0.0.18 and 0.0.17 have the templates of 0.0.16 (they ship with images 0.5.8 and 0.5.7, which add startup warnings for weak secrets); 0.0.16 adds `rateLimit.authFailureRps`, `authFailureBurst` and `trustedProxies`, with 0 meaning off; 0.0.15 adds `auth.disabled` and refuses conflicting auth values at render (image 0.5.5 fails closed); 0.0.14 has no template change; 0.0.13, 0.0.12, 0.0.11 and 0.0.10 have the templates of 0.0.9; 0.0.9 adds `tempDir.maxMiB`, probes that survive a stalled machine, and optional Secret references for the read-only token and the warehouse bucket, the latter two used only with `mcpEnabled`; 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — off here unless `mcpEnabled`, see [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml); 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/) + [duckflight/catalog-access/](./charts/duckflight/catalog-access/) (what the SQL editor may write in the catalog, [details](#duckflights-access-to-the-catalog))                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
+| `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` **0.0.20** (image `0.6.1`, DuckDB 2.0.1 without the tpch/tpcds extensions; 0.0.20 adds `readOnly.icebergSecret`, the read-only engine's own catalog client ([access to the catalog](#duckflights-access-to-the-catalog)); 0.0.19 (image 0.6.0) locks the main engine down like the read-only one, takes credentials as files, and adds `engine.*`; chart and image move together, since 0.0.8 defaults the tag to `latest`, except for an image-only release such as 0.5.9, which keeps chart 0.0.18; 0.0.18 and 0.0.17 have the templates of 0.0.16 (they ship with images 0.5.8 and 0.5.7, which add startup warnings for weak secrets); 0.0.16 adds `rateLimit.authFailureRps`, `authFailureBurst` and `trustedProxies`, with 0 meaning off; 0.0.15 adds `auth.disabled` and refuses conflicting auth values at render (image 0.5.5 fails closed); 0.0.14 has no template change; 0.0.13, 0.0.12, 0.0.11 and 0.0.10 have the templates of 0.0.9; 0.0.9 adds `tempDir.maxMiB`, probes that survive a stalled machine, and optional Secret references for the read-only token and the warehouse bucket, the latter two used only with `mcpEnabled`; 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — off here unless `mcpEnabled`, see [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml); 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/) + [duckflight/catalog-access/](./charts/duckflight/catalog-access/) (what the SQL editor may write in the catalog, [details](#duckflights-access-to-the-catalog))                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
 | `gitea` (2)               | [gitea/](./charts/gitea/) (mini chart, image `docker.gitea.com/gitea:1.27.3-rootless`) — hosted git for transformation repos                                                                                                                                                                                                                                                                                                                                                                                                             | `fairtier-system` |
 | `rill` (2)                | [rill/](./charts/rill/) (mini chart, image `rilldata/rill:v0.92.2` + oauth2-proxy `v7.15.6` + snapshot-sidecar `0.5.1` in git mode + `rill-deploy-shim` `0.0.8`, enabled — it fronts Rill and turns the Deploy button into a `TriggerSnapshot`) — the box BI tool; **two instances of the same project**: the editor (`rill.`) and a read-only `--preview` viewer (`dashboards.`), each with its own PVC + oauth2-proxy; project content synced with the on-box Gitea repo (see [Rill project git sync](#rill-project-git-sync))                                             | `fairtier-system` |
 | `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker:0.32.0` + snapshot-sidecar `0.5.1` in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a Job of its own per run, in the namespace `fairtier-transform` (`dbtRun.mode: pod`, [dbt run pods](#dbt-run-pods)), because a dbt project is foreign code: no file and no secret of the worker's, a catalog token that ends with the pod, and a network of its own. `python -m dlt_worker.probes dbt-isolation` in the worker container checks that from inside a build. With `dbtRun.mode: container` it runs in a second container of the worker pod (`dbt`), with its own user, a read-only root file system, no volume but an empty `/tmp`, and the token of `dlt-dbt` ([dbt's access to the catalog](#dbts-access-to-the-catalog)); with `dbtContainer.catalogIdentity` off as well, it gets the worker's own OAuth client `dlt-oidc` instead, and a project can read that client and act as the worker: in the catalog (where it may change and drop the pipelines' tables), toward the box's own workspace-api (whose poll hands out `file_upload` storage credentials), and toward the FairTier control plane, where `box-secrets` fetches the machine's centrally held secrets and `box-release` asks for the deploy pin with it. Before pod mode every machine ran that way, or with dbt inside the worker container itself, so `dlt-oidc` has to be rotated once after the switch ([how](#dlt-oidc-rotation), in a change of its own). The container shares the pod's network, so it reaches what the worker reaches ([what that does not stop](#what-the-dbt-container-does-not-stop)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
@@ -1300,13 +1300,21 @@ port-forward pod/dlt-worker-0 8484` (no other pod [reaches the worker](#ingress-
 
 ## DuckFlight's access to the catalog
 
-DuckFlight signs in to Lakekeeper with the Casdoor client in Secret
-`duckflight-iceberg-secrets` (the box-seeded application `duckflight`), which
-Lakekeeper knows as the user `oidc~admin/duckflight`. Both of its engines use it:
-the main one, behind the Console SQL editor, and the read-only one for agent SQL,
-which attaches the lake `READ_ONLY`.
+DuckFlight's two engines sign in to Lakekeeper as two users, each with a Casdoor
+client the casdoor seed makes on the machine:
 
-**What it may do.** Read every table, and write: it is the only member of the
+| Engine | Client (Secret) | Lakekeeper user | May |
+|---|---|---|---|
+| main, behind the Console SQL editor | `duckflight` (`duckflight-iceberg-secrets`) | `oidc~admin/duckflight` | read and write the whole warehouse |
+| read-only, for agent SQL (only while `mcpEnabled`) | `duckflight-readonly` (`duckflight-readonly-iceberg-secrets`) | `oidc~admin/duckflight-readonly` | `describe` and `select` on the warehouse, nothing else |
+
+Agent SQL is therefore read-only three times over: DuckFlight's parser
+allowlist, the lake attached `READ_ONLY`, and a catalog principal that may not
+write. The read-only engine's own client needs DuckFlight 0.6.1 (chart 0.0.20,
+`readOnly.icebergSecret` in [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml));
+before it both engines used the main client.
+
+**What the main engine may do.** Read every table, and write: it is the only member of the
 Lakekeeper role `sql-editor`, which holds `create` and `modify` on the warehouse.
 That is what the editor needs to `CREATE SCHEMA`, `CREATE TABLE … AS`, `INSERT`,
 `UPDATE`, `DELETE` and `DROP` anywhere in the lake, the tables of pipelines and
@@ -1334,9 +1342,13 @@ the user on every reconcile. A role is a principal of its own that it leaves
 alone, and a self-hosted machine needs no control plane for it: `modify` implies
 `select` and `describe`, so the role alone lets DuckFlight read too.
 
-**The grant.** [catalog-access/](./charts/duckflight/catalog-access/) registers the
-user, finds or creates the role, makes its grants on the warehouse exactly
-`create` and `modify`, and makes DuckFlight its only member. It compares first and
+**The grant.** [catalog-access/](./charts/duckflight/catalog-access/) registers both
+users, makes the read-only one's grants on the warehouse exactly `describe` and
+`select` (taking anything more away), and only then finds or creates the role,
+makes its grants on the warehouse exactly `create` and `modify`, and makes the
+main engine's user its only member: a run that cannot set up the reader stops
+before the editor's writes. The control plane doesn't know the read-only client;
+the machine grants it alone. It compares first and
 writes only what differs. A Sync hook in the DuckFlight Application runs it
 before the pod is replaced and gives up after about a minute (on a new machine the
 warehouse comes later); a CronJob runs it every hour. Like dbt's grant job it
@@ -1347,8 +1359,8 @@ restored catalog):
 
 ```bash
 kubectl -n fairtier-system logs job/duckflight-catalog-access-initial
-# "unchanged: oidc~admin/duckflight writes in warehouse default through role sql-editor",
-# or the lines it changed. "warehouse default doesn't exist yet" on a new machine:
+# "unchanged: oidc~admin/duckflight writes in warehouse default through role
+# sql-editor; oidc~admin/duckflight-readonly reads", or the lines it changed. "warehouse default doesn't exist yet" on a new machine:
 # the CronJob grants once it does.
 ```
 
@@ -1361,25 +1373,39 @@ drop table lake.rollout_check.t;
 drop schema lake.rollout_check;
 ```
 
-A 403 naming `can_create_namespace` means the grant is missing; run it now with
+With agent access on, the read-only engine must read and be refused by the
+catalog too. Through the MCP server (`run_query`) or any agent client:
+`select count(*) from <namespace>.<table>` answers. A write never reaches the
+catalog from there (the parser refuses it first), so check the catalog's side in
+Lakekeeper's log after the first agent query:
+
+```bash
+kubectl -n fairtier-system logs deploy/lakekeeper --since=10m \
+  | grep -o '"principal":"oidc~admin/duckflight[^"]*"' | sort | uniq -c
+# both oidc~admin/duckflight (editor) and oidc~admin/duckflight-readonly (agents)
+kubectl -n fairtier-system get secret duckflight-readonly-iceberg-secrets  # exists
+```
+
+A 403 naming `can_create_namespace` from the editor means the grant is missing; run it now with
 `kubectl -n fairtier-system create job --from=cronjob/duckflight-catalog-access
 grant-now` and read its log. A failing run doesn't fail the sync; look for it
 with `kubectl -n fairtier-system get jobs -l app=duckflight-catalog-access`.
 
-**What it does not cover.** The read-only engine uses the same client, so its
-lake is read-only through DuckDB's `READ_ONLY` attach and DuckFlight's statement
-allowlist, no longer also through the catalog. A separate reader client for that
-engine would put the catalog back behind it.
-
-**Rolling back** to a tree without this chart leaves the role and its grants in
-the catalog: Argo CD prunes the CronJob, ConfigMap and ServiceAccount (the
-finished hook Job stays), not what they wrote. To take the writes away, delete
-the role as the catalog's administrator (`DELETE /management/v1/role/<id>` of
-`sql-editor`). Schemas and tables made through the editor stay owned by
-`oidc~admin/duckflight`, and ownership lets it write and drop them; deleting the
-user (`DELETE /management/v1/user/oidc~admin%2Fduckflight`) takes that too, and
-the control plane, or DuckFlight's next request, registers it again without it
-(with this chart still in place, its next run makes it the role's member again).
+**Rolling back.** DuckFlight image 0.6.0 / chart 0.0.19 do not know
+`readOnly.icebergSecret` and run the agents' engine on the main client, which
+now writes. So move the DuckFlight pin back only together with this chart, and
+a rollback to a tree without this chart has to take the writes away by hand, or
+agent SQL is left with the catalog as no layer at all. Argo CD prunes the
+CronJob, ConfigMap and ServiceAccount (the finished hook Job stays), not what
+they wrote. As the catalog's administrator, delete the role
+(`DELETE /management/v1/role/<id>` of `sql-editor`). Schemas and tables made
+through the editor stay owned by `oidc~admin/duckflight`, and ownership lets it
+write and drop them; deleting the user
+(`DELETE /management/v1/user/oidc~admin%2Fduckflight`) takes that too, and the
+control plane, or DuckFlight's next request, registers it again without it.
+With this chart still in place, its next run makes it the role's member again.
+The client `duckflight-readonly` and its read grants can stay; nothing older
+uses them.
 
 ## dbt's access to the catalog
 

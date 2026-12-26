@@ -1,4 +1,4 @@
-# DuckFlight's writes in the catalog (script: configmap.yaml). The account
+# DuckFlight's grants in the catalog (script: configmap.yaml). The account
 # may do nothing in Kubernetes: the script needs only Lakekeeper and Casdoor.
 apiVersion: v1
 kind: ServiceAccount

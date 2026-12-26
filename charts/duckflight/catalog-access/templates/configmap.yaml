@@ -14,7 +14,10 @@ data:
     #!/bin/bash
     # Let DuckFlight's main engine (the Console SQL editor) write to the lake:
     # make its principal the one member of the role ROLE, and give the role
-    # exactly `create` and `modify` on the warehouse. Writes only what differs.
+    # exactly `create` and `modify` on the warehouse. Before that, give the
+    # read-only engine's own principal READER exactly `describe` and `select`,
+    # so that the catalog refuses the agents' writes whatever the editor may.
+    # Writes only what differs.
     #
     # Why a role and not grants on the user: the FairTier control plane, where
     # there is one, registers the same user with `describe` and `select` and
@@ -28,6 +31,8 @@ data:
     LK=http://lakekeeper:8181
     WAREHOUSE={{ .Values.warehouse | squote }}
     PRINCIPAL={{ .Values.principal | squote }}
+    READER={{ .Values.readerPrincipal | squote }}
+    READ='["describe","select"]'
     ROLE={{ .Values.role | squote }}
     WANT='["create","modify"]'
 
@@ -88,11 +93,25 @@ data:
       exit 1
     fi
 
-    # Registered, so that the role may name it before DuckFlight's first
-    # request. Lakekeeper registers it by itself on that request too.
-    jq -n --arg id "$PRINCIPAL" --arg name "${PRINCIPAL##*/}" \
-      '{id: $id, name: $name, "user-type": "application", "update-if-exists": true}' > /tmp/user
-    call "register DuckFlight's account" -X POST "$LK/management/v1/user" -d @/tmp/user
+    # Registered, so that grants may name them before DuckFlight's first
+    # request. Lakekeeper registers them by itself on that request too.
+    for p in "$PRINCIPAL" "$READER"; do
+      jq -n --arg id "$p" --arg name "${p##*/}" \
+        '{id: $id, name: $name, "user-type": "application", "update-if-exists": true}' > /tmp/user
+      call "register $p" -X POST "$LK/management/v1/user" -d @/tmp/user
+    done
+
+    grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
+
+    # The read-only engine's principal on the warehouse: exactly READ, first.
+    # If this fails the job stops before the editor gets its writes.
+    call "read the warehouse's grants" "$grants"
+    jq --arg id "$READER" --argjson want "$READ" '
+      [.assignments[] | select(.user == $id) | .type] as $have
+      | ($have - ["ownership", "pass_grants", "manage_grants"]) as $managed
+      | {writes: [($want - $have)[] | {type: ., user: $id}],
+         deletes: [($managed - $want)[] | {type: ., user: $id}]}' /tmp/answer > /tmp/change
+    change "warehouse $WAREHOUSE, $READER" "$grants" /tmp/change
 
     # find_role: the role's id in /tmp/role, empty if there is none. Names are
     # unique per project without regard to case.
@@ -117,7 +136,6 @@ data:
 
     # The role on the warehouse: exactly WANT. Ownership and grant rights are
     # not this job's business and are left alone.
-    grants="$LK/management/v1/permissions/warehouse/$warehouse/assignments"
     call "read the warehouse's grants" "$grants"
     jq --arg role "$role" --argjson want "$WANT" '
       [.assignments[] | select(.role == $role) | .type] as $have
@@ -137,5 +155,5 @@ data:
     change "role $ROLE" "$members" /tmp/change
 
     if [ "$changes" -eq 0 ]; then
-      echo "unchanged: $PRINCIPAL writes in warehouse $WAREHOUSE through role $ROLE"
+      echo "unchanged: $PRINCIPAL writes in warehouse $WAREHOUSE through role $ROLE; $READER reads"
     fi

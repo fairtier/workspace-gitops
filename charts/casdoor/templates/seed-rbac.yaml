@@ -30,6 +30,7 @@ rules:
       - lakekeeper-oidc
       - web-oidc
       - duckflight-iceberg-secrets
+      - duckflight-readonly-iceberg-secrets
       - dlt-oidc
       - rill-iceberg-secrets
       - mcp-introspection-oidc

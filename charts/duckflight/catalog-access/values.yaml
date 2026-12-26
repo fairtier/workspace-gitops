@@ -8,6 +8,10 @@ warehouse: default
 # the box-seeded application `duckflight` of organization `admin` is
 # `admin/duckflight`.
 principal: oidc~admin/duckflight
+# The read-only engine's own client (Secret duckflight-readonly-iceberg-secrets,
+# application `duckflight-readonly`): describe and select on the warehouse,
+# nothing else.
+readerPrincipal: oidc~admin/duckflight-readonly
 # The Lakekeeper role that holds the writes, and its grants on the warehouse.
 role: sql-editor
 # Hourly: on a new machine the warehouse is created after the first sync, and
