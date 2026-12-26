@@ -2,7 +2,7 @@ name: Charts
 
 # `helm lint` on every local chart (a directory with a Chart.yaml; the rest of
 # charts/ is values for an upstream chart or a kustomize directory) and every
-# charts/*/tests/*.sh. The tools are pinned to what renders on a workspace
+# tests/*.sh under charts/ (charts/lakekeeper/db-role/tests is one level down). The tools are pinned to what renders on a workspace
 # machine: ArgoCD's repo-server runs helm 3.19.4, and kustomize 5.8 (kubectl
 # 1.36 carries a 5.x of its own; the tests use `kubectl kustomize`).
 
@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: charts-${{ github.ref }}
-  cancel-in-progress: true
+  # A result for every master commit; only a PR's superseded runs are cut short.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   charts:
@@ -64,21 +65,26 @@ jobs:
 
       - name: helm lint
         run: |
+          mapfile -t charts < <(find charts -name Chart.yaml -printf '%h\n' | sort)
+          [ "${#charts[@]}" -gt 0 ] || { echo "::error::no Chart.yaml under charts/"; exit 1; }
           failed=0
-          while IFS= read -r chart; do
-            echo "::group::helm lint $chart"
-            helm lint "$chart" || { echo "::error::helm lint failed: $chart"; failed=1; }
+          for chart in "${charts[@]}"; do
+            echo "::group::helm lint --strict $chart"
+            helm lint --strict "$chart" || { echo "::error::helm lint failed: $chart"; failed=1; }
             echo "::endgroup::"
-          done < <(find charts -name Chart.yaml -printf '%h\n' | sort)
+          done
+          echo "linted ${#charts[@]} charts"
           exit "$failed"
 
       - name: Chart tests
         run: |
+          mapfile -t tests < <(find charts -path '*/tests/*.sh' | sort)
+          [ "${#tests[@]}" -gt 0 ] || { echo "::error::no tests/*.sh under charts/"; exit 1; }
           failed=0
-          shopt -s nullglob
-          for t in charts/*/tests/*.sh; do
+          for t in "${tests[@]}"; do
             echo "::group::$t"
             bash "$t" || { echo "::error file=$t::$t failed"; failed=1; }
             echo "::endgroup::"
           done
+          echo "ran ${#tests[@]} tests"
           exit "$failed"

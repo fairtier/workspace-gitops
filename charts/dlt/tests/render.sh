@@ -24,7 +24,8 @@ out=$(render --set dbtRun.mode=container)
 # Nothing may be created there or point a run at it.
 expect "container: grant job hands over from the run account" "$out" 'OTHER="system:serviceaccount:fairtier-transform:dbt-run"'
 expect "container: grant job for the container account" "$out" 'NAME="system:serviceaccount:fairtier-system:dlt-dbt"'
-rest=$(grep -v -e '^ *#' -e 'OTHER="system:serviceaccount:fairtier-transform:dbt-run"' <<<"$out")
+handover='OTHER="system:serviceaccount:fairtier-transform:dbt-run"'
+rest=$(grep -v '^ *#' <<<"${out//"$handover"/}")
 refuse "container: no run namespace" "$rest" "fairtier-transform"
 refuse "container: no run pod mode" "$out" "DBT_RUN_MODE"
 expect "container: dbt container" "$out" 'name: dbt'
