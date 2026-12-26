@@ -1,7 +1,7 @@
-# Nightly compaction CronJob. Auth mirrors the dlt-worker StatefulSet
-# (charts/dlt/templates/statefulset.yaml): the box-seeded dlt-worker
-# Casdoor client against the on-box Lakekeeper (writer principal
-# oidc~admin/dlt-worker, granted by the platform worker), and the
+# Nightly compaction CronJob. Auth: the job's own box-seeded Casdoor client
+# (values.yaml oidcSecret; principal oidc~admin/iceberg-maintenance, granted
+# describe, select and modify by charts/duckflight/catalog-access) against the
+# on-box Lakekeeper and workspace-api's internal port, and the
 # cloud-init-staged fairtier-storage credentials for direct data-file IO.
 # The token URL is the public auth hostname — boxes hairpin it through
 # Traefik, same as Rill's OAUTH2_SERVER_URI.
@@ -163,19 +163,18 @@ spec:
                   value: {{ .Values.catalogURI | quote }}
                 - name: WAREHOUSE
                   value: {{ .Values.warehouse | quote }}
-                # The box's dlt-worker Casdoor client — generated on the box
-                # by the casdoor-seed Job; already a Lakekeeper warehouse
-                # writer. Same reuse pattern as box-rill; a dedicated
-                # maintenance client is a worker-side follow-up.
+                # The job's own Casdoor client (values.yaml oidcSecret),
+                # generated on the box by the casdoor-seed Job and granted
+                # in the catalog by duckflight-catalog-access.
                 - name: OIDC_CLIENT_ID
                   valueFrom:
                     secretKeyRef:
-                      name: dlt-oidc
+                      name: {{ required "oidcSecret" .Values.oidcSecret }}
                       key: client-id
                 - name: OIDC_CLIENT_SECRET
                   valueFrom:
                     secretKeyRef:
-                      name: dlt-oidc
+                      name: {{ required "oidcSecret" .Values.oidcSecret }}
                       key: client-secret
                 - name: OIDC_TOKEN_URL
                   value: "https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}/api/login/oauth/access_token"

@@ -117,6 +117,16 @@ baseDomain: "fairtier.com"
 # unchanged; 0.13.2 is the rollback (the outbox volume may stay).
 image: ghcr.io/fairtier/iceberg-maintenance:0.14.0
 
+# The job's Casdoor client (keys client-id, client-secret), for the catalog
+# and the run report. iceberg-maintenance-oidc is its own: application
+# iceberg-maintenance, made by the casdoor seed, granted describe, select and
+# modify on the warehouse by charts/duckflight/catalog-access, and admitted by
+# workspace-api (>= 0.73.0) to its run report alone. Until 2026-12 it was
+# dlt-oidc, the worker's client, which also reaches the worker RPCs and holds
+# create; dlt-oidc is still the rollback and works on both sides.
+# ARCHITECTURE.md#iceberg-maintenance-identity has the order.
+oidcSecret: iceberg-maintenance-oidc
+
 # Lakekeeper warehouse to compact — box convention, same as dlt/DuckFlight/
 # Rill (charts/dlt/values.yaml warehouse).
 warehouse: default
@@ -299,7 +309,7 @@ orphanSweep:
 # The run report (image >= 0.14.0): at the end of every run, success or not,
 # the job sends its summary to the box workspace-api's internal port, which the
 # machine status (Console, MCP machine_status) shows. Same OIDC client as the
-# catalog below (dlt-oidc), which the internal port already accepts; the
+# catalog (oidcSecret), which the internal port admits to this one RPC; the
 # workspace-api NetworkPolicy lets this job's pods in. A report the API does
 # not take waits on a small volume for the next run.
 report:
