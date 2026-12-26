@@ -1,9 +1,14 @@
 {{/*
 Git env shared by the git-restore init container and the snapshot sidecar
-(statefulset.yaml). Secret rill-git (username + token) is minted on the box
-by the rill seed Job — see seed-job.yaml step 3.
+(statefulset.yaml, statefulset-viewer.yaml). Called with (dict "ctx" .
+"secret" <name>): the editor reads Secret rill-git (a write token), the
+pull-only viewer rill-viewer-git (a read token). Both hold username + token
+of the sidecars' Gitea user, minted on the box by the rill seed Job — see
+seed-job.yaml step 3b.
 */}}
 {{- define "rill.gitEnv" -}}
+{{- $secret := .secret }}
+{{- with .ctx }}
 - name: SNAPSHOT_BACKEND
   value: git
 - name: SNAPSHOT_PROJECT_DIR
@@ -19,13 +24,14 @@ by the rill seed Job — see seed-job.yaml step 3.
 - name: GIT_USERNAME
   valueFrom:
     secretKeyRef:
-      name: rill-git
+      name: {{ $secret }}
       key: username
 - name: GIT_TOKEN
   valueFrom:
     secretKeyRef:
-      name: rill-git
+      name: {{ $secret }}
       key: token
+{{- end }}
 {{- end }}
 
 {{/*

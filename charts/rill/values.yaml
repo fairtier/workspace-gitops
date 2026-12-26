@@ -144,10 +144,21 @@ icebergSecretsName: rill-iceberg-secrets
 # sync = fast-forward pull only when the tree is clean; save = commit +
 # plain push (autosave + SIGTERM) — never force, never auto-merge. A
 # rejected push surfaces as status "remote_changed" on the snapshot RPC.
+# The snapshot sidecars' own Gitea user (ARCHITECTURE.md#service-gitea-users):
+# a restricted local user with write on the rill repo only, made by the rill
+# seed (step 3b), whose tokens are in Secrets rill-git (the editor's, write)
+# and rill-viewer-git (the viewer's, read). Renaming it makes a new user and
+# moves the tokens; the old user, its collaboration and its tokens stay valid
+# until the old user is deleted by hand in Gitea. Not the Gitea admin's or
+# another service's user name (the seed refuses those).
+gitUser:
+  username: fairtier-rill
+
 git:
   # fairtier-admin is the fixed Gitea admin the gitea seed creates
   # (charts/gitea/templates/seed-job.yaml); the rill seed creates the
-  # repo under it and mints the sidecar token (Secret rill-git).
+  # repo under it. The sidecars' tokens (Secrets rill-git and
+  # rill-viewer-git) belong to gitUser above, not to the admin.
   remoteURL: http://gitea:3000/fairtier-admin/rill.git
   branch: main
   # How soon a Console or agent save reaches the editing instance, and so how

@@ -27,3 +27,7 @@ data:
   seedSha: {{ include (print $.Template.BasePath "/seed-job.yaml") . | sha256sum | quote }}
   # Same for the database role hook; its SQL is in a diffed ConfigMap already.
   dbRoleSha: {{ include (print $.Template.BasePath "/db-role.yaml") . | sha256sum | quote }}
+  # Same for the API's Gitea user hook and the PostSync hook that revokes the
+  # admin's platform-editor token.
+  giteaUserSha: {{ include (print $.Template.BasePath "/gitea-user-job.yaml") . | sha256sum | quote }}
+  adminTokensSha: {{ include (print $.Template.BasePath "/gitea-admin-tokens-job.yaml") . | sha256sum | quote }}
