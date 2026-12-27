@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Render checks for box-secrets' identity: the jobs sign in with the client of
 # the application box-secrets (Secret box-secrets-oidc) and may read no other
-# client, the worker's dlt-oidc least of all (ARCHITECTURE.md#box-secrets-identity).
+# client, the worker's dlt-oidc least of all (ARCHITECTURE.md#box-applications-on-centrals-internal-api).
 # Run from anywhere with helm 3 on PATH. Prints what failed and exits non-zero.
 set -uo pipefail
 chart=$(cd "$(dirname "$0")/.." && pwd)

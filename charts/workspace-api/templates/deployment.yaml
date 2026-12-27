@@ -189,25 +189,27 @@ spec:
             # --- FairTier relay identity ----------------------------------
             # Every FairTier API relay (assist drafting, failure alerts)
             # authenticates with a client-credentials token from this box's
-            # OWN Casdoor, with the worker's dlt-oidc client (box-secrets has
-            # a client of its own since 2026-12). In-cluster token URL, public issuer
-            # stamped into the token — same split and same hairpin rationale
-            # as AUTH_JWKS_URL above. Set unconditionally: it names no relay,
+            # OWN Casdoor, with the client of the application fairtier-relay
+            # (values.yaml relayOidcSecret), the only one central takes the
+            # relays from. In-cluster token URL, public issuer stamped into
+            # the token — same split and same hairpin rationale as
+            # AUTH_JWKS_URL above. Set unconditionally: it names no relay,
             # each relay's URL below is what turns that relay on.
-            # secretKeyRef optional: before casdoor-seed has minted dlt-oidc
-            # the env is incomplete and every relay simply stays off.
+            # secretKeyRef optional: before casdoor-seed has minted the
+            # Secret the env is incomplete and every relay stays off; the
+            # seed then restarts this Deployment once (its step 10).
             - name: FAIRTIER_RELAY_TOKEN_URL
               value: "http://casdoor:8000/api/login/oauth/access_token"
             - name: FAIRTIER_RELAY_OIDC_CLIENT_ID
               valueFrom:
                 secretKeyRef:
-                  name: dlt-oidc
+                  name: {{ .Values.relayOidcSecret | default "fairtier-relay-oidc" | quote }}
                   key: client-id
                   optional: true
             - name: FAIRTIER_RELAY_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: dlt-oidc
+                  name: {{ .Values.relayOidcSecret | default "fairtier-relay-oidc" | quote }}
                   key: client-secret
                   optional: true
             {{- if .Values.assistRelay }}

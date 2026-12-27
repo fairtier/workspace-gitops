@@ -837,10 +837,26 @@ corsAllowedOrigins: ""
 # or used.
 demoPublicBaseURL: "https://demo-data.fairtier.com"
 
+# The client both relays below authenticate to central with
+# (FAIRTIER_RELAY_OIDC_*): the application fairtier-relay, made by the casdoor
+# seed (charts/casdoor/values.yaml), the only one central takes Complete and
+# ReportPipelineFailure from. Not dlt-oidc, the worker's client, which pipeline
+# code can reach: with it, that code could call both relays in this machine's
+# name. (A failed run the worker reports still makes this API send
+# ReportPipelineFailure, with the report's error text: that path stays open to
+# pipeline code, behind central's alert limits.) The application name is a boundary against foreign code on the
+# machine, never against its owner, who controls Casdoor; against the owner,
+# central's per-workspace relay limits are the control.
+# ARCHITECTURE.md#box-applications-on-centrals-internal-api.
+#
+# dlt-oidc here is the rollback, and it works only while central still lets
+# the worker's application in (BOX_ACCEPT_WORKER_LEGACY).
+relayOidcSecret: fairtier-relay-oidc
+
 # AI drafting through the FairTier assist relay (0.22.0): the deployment
 # template sets FAIRTIER_ASSIST_URL so this box drafts with centrally held
-# LLM keys, authenticated with the shared FAIRTIER_RELAY_* identity (the
-# dlt-oidc client pair, set unconditionally). False is the rollback
+# LLM keys, authenticated with the shared FAIRTIER_RELAY_* identity
+# (relayOidcSecret above, set unconditionally). False is the rollback
 # lever — drafting returns to UNIMPLEMENTED ("coming soon"), nothing else
 # changes.
 assistRelay: true
@@ -848,7 +864,7 @@ assistRelay: true
 # Pipeline failure EMAILS through the FairTier alert relay (0.37.0): a failed
 # run's in-app notification is raised here, but the owner's address, their
 # preference and the sender identity live centrally, so the box pushes the
-# event over the same dlt-oidc identity the assist relay uses and central
+# event over the same relay identity the assist relay uses and central
 # sends the email. False is the rollback lever — the bell keeps working,
 # nothing else changes. The failure webhook (0.81.0, set in the Console) is
 # independent of this: it runs whether this is true or false.

@@ -67,6 +67,31 @@ expect "rotation: box-secrets lever reaches the seed" "$(render --set boxSecrets
 expect "rotation: box-secrets' client, no holder to restart" "$seed" 'rotate_when_asked box-secrets-oidc box-secrets "$BOX_SECRETS_OIDC_ROTATION" || rot_failed=1'
 expect "rotation: a new box-secrets client counts as rotated" "$seed" 'box-secrets-oidc) lever=$BOX_SECRETS_OIDC_ROTATION ;;'
 
+# The other clients of central's internal API, one application each, made and
+# rotated like box-secrets'; nothing that calls central signs in as dlt-oidc
+# (ARCHITECTURE.md#box-applications-on-centrals-internal-api).
+for entry in "federation-deposit federation-deposit-oidc FEDERATION_DEPOSIT_OIDC_ROTATION federationDepositOidcRotation" \
+             "box-release box-release-oidc BOX_RELEASE_OIDC_ROTATION boxReleaseOidcRotation" \
+             "fairtier-relay fairtier-relay-oidc FAIRTIER_RELAY_OIDC_ROTATION fairtierRelayOidcRotation"; do
+  read -r name secret env lever <<<"$entry"
+  expect "$name: in the work list" "$tpl" "$name $secret true"
+  app=$(echo "$tpl" | yq '.data."init_data.json.tpl"' | jq -c --arg n "$name" '.applications[] | select(.name == $n)
+    | {grantTypes, tags, redirectUris, enablePassword, enableSignUp}' 2>&1)
+  [ "$app" = '{"grantTypes":["client_credentials"],"tags":["dcr"],"redirectUris":[],"enablePassword":false,"enableSignUp":false}' ] &&
+    ok "$name: token-only, dcr, no sign-in address" || bad "$name: application is $app"
+  expect "$name: seed may write its Secret" "$rbac" "- $secret"
+  expect "$name: lever off by default" "$seed" $'name: '"$env"$'\n              value: ""'
+  expect "$name: lever reaches the seed" "$(render --set "$lever=2027-01-04" --show-only templates/seed-job.yaml)" $'name: '"$env"$'\n              value: "2027-01-04"'
+  expect "$name: a new client counts as rotated" "$seed" "$secret) lever=\$$env ;;"
+done
+expect "federation-deposit: rotated, no holder to restart" "$seed" 'rotate_when_asked federation-deposit-oidc federation-deposit "$FEDERATION_DEPOSIT_OIDC_ROTATION" || rot_failed=1'
+expect "box-release: rotated, no holder to restart" "$seed" 'rotate_when_asked box-release-oidc box-release "$BOX_RELEASE_OIDC_ROTATION" || rot_failed=1'
+expect "fairtier-relay: rotation restarts workspace-api" "$seed" $'rotate_when_asked fairtier-relay-oidc fairtier-relay "$FAIRTIER_RELAY_OIDC_ROTATION" \\\n                deployment/workspace-api || rot_failed=1'
+expect "fairtier-relay: a new Secret restarts workspace-api once" "$seed" 'kubectl annotate --overwrite secret fairtier-relay-oidc "fairtier.com/holders-restarted=true"'
+expect "deposit: signs in with its own client" "$seed" "OIDC_ID=\$(kubectl get secret federation-deposit-oidc -o jsonpath='{.data.client-id}' | base64 -d)"
+expect "deposit: warns while its client is absent" "$seed" "WARNING: federation-deposit-oidc absent"
+refuse "deposit: not with the worker's client" "$seed" "kubectl get secret dlt-oidc -o jsonpath"
+
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 
 exit $failed

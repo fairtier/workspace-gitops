@@ -36,6 +36,9 @@ rules:
       - mcp-introspection-oidc
       - iceberg-maintenance-oidc
       - box-secrets-oidc
+      - federation-deposit-oidc
+      - box-release-oidc
+      - fairtier-relay-oidc
       - lakekeeper-audiences
       # The federation client this box mints for itself and deposits.
       - fairtier-central-oidc
@@ -56,8 +59,9 @@ rules:
     resources: ["deployments"]
     resourceNames: ["casdoor", "lakekeeper"]
     verbs: ["get", "patch"]
-  # Restart what holds dlt-oidc or duckflight-iceberg-secrets at startup
-  # after the seed rotated it (step 9).
+  # Restart what holds dlt-oidc, duckflight-iceberg-secrets or
+  # fairtier-relay-oidc at startup after the seed rotated it (step 9), and
+  # workspace-api once fairtier-relay-oidc is new (step 10).
   - apiGroups: ["apps"]
     resources: ["deployments"]
     resourceNames: ["workspace-api", "duckflight"]

@@ -254,10 +254,10 @@ changed in which release), not the current pin.
 | `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` (`duckflightChartVersion` in [root/values.yaml](./charts/root/values.yaml), image tag in [duckflight/values.yaml](./charts/duckflight/values.yaml); the two move together, and DuckDB (its version pinned in the duckflight repo's `go.mod` as `duckdb-go-bindings`, whose v0.XYYZZ.0 encodes DuckDB X.YY.ZZ) is linked without the tpch/tpcds extensions. Chart history: 0.0.23 defaults `image.tag` to its `appVersion` (pinned here anyway) and is published only once that image exists (image 0.6.4 drops an allowlist entry Kubernetes left as `$(VAR)`, with a WARN); 0.0.22 has the templates of 0.0.20 and is the first chart published as committed, its `appVersion` the image version (image 0.6.3: an unset allowlist means nothing but the catalog, here set through `warehouseBucketSecret`; no persistent secrets); 0.0.21 has the templates of 0.0.20 (image 0.6.2 retries a read-only engine that cannot boot instead of stopping); 0.0.20 adds `readOnly.icebergSecret`, the read-only engine's own catalog client ([access to the catalog](#duckflights-access-to-the-catalog)); 0.0.19 (image 0.6.0) locks the main engine down like the read-only one, takes credentials as files, and adds `engine.*`; chart and image move together, since 0.0.8 defaults the tag to `latest`, except for an image-only release such as 0.5.9, which keeps chart 0.0.18; 0.0.18 and 0.0.17 have the templates of 0.0.16 (they ship with images 0.5.8 and 0.5.7, which add startup warnings for weak secrets); 0.0.16 adds `rateLimit.authFailureRps`, `authFailureBurst` and `trustedProxies`, with 0 meaning off; 0.0.15 adds `auth.disabled` and refuses conflicting auth values at render (image 0.5.5 fails closed); 0.0.14 has no template change; 0.0.13, 0.0.12, 0.0.11 and 0.0.10 have the templates of 0.0.9; 0.0.9 adds `tempDir.maxMiB`, probes that survive a stalled machine, and optional Secret references for the read-only token and the warehouse bucket (the token only with `mcpEnabled`; the bucket on every machine since the read-only engine is); 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — `readOnly.*` on every machine since 2026-12-27 (the Basic login's engine), the agents' token only with `mcpEnabled`, see [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml); 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/) + [duckflight/catalog-access/](./charts/duckflight/catalog-access/) (what the SQL editor may write in the catalog, [details](#duckflights-access-to-the-catalog)) + [duckflight/auth/](./charts/duckflight/auth/) (its static token and Basic login, [rotation](#rotating-duckflights-logins))                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
 | `gitea` (2)               | [gitea/](./charts/gitea/) (mini chart, image `docker.gitea.com/gitea` rootless) — hosted git for transformation repos                                                                                                                                                                                                                                                                                                                                                                                                             | `fairtier-system` |
 | `rill` (2)                | [rill/](./charts/rill/) (mini chart, image `rilldata/rill` + oauth2-proxy + snapshot-sidecar in git mode + `rill-deploy-shim`, enabled — it fronts Rill and turns the Deploy button into a `TriggerSnapshot`) — the box BI tool; **two instances of the same project**: the editor (`rill.`) and a read-only `--preview` viewer (`dashboards.`), each with its own PVC + oauth2-proxy; project content synced with the on-box Gitea repo (see [Rill project git sync](#rill-project-git-sync))                                             | `fairtier-system` |
-| `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker` + snapshot-sidecar in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a Job of its own per run, in the namespace `fairtier-transform` (`dbtRun.mode: pod`, [dbt run pods](#dbt-run-pods)), because a dbt project is foreign code: no file and no secret of the worker's, a catalog token that ends with the pod, and a network of its own. `python -m dlt_worker.probes dbt-isolation` in the worker container checks that from inside a build. With `dbtRun.mode: container` it runs in a second container of the worker pod (`dbt`), with its own user, a read-only root file system, no volume but an empty `/tmp`, and the token of `dlt-dbt` ([dbt's access to the catalog](#dbts-access-to-the-catalog)); with `dbtContainer.catalogIdentity` off as well, it gets the worker's own OAuth client `dlt-oidc` instead, and a project can read that client and act as the worker: in the catalog (where it may change and drop the pipelines' tables), toward the box's own workspace-api (whose poll hands out `file_upload` storage credentials), and toward the FairTier control plane, where `box-release` asks for the deploy pin with it (and, until box-secrets had [a client of its own](#box-secrets-identity), fetched the machine's centrally held secrets). Before pod mode every machine ran that way, or with dbt inside the worker container itself, so `dlt-oidc` has to be rotated once after the switch ([how](#dlt-oidc-rotation), in a change of its own). The container shares the pod's network, so it reaches what the worker reaches ([what that does not stop](#what-the-dbt-container-does-not-stop)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
+| `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker` + snapshot-sidecar in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a Job of its own per run, in the namespace `fairtier-transform` (`dbtRun.mode: pod`, [dbt run pods](#dbt-run-pods)), because a dbt project is foreign code: no file and no secret of the worker's, a catalog token that ends with the pod, and a network of its own. `python -m dlt_worker.probes dbt-isolation` in the worker container checks that from inside a build. With `dbtRun.mode: container` it runs in a second container of the worker pod (`dbt`), with its own user, a read-only root file system, no volume but an empty `/tmp`, and the token of `dlt-dbt` ([dbt's access to the catalog](#dbts-access-to-the-catalog)); with `dbtContainer.catalogIdentity` off as well, it gets the worker's own OAuth client `dlt-oidc` instead, and a project can read that client and act as the worker: in the catalog (where it may change and drop the pipelines' tables), toward the box's own workspace-api (whose poll hands out `file_upload` storage credentials), and, until 2026-12, toward the FairTier control plane, where box-secrets, box-release, the casdoor seed's deposit and workspace-api's relays used it (each has [a client of its own](#box-applications-on-centrals-internal-api) now, and central takes none of those procedures from `dlt-oidc` once its rollout switches are off). Before pod mode every machine ran that way, or with dbt inside the worker container itself, so `dlt-oidc` has to be rotated once after the switch ([how](#dlt-oidc-rotation), in a change of its own). The container shares the pod's network, so it reaches what the worker reaches ([what that does not stop](#what-the-dbt-container-does-not-stop)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
 | `iceberg-maintenance` (2) | [iceberg-maintenance/](./charts/iceberg-maintenance/) (mini chart, image `ghcr.io/fairtier/iceberg-maintenance`, which bakes pyiceberg, pinned in that repo's `pyproject.toml`) — nightly CronJob: small-file compaction, snapshot expiry (7-day time-travel window) and an orphan-file sweep (Lakekeeper's maintenance task queues are enterprise-only, so the sweep is ours). The sweep runs in `dry-run` on every box whose `orphanSweepMaxDeletes` is 0 — a per-box helm parameter on that box's own `box-root` Application, and [charts/root/values.yaml](./charts/root/values.yaml) records why it is deliberately not a slug-keyed value in this repo — so arming is **per box** and needs that box's own live-set proof first, which the `iceberg_maintenance.verify` module produces; auths as its own client `iceberg-maintenance` (Secret `iceberg-maintenance-oidc`, [its identity](#iceberg-maintenance-identity)); since image 0.14.0 it ends every run by sending its run report to the box's own `workspace-api:8081` (`report` in its values), which the machine status shows, and keeps an undelivered one on the small PVC `iceberg-maintenance-state` for the next run. local-path binds that claim only when the first run's pod is scheduled (`WaitForFirstConsumer`), so on a new box it is Pending for up to a day; it opts in (annotation `fairtier.com/healthy-until-first-consumer`) to the box ArgoCD's PVC health check in [helmchartconfig.yaml](./charts/argocd/templates/helmchartconfig.yaml), which counts that wait as Healthy, so the Application and the machine status do not show it as in progress. Every other claim keeps ArgoCD's built-in rule, and so does this one once a node is picked or provisioning starts                                                                                                       | `fairtier-system` |
-| `box-secrets` (2)         | [box-secrets/](./charts/box-secrets/) (mini chart, `alpine/k8s` Sync-hook Job + 15-minute CronJob) — the central→box credential channel: mints a box Casdoor token, calls `BoxCredentialService.FetchBoxSecrets`, and reconciles the answer into Kubernetes Secrets (into other namespaces too, where the consumer lives — the mapping in [box-secrets/values.yaml](./charts/box-secrets/values.yaml) names one). **Wave 2 is a floor, not a preference**: it authenticates with its own `box-secrets-oidc` client ([its identity](#box-secrets-identity)), which casdoor seeds at wave 1, so nothing earlier can work and no consumer before wave 3 can read a box secret. A failed or 501 fetch leaves existing Secrets untouched — a central rollback must never blank a live credential. Off with `boxSecretSyncEnabled`, separately from deploys ([how](#turning-off-managed-updates)) | `fairtier-system` |
-| `box-release` (2)         | [box-release/](./charts/box-release/) (mini chart, `alpine/k8s` Sync-hook Job + CronJob) — **the deploy agent, and the whole of it**: mints a box Casdoor token, asks the control plane `release.v1.ReleaseService/GetBoxRevision`, and patches `box-root`'s `targetRevision` and its mirroring helm parameter when the answer differs. RBAC is `get`+`patch` on **one Application by name**, nothing else, and there is no `list`. A non-commit answer is refused rather than applied, and so is a commit that `master` (`releaseBranch`) of the root app's own repository has not reached — a fork's commit or an unmerged pull request's head, which GitHub serves under this repository's name by SHA; an older `master` commit passes, so rollback is unaffected. The check fetches over `https` without credentials, so an ssh or private `repoURL`, or a `releaseBranch` that does not exist, is refused on every run (the Job fails visibly) rather than retried. An unreachable or silent control plane, or a git host the check cannot reach, leaves the pin untouched. On by default (`releaseAgentEnabled`). Deleting this Application removes every path by which anyone but the box's own operator can deploy to it, and [the deletion lasts](#turning-off-managed-updates) — nothing else depends on it | `fairtier-system` |
+| `box-secrets` (2)         | [box-secrets/](./charts/box-secrets/) (mini chart, `alpine/k8s` Sync-hook Job + 15-minute CronJob) — the central→box credential channel: mints a box Casdoor token, calls `BoxCredentialService.FetchBoxSecrets`, and reconciles the answer into Kubernetes Secrets (into other namespaces too, where the consumer lives — the mapping in [box-secrets/values.yaml](./charts/box-secrets/values.yaml) names one). **Wave 2 is a floor, not a preference**: it authenticates with its own `box-secrets-oidc` client ([its identity](#box-applications-on-centrals-internal-api)), which casdoor seeds at wave 1, so nothing earlier can work and no consumer before wave 3 can read a box secret. A failed or 501 fetch leaves existing Secrets untouched — a central rollback must never blank a live credential. Off with `boxSecretSyncEnabled`, separately from deploys ([how](#turning-off-managed-updates)) | `fairtier-system` |
+| `box-release` (2)         | [box-release/](./charts/box-release/) (mini chart, `alpine/k8s` Sync-hook Job + CronJob) — **the deploy agent, and the whole of it**: mints a token of its own box Casdoor application `box-release` ([its identity](#box-applications-on-centrals-internal-api)), asks the control plane `release.v1.ReleaseService/GetBoxRevision`, and patches `box-root`'s `targetRevision` and its mirroring helm parameter when the answer differs. RBAC is `get`+`patch` on **one Application by name**, nothing else, and there is no `list`. A non-commit answer is refused rather than applied, and so is a commit that `master` (`releaseBranch`) of the root app's own repository has not reached — a fork's commit or an unmerged pull request's head, which GitHub serves under this repository's name by SHA; an older `master` commit passes, so rollback is unaffected. The check fetches over `https` without credentials, so an ssh or private `repoURL`, or a `releaseBranch` that does not exist, is refused on every run (the Job fails visibly) rather than retried. An unreachable or silent control plane, or a git host the check cannot reach, leaves the pin untouched. On by default (`releaseAgentEnabled`). Deleting this Application removes every path by which anyone but the box's own operator can deploy to it, and [the deletion lasts](#turning-off-managed-updates) — nothing else depends on it | `fairtier-system` |
 | `workspace-api` (3)       | [workspace-api/](./charts/workspace-api/) (mini chart, image `ghcr.io/fairtier/workspace-api` — the public [workspace plane](https://github.com/fairtier/workspace-api) the central FairTier API also imports as a Go module) — the product RPCs served **from the box**: box Postgres (`workspace_api` database, migrated by the binary) + box Gitea as source of truth, box Casdoor as the only trusted issuer, adopt + stuck-run sweeps in-process (the stuck-run sweep waits out the dlt-worker's own run limits — every attempt plus backoff plus 1h — which both Applications take from one place, `pipelineRun` in [charts/root/values.yaml](./charts/root/values.yaml); never override them per chart; since 0.47.0 a transformation stuck-run sweep does the same for dbt runs, waiting out the worker's dbt-run limit plus 1h, from `transformationRun` in the same file). The database starts empty and the adopt sweep **hydrates it from the box repos** (0.4.0+, `importFromRepo` lever): untracked `pipelines/*.yaml` / `transformations/*.yaml` are imported as rows keeping the ids the files carry, read-only toward the repos. Public mux published at `api.customer-<slug>.<baseDomain>`; the internal `:8081` (worker poll) is Service-only and [admits only](#ingress-policies) the worker pod, box-secrets and the iceberg-maintenance job. **0.6.0 (Phase 3C)** is what lets a browser reach it: `GET /.well-known/fairtier-workspace` (unauthenticated — the Console cannot present a token before it learns which Casdoor to ask) advertises the box's issuer, org and `console` client id, and the seed Job mints that Casdoor app + Secret `console-oidc`; the same client id (`WORKSPACE_CONSOLE_CLIENT_ID`) binds sessions to that app, so tokens minted for `rill`/`duckflight`/`dlt-worker` cannot reach the product RPCs — unconditionally since 0.40.0, which also accepts only Casdoor access tokens of this box's issuer and organization (no lever). Ships **shadow** until the per-customer cutover marker is set (split Phase 3C/3D); fleet lever `workspaceApiEnabled` in [charts/root/values.yaml](./charts/root/values.yaml). **Access tokens** (`access_token.v1`, and `workspace:manage` tokens on the API for scripts, CI and the Terraform provider) are their own chart value since workspace-api 0.89.0, `accessTokens.enabled` → `ACCESS_TOKENS_ENABLED`, **on** for the whole fleet, so a workspace without MCP has them; `mcp.enabled` turns them on as well. The **MCP endpoint** (`/mcp`, a person's own agent operating the workspace with a workspace access token, created on the Console's `/agents` page) is **on** since 2026-12, for the operator's own testing on the demo workspace, then the whole fleet: fleet value `mcpEnabled` in the same file → chart value `mcp.enabled` → `MCP_ENABLED`; 0.39.0 is the first image that reads it, agent SQL would run only on DuckFlight's read-only engine, and its threat model is in workspace-api's `docs/mcp.md`. The same value turns on [OAuth sign-in to `/mcp`](#oauth-sign-in-to-mcp) for claude.ai, which needs an image of at least `mcp.oauthMinImage` (workspace-api#90; the chart refuses to render an older one while `mcp.enabled`). 0.39.0 also brings workflows (migrations 000006–000008; rolling back below it needs their down migrations first); 0.40.0 adds the mass-deletion hold (migration 000009: roll back only with no hold open); 0.41.0 adds the schemas a transformation writes to (migration 000010, additive; rolling back drops the record of which schemas belong to transformations, see [dbt's access to the catalog](#dbts-access-to-the-catalog)); 0.44.0 to 0.55.0 add migrations 000011–000018, and below 0.53.0 the down migrations are not all harmless (000016 revokes every workspace-owned token, 000017 deletes every archived pipeline with its run history): read the image's note in [workspace-api/values.yaml](./charts/workspace-api/values.yaml) before any rollback. Runs as its own ServiceAccount `workspace-api` ([rbac.yaml](./charts/workspace-api/templates/rbac.yaml)), read only, for the machine status (`MachineService`, MCP `machine_status`): `get` on the CronJobs `box-backup` and `iceberg-maintenance` by name, `get`+`list` on Applications in `argocd`. No write, no pods, logs or exec: those cannot be granted by name, so running a backup, restarting or reading logs stays the operator's | `fairtier-system` |
 | `backup` (3)              | [backup/](./charts/backup/) (mini chart, `postgres` + `ghcr.io/rclone/rclone`) — nightly CronJob: pg_dump of every box database + tar of the Gitea PVCs → the customer's own bucket under `backups/`, 7-day retention (see [Backups](#backups))                                                                                                                                                                                                                                                                         | `fairtier-system` |
 | `observability` (3)       | chart `grafana/alloy` (`alloyChartVersion` in [root/values.yaml](./charts/root/values.yaml)) + [observability/values.yaml](./charts/observability/values.yaml) + [observability/config/](./charts/observability/config/) (mini chart: per-box River config + kubelet-metrics RBAC) — ships pod logs → central Loki (tenant = slug) and node/ArgoCD/cert-manager/cadvisor metrics → central Prometheus, outbound-only through `ingest.<baseDomain>` (see [Fleet telemetry](#fleet-telemetry-alloy--central)); local OTLP `:4317` receiver keeps DuckFlight's exporter target resolvable (traces dropped, v1). Behind `betterstack.enabled` (on since 2026-08-15) the same three signals also go **direct** to this box's own Better Stack source — a second remote_write endpoint, an `otelcol.receiver.loki` bridge for logs, and a real destination for traces instead of the blackhole; credentials arrive through `box-secrets`, never cloud-init. Additive only: the central push is untouched either way | `observability`   |
@@ -1330,7 +1330,10 @@ Jobs and never passes through Terraform:
   set one, and used to rotate 3.x's well-known `123` default), `web-oidc`,
   `duckflight-iceberg-secrets`, `duckflight-readonly-iceberg-secrets`,
   `rill-iceberg-secrets`, `dlt-oidc`,
-  `mcp-introspection-oidc`, `iceberg-maintenance-oidc`, `lakekeeper-audiences`
+  `mcp-introspection-oidc`, `iceberg-maintenance-oidc`, `box-secrets-oidc`,
+  `federation-deposit-oidc`, `box-release-oidc`, `fairtier-relay-oidc`,
+  `lakekeeper-audiences`, `fairtier-central-oidc` (the federation client it
+  deposits)
 - [openfga seed](./charts/openfga/seed-job.yaml) — `openfga-auth` (the key
   Lakekeeper presents to OpenFGA)
 - [gitea seed](./charts/gitea/templates/seed-job.yaml) — `gitea-secrets`
@@ -1492,7 +1495,7 @@ The full audit of every create-time-baked aspect:
 | **Ring branch** of a box, **repo deploy token**, values of the **contract Secrets**        | edit in-cluster (ops break-glass) — sticks only once [bootstrap-retire/](./charts/bootstrap-retire/) has written the sentinel for that box, otherwise the next reboot restores the provisioning-day value                                                                                                                                                                                                                                                                                                                                                            |
 | **k3s version**                                                                            | [system-upgrade/](./charts/system-upgrade/): bump `k3sVersion` in [charts/root/values.yaml](./charts/root/values.yaml) (the cloud-init `var.k3s_version` install pin only matters at first boot — keep the two moving together)                                                                                                                                                                                                                                                                                                                                                    |
 | **OVH host firewall / ops IP allowlist**                                                   | 📋 planned: GitOps-managed nftables; the bootstrap ruleset is a safe default-drop. Hetzner uses the mutable `hcloud_firewall` (already day-2)                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Credentials the **platform must know centrally** (incl. rotation of existing values)       | **[box-secrets/](./charts/box-secrets/)** — the generic central→box channel, built 2026-08-15. Add the value to the central `box_secrets` output and a mapping entry in [box-secrets/values.yaml](./charts/box-secrets/values.yaml); the reconciler stores it (`publishBoxSecrets`) and the box fetches it with a token of its `box-secrets` application (`BoxCredentialService.FetchBoxSecrets`, [its identity](#box-secrets-identity)) every 15 min and on every sync. **Never a new cloud-init secret** — the previous amendment (`alloy-ingest-auth`, 2026-07-17) cost a [one-time migration](#legacy-box-migration-alloy-ingest-auth) for the legacy box, which is exactly what this row now avoids. The deposit direction (box→central) still exists but is down to **one** RPC since split Phase 3E: `DepositFederationClient`. The git token, snapshot bearer and age public key are no longer deposited — a box writes its own repos, so central holding a copy bought nothing. Deposit is still the right shape for anything the box mints that *central* genuinely needs |
+| Credentials the **platform must know centrally** (incl. rotation of existing values)       | **[box-secrets/](./charts/box-secrets/)** — the generic central→box channel, built 2026-08-15. Add the value to the central `box_secrets` output and a mapping entry in [box-secrets/values.yaml](./charts/box-secrets/values.yaml); the reconciler stores it (`publishBoxSecrets`) and the box fetches it with a token of its `box-secrets` application (`BoxCredentialService.FetchBoxSecrets`, [its identity](#box-applications-on-centrals-internal-api)) every 15 min and on every sync. **Never a new cloud-init secret** — the previous amendment (`alloy-ingest-auth`, 2026-07-17) cost a [one-time migration](#legacy-box-migration-alloy-ingest-auth) for the legacy box, which is exactly what this row now avoids. The deposit direction (box→central) still exists but is down to **one** RPC since split Phase 3E: `DepositFederationClient`. The git token, snapshot bearer and age public key are no longer deposited — a box writes its own repos, so central holding a copy bought nothing. Deposit is still the right shape for anything the box mints that *central* genuinely needs |
 | **Sign-in addresses** after a `baseDomain` change | converge on the next sync. The seed Jobs of [casdoor](./charts/casdoor/templates/seed-job.yaml) (`web`, `lakekeeper`), [gitea](./charts/gitea/templates/seed-job.yaml), [rill](./charts/rill/templates/seed-job.yaml) and [workspace-api](./charts/workspace-api/templates/seed-job.yaml) **add** the new callback to the live Casdoor application and drop none — the old domain's and any the owner registered stay, so going back works. Gitea's login source holds a single URL, so [gitea-init](./charts/gitea/templates/init-job.yaml) moves it, but only when it still points at this box's own Casdoor (`https://auth.customer-<slug>.…`); one pointed at another identity provider is left alone. The seeds call the **new** auth hostname, so its DNS record has to resolve before the parameter changes |
 | **Bootstrap identity**: slug/domain, the create-time revision pin, repo deploy token, cloud-init itself | frozen by design; changing them is ops break-glass over SSH, and now *stays* changed once the manifest is retired (row above). SSH key changes replace the server — the one accepted recreate                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -1898,57 +1901,110 @@ With this chart still in place, its next run makes it the role's member again.
 The client `duckflight-readonly` and its read grants can stay; nothing older
 uses them.
 
+<a id="box-applications-on-centrals-internal-api"></a>
 <a id="box-secrets-identity"></a>
-## box-secrets' identity
+## Box applications on central's internal API
 
-[box-secrets](./charts/box-secrets/) signs in to central with a Casdoor client of its own,
-application `box-secrets` (Secret `box-secrets-oidc`), not with the worker's `dlt-oidc`.
-`FetchBoxSecrets` returns everything the control plane holds for the machine, and
-`dlt-oidc` is in reach of pipeline code: the dlt-worker runs that code and holds the
-client. So every secret sent through this channel was in pipeline code's reach too.
+Four components of the machine call central's internal API (`worker-api.<baseDomain>`).
+Each signs in with a client-credentials token of a box Casdoor application of its own,
+made by the casdoor seed ([casdoor/values.yaml](./charts/casdoor/values.yaml)), and
+central takes each procedure from that one application:
 
-| Where | What it may do | Who decides |
+| Component | Application (Secret) | Central procedure | How it reads the Secret |
+|---|---|---|---|
+| [box-secrets](./charts/box-secrets/) CronJob and Sync hook | `box-secrets` (`box-secrets-oidc`) | `boxcredential.v1.BoxCredentialService/FetchBoxSecrets` | `kubectl get` at each start, its own Role |
+| casdoor seed, step 8 | `federation-deposit` (`federation-deposit-oidc`) | `boxcredential.v1.BoxCredentialService/DepositFederationClient` | `kubectl get` at each run, the seed's Role |
+| [box-release](./charts/box-release/) CronJob and Sync hook | `box-release` (`box-release-oidc`) | `release.v1.ReleaseService/GetBoxRevision` | `kubectl get` at each start, its own Role |
+| [workspace-api](./charts/workspace-api/)'s assist and alert relays | `fairtier-relay` (`fairtier-relay-oidc`) | `assistrelay.v1.AssistRelayService/Complete`, `alertrelay.v1.AlertRelayService/ReportPipelineFailure` | env (`FAIRTIER_RELAY_OIDC_*`) at startup |
+
+**None of them signs in as `dlt-oidc` any more**, the client of the worker's application
+`dlt-worker`. The dlt-worker holds that client and runs pipeline code, and dbt could read
+it until it ran in pods of its own, so until 2026-12 that code could, in the machine's
+name, fetch everything the control plane holds for the machine, replace the machine's
+federation client (which breaks the workspace's sign-in until the seed deposits again),
+read its deploy pin and call the relays directly. A control plane that runs the
+application table refuses `dlt-worker` on all five procedures once its rollout switches are
+off, and refuses any procedure that has no application in its table.
+
+| Where | What these clients may do | Who decides |
 |---|---|---|
-| central's internal API (`worker-api.<baseDomain>`) | `boxcredential.v1.BoxCredentialService/FetchBoxSecrets`, nothing else; the procedure is its alone once central's rollout switch is off (`dlt-worker` is refused it) | the control plane: `BOX_SECRETS_APP` (default `box-secrets`), `BOX_SECRETS_ACCEPT_WORKER` |
-| Kubernetes | nothing; no namespaced Role but the `box-secrets` account's and the casdoor seed's names the Secret, and no pod but the box-secrets jobs mounts it (cluster-wide readers such as Argo CD's controller and system-upgrade's still can) | [box-secrets/templates/rbac.yaml](./charts/box-secrets/templates/rbac.yaml) |
-| Lakekeeper | signs in (its client id is in the audience list like every seeded client's), as `oidc~admin/box-secrets` with no grant | — |
-| workspace-api | nothing: no internal RPC | — |
+| central's internal API | each its own procedures above, nothing else | the control plane (its application table and the rollout switches `BOX_SECRETS_ACCEPT_WORKER`, `BOX_ACCEPT_WORKER_LEGACY`) |
+| Kubernetes | nothing; no namespaced Role names their Secrets but the component's own and the casdoor seed's, and no pod mounts them but the component's (cluster-wide readers such as Argo CD's controller and system-upgrade's still can). The same client pairs are also in `casdoor-init-data`, which Casdoor and the gitea, rill and workspace-api seed Jobs mount; none of them runs pipeline code | each chart's RBAC |
+| Lakekeeper | sign in (their client ids are in the audience list like every seeded client's), as `oidc~admin/<application>` with no grant | — |
+| workspace-api's internal port | nothing: no internal RPC | — |
 
-The application is token-only (`dcr`, no redirect URI), like the other clients in
-[casdoor/values.yaml](./charts/casdoor/values.yaml). `boxSecretsOidcRotation` there rotates
-it with the same function as [dlt-oidc](#dlt-oidc-rotation); nothing restarts, since the
-CronJob and the Sync hook read the Secret at each start. A machine whose client the seed
-creates counts as rotated.
+**What the application name protects against, and what not.** It is a boundary against
+foreign code on the machine: a pipeline or dbt project that can read `dlt-oidc` (or
+nothing at all) can't read these Secrets, so it can't call central as these components.
+It can still reach one of them **through the worker's own channel**: the worker reports its
+runs to workspace-api's internal port with `dlt-oidc`, and a failed run makes workspace-api
+send `ReportPipelineFailure` as `fairtier-relay`, with the error text the report carried.
+So pipeline code can still make central send the owner failure emails with text of its
+choosing; the controls there are central's per-workspace alert limits and how it renders
+the message. `Complete` is not reachable that way (workspace-api's public port refuses
+the worker's tokens).
+It is no boundary against the machine's owner, who controls the box's Casdoor and can
+mint a token under any application name. Against the owner, central's controls are the
+tenant binding (a token of this issuer acts for this workspace only), what each handler
+answers for it, and the relays' own per-workspace limits.
 
-**Moving a machine over** needs central first, because a box whose box-secrets signs in as
-`box-secrets` gets `403` from a central that takes only the worker:
+The applications are token-only (`dcr`, no redirect URI), like the other clients in
+[casdoor/values.yaml](./charts/casdoor/values.yaml). Each has a rotation lever there,
+using the same function as [dlt-oidc](#dlt-oidc-rotation): `boxSecretsOidcRotation`,
+`federationDepositOidcRotation` and `boxReleaseOidcRotation` restart nothing (their
+readers read at each start); `fairtierRelayOidcRotation` restarts workspace-api. A machine
+whose client the seed creates counts as rotated. workspace-api's reference to
+`fairtier-relay-oidc` is optional, so a pod that started before the Secret existed runs
+without relays: the seed restarts workspace-api once after it made the Secret (step 10),
+and marks the Secret `fairtier.com/holders-restarted=true` only after the restart.
 
-1. Central accepts both applications on `FetchBoxSecrets` (`BOX_SECRETS_ACCEPT_WORKER=true`).
-2. The commit with this chart: the casdoor seed creates the application and the Secret
-   (create-if-absent), restarts Casdoor and, because the audience list grew, Lakekeeper;
-   box-secrets signs in as `box-secrets` from its next run. Until the Secret exists the
-   script warns `box-secrets-oidc absent` and exits 0; a refused or failed fetch leaves
-   every delivered Secret as it is. Check on the machine:
+**Moving a machine over** needs central first, because a component that signs in with its
+own application gets `403` from a central that takes only the worker:
+
+1. Central accepts both applications on the procedures that move
+   (`BOX_SECRETS_ACCEPT_WORKER=true` for box-secrets, `BOX_ACCEPT_WORKER_LEGACY=true` for
+   the other three).
+2. The commit with this tree: the casdoor seed creates the applications and their
+   Secrets (create-if-absent), restarts Casdoor and, because the audience list grew,
+   Lakekeeper, and for the relay client workspace-api; each component signs in with its
+   own client from its next run. Until a Secret exists, box-secrets, box-release and the
+   seed's deposit warn (`<secret> absent`) and change nothing, and the relays stay off; a
+   refused call leaves everything as it was. Check on the machine:
 
    ```bash
-   kubectl -n fairtier-system get secret box-secrets-oidc                 # exists
+   kubectl -n fairtier-system get secret box-secrets-oidc federation-deposit-oidc box-release-oidc fairtier-relay-oidc
    kubectl -n fairtier-system create job --from=cronjob/box-secrets-sync bs-now
-   kubectl -n fairtier-system logs job/bs-now                             # "OK ..." or "SKIP ...", no 403
+   kubectl -n fairtier-system logs job/bs-now                       # "OK ..." or "SKIP ...", no 403
+   kubectl -n fairtier-system create job --from=cronjob/box-release-sync br-now
+   kubectl -n fairtier-system logs job/br-now                       # no 403
+   kubectl -n fairtier-system logs job/casdoor-seed | grep federation   # "federation client deposited to central"
    ```
 
-   Central logs `box internal API caller procedure=/boxcredential.v1.BoxCredentialService/FetchBoxSecrets slug=<slug> app=box-secrets`.
-3. Once no machine fetches as `app=dlt-worker` any more, central takes only `box-secrets`.
-   From then on a `dlt-oidc` token gets `PERMISSION_DENIED` on `FetchBoxSecrets`.
+   Central logs `box internal API caller procedure=<procedure> slug=<slug> app=<application>`
+   for each call.
+3. Once no machine calls central as `app=dlt-worker` any more, central takes only the
+   applications. From then on a `dlt-oidc` token gets `PERMISSION_DENIED` on all five
+   procedures.
 
-**Rollback.** Step 2 back is `oidcSecret: dlt-oidc` in
-[box-secrets/values.yaml](./charts/box-secrets/values.yaml) (or an earlier commit), which
-works only while central is at step 1; after step 3 such a machine gets `403`, keeps its
-delivered Secrets and receives no new ones. The application and its Secret stay
-(harmless while nothing uses them). A machine that has stopped taking deploys but keeps
-credential delivery ([turning off managed updates](#turning-off-managed-updates)) stays on
-`dlt-oidc` until it moves; step 3 cuts it off.
+**Rollback.** Step 2 back is an earlier commit, or per component `oidcSecret: dlt-oidc` in
+[box-secrets/values.yaml](./charts/box-secrets/values.yaml) or
+[box-release/values.yaml](./charts/box-release/values.yaml), `relayOidcSecret: dlt-oidc`
+in [workspace-api/values.yaml](./charts/workspace-api/values.yaml); each works only while
+central is at step 1. After step 3 such a machine gets `403`: it keeps its delivered
+Secrets and its pin, and gets no new values, no new pin, no deposit and no relays.
+**box-release is the exception to "a new commit fixes it":** a new commit reaches a machine
+only through box-release itself, so a machine whose box-release can't sign in (its client
+refused by Casdoor, or `403` from central) can't receive the lever either. It needs the
+break-glass path: patch `box-root` by hand. After step 3 that holds for every machine
+still on `dlt-oidc`, so step 3 waits until `release status` shows every machine on or past
+this commit. Step 2's check is that the latest box-release job logs neither `could not
+mint a box token` nor a `403`. The
+applications and their Secrets stay (harmless while nothing uses them). A machine that has
+stopped taking deploys but keeps credential delivery
+([turning off managed updates](#turning-off-managed-updates)) stays on `dlt-oidc` until it
+moves; step 3 cuts it off.
 
-Tested 2026-12-27 on local k3s with Casdoor 4.29.0 and this chart (the casdoor and
+Tested 2026-12-27 on local k3s with Casdoor 4.29.0, box-secrets alone (the casdoor and
 box-secrets charts, the dlt chart's RBAC), against a stand-in for central serving
 `FetchBoxSecrets` behind the control plane's real application check, both switch
 positions: the seed made the application and Secret on a new machine and on one that had
@@ -1956,8 +2012,24 @@ neither, box-secrets delivered as `box-secrets` in both positions and as `dlt-oi
 with the switch on (off: `403`, the delivered Secret kept), a `dlt-oidc` token was refused,
 `kubectl auth can-i` showed `dlt-worker` and `dlt-dbt` may not read `box-secrets-oidc`, and
 `boxSecretsOidcRotation` rotated the client (the old secret `invalid_client`, the next
-CronJob run delivered; a rerun with the same value left it in place). Not covered locally:
-central's issuer trust over HTTPS (the stand-in pinned the local issuer) and a machine.
+CronJob run delivered; a rerun with the same value left it in place).
+Tested 2026-12-27 for the other three on the same setup (Casdoor 4.29.0 with
+`database.user: postgres`; box-release; box-secrets; a pod carrying workspace-api's
+rendered `FAIRTIER_RELAY_*` env that called both relays at start), against a stand-in
+serving all five procedures behind the control plane's gate and its real token checks:
+from the previous commit with both switches on, everything called as `dlt-worker`; after
+the casdoor seed of this commit (one run: the three applications and Secrets created,
+Casdoor restarted, the deposit made as `federation-deposit`, workspace-api restarted and
+the Secret marked), each called as its own application, and with both switches off
+everything still worked while a `dlt-oidc` token from a pod got `PERMISSION_DENIED` on
+all five. `kubectl auth can-i` showed `dlt-worker`, `dlt-dbt` and `dbt-run` may not get,
+list or watch any of the four Secrets. The three levers rotated their clients (the old
+secrets refused, workspace-api restarted for the relay client, the relays, box-release
+and the next deposit worked on the new ones; a rerun said `in place`). Step 10 marked the
+Secret without a restart where workspace-api did not exist, and restarted it once where
+the mark was missing.
+Not covered locally: central's issuer trust over HTTPS (the stand-in pinned the local
+issuer) and a machine.
 
 <a id="iceberg-maintenance-identity"></a>
 ## The maintenance job's identity
@@ -2277,22 +2349,25 @@ don't work.
 <a id="dlt-oidc-rotation"></a>
 ### Rotating dlt-oidc
 
-`dlt-oidc` is the client of the box Casdoor's application `dlt-worker`: the worker,
-workspace-api's relays, `box-release` and the casdoor seed's deposit all
-use it. Central accepts it on every internal procedure but `FetchBoxSecrets`, which is
-box-secrets' own ([its identity](#box-secrets-identity); `dlt-worker` keeps it only while
-central's rollout switch is on), and no other application; the box's workspace-api accepts no
-other but the maintenance job's own, for its run report alone
-([its identity](#iceberg-maintenance-identity)). Whoever could read it (dbt in container mode with `catalogIdentity` off, and
-before that dbt inside the worker container) could act as all of these.
+`dlt-oidc` is the client of the box Casdoor's application `dlt-worker`, and only the
+worker uses it: as the catalog's writer `oidc~admin/dlt-worker` and toward the box's own
+workspace-api, whose internal port accepts no other application but the maintenance
+job's, for its run report alone ([its identity](#iceberg-maintenance-identity)). Central's
+internal API takes none of its procedures from it once the control plane's rollout
+switches are off: box-secrets, box-release, the casdoor seed's deposit and workspace-api's
+relays sign in with clients of their own
+([box applications](#box-applications-on-centrals-internal-api)), and until 2026-12 they
+all used `dlt-oidc`. Whoever could read it (dbt in container mode with `catalogIdentity`
+off, and before that dbt inside the worker container) could act as the worker, and until
+then as all of these.
 
 `dltOidcRotation` in [casdoor/values.yaml](./charts/casdoor/values.yaml) rotates it: on
 the first sync of a commit where the value differs from the Secret's annotation
 `fairtier.com/rotation`, the casdoor seed (step 9 of
 [seed-job.yaml](./charts/casdoor/templates/seed-job.yaml)) gives the application a new
 client secret, writes it into the Secret, restarts `statefulset/dlt-worker` and
-`deployment/workspace-api` (the CronJobs that use it read it at each start) and sets the
-annotation. The new value is kept in the Secret (`next`) before Casdoor gets it, so a seed
+`deployment/workspace-api` (which needs it only where its relays are back on `dlt-oidc`,
+`relayOidcSecret`) and sets the annotation. The new value is kept in the Secret (`next`) before Casdoor gets it, so a seed
 that stops in between finishes when it runs again; everything goes on with the old value
 until Casdoor has the new one. Once Casdoor may have the new value, any failure fails the
 Job, so that it and Argo CD's sync retry run again (a sync that succeeded would not come
@@ -2306,8 +2381,9 @@ the seed creates counts as rotated. To rotate again, set a new value (a date) an
 the pin; empty never rotates.
 
 - **The gap:** a pipeline or transformation running at that moment ends with the worker's
-  restart (up to 5 minutes' grace), and a `box-release` job started in
-  the seconds between Casdoor's change and the Secret's fails once and runs again later.
+  restart (up to 5 minutes' grace). The other clients rotate the same way with their own
+  levers; for box-secrets and box-release a job started in the seconds between Casdoor's
+  change and the Secret's fails once and runs again later.
 - **Tokens issued with the old secret stay valid until they expire,** 7 days at most
   (`expireInHours`): Casdoor checks the secret only when it issues one, and Lakekeeper,
   workspace-api and central check tokens against the signing key. Count the rotation as
@@ -2317,8 +2393,7 @@ the pin; empty never rotates.
 - **Check:** the seed's log (`kubectl -n fairtier-system logs job/casdoor-seed`) says
   `dlt-oidc rotated (<value>): the new secret works, the old one is refused`, later syncs
   `dlt-oidc: rotation <value> in place` (with a `WARNING:` if Casdoor refuses the
-  Secret's value then); afterwards a pipeline runs and the next `box-release` job
-  succeeds. A rotation that didn't start leaves `WARNING: ... not started`; one that stopped
+  Secret's value then); afterwards a pipeline runs. A rotation that didn't start leaves `WARNING: ... not started`; one that stopped
   halfway leaves `FATAL:` and a failed seed Job, which retries.
 
 Tested on a local Casdoor 4.29.0: rotation, the old secret refused, a stop before and after
