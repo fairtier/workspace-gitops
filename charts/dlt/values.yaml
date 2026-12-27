@@ -365,7 +365,15 @@ baseDomain: "fairtier.com"
 # the stale-run sweep), so a standalone store cannot load a run twice. On a
 # box the API serves only pending rows: no change. No schema change. 0.37.1
 # is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.37.2
+# 0.38.0: the same rule for workflow Run-now ids (the outbox, then the
+# workflow_runs row): a workflow whose final report kept failing no longer
+# runs again under the same id after its 10-attempt hold-back. A served id
+# the database cannot answer for in 10 ticks, or whose resent report the API
+# refuses 10 times, is reported failed once (run.given_up) and never run.
+# A run's id is marked in /dlt-state/..run-reports-ran (git-ignored, 14 days,
+# 5,000 at most), so a served id that ran here is never run twice.
+# No schema change. 0.37.2 is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.38.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
