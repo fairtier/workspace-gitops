@@ -462,14 +462,17 @@ baseDomain: "fairtier.com"
 # workflow step runs. Read from pipeline_runs.warnings. No migration, no chart
 # change: rollback to 0.76.0 is the image alone.
 # 0.78.0: pipeline and transformation schedules are cron-checked like a
-# workflow's; a pipeline's source_type is fixed; a refused move keeps its
-# pipeline. 0.79.0: a workflow step run links only a run of its own pipeline
+# workflow's (five fields, no @shortcuts); a pipeline's source_type is fixed;
+# a refused move keeps its pipeline. A schedule saved earlier in a form only
+# croniter takes keeps running, but its next save (a disable too) is refused
+# until it is fixed.
+# 0.79.0: a workflow step run links only a run of its own pipeline
 # (ReportWorkflowRun refuses another pipeline's, and the reads serve neither
 # its id nor its warnings), and Workflow.last_run_warned_steps /
 # last_run_warning_codes summarise the latest run's warned steps, also in MCP
 # list_workflows/get_workflow/workspace_status (attention flags such a
-# workflow). No migration, no chart change: rollback to 0.77.0 is the image
-# alone.
+# workflow). Neither has a migration or a chart change: rollback to 0.77.0 is
+# the image alone.
 image: ghcr.io/fairtier/workspace-api:0.79.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
