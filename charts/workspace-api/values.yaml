@@ -662,9 +662,9 @@ baseDomain: "fairtier.com"
 # which 0.101.0 does not mind).
 # 0.103.0: the push webhooks hardened. Each repository's hook delivers to
 # giteaWebhookURL/<repo>, and the signature of that repository's secret is
-# checked over the raw body before any of it is parsed; on its start the API
-# replaces 0.101.0's and 0.102.0's hooks at giteaWebhookURL itself (push_webhook.replace
-# events). Five signature failures in a row for one repository (its secret
+# checked over the raw body before any of it is parsed; on its start the
+# API replaces 0.101.0's and 0.102.0's hooks at giteaWebhookURL itself
+# (push_webhook.replace events). Five signature failures in a row for one repository (its secret
 # changed in Gitea's settings) are a push_webhook.signature_refused event and
 # get that hook replaced, at most once an hour (metric
 # workspace.git_push.deliveries, outcome refused). git_pushes becomes
@@ -738,8 +738,8 @@ giteaURL: "http://gitea:3000"
 # gitUser.repos (workspace-api 0.101.0, README § "The audit trail": who
 # pushed each commit it adopts). Gitea's own address for this Service and
 # the public port's push route; since 0.103.0 the route's base, each
-# repository's hook delivering to <this>/<repo>; its host must be in the gitea chart's
-# webhookAllowedHosts, or Gitea refuses the delivery. The port is the public
+# repository's hook delivering to <this>/<repo>; its host must be in the
+# gitea chart's webhookAllowedHosts, or Gitea refuses the delivery. The port is the public
 # mux's, open to every source (templates/network-policy.yaml); a delivery is
 # authenticated by its signature, with a secret the API makes and keeps in
 # its own database. Empty: the API makes no webhook and touches none, and
