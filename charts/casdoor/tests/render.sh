@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Render checks for Casdoor's database role (templates/db-role.yaml): run from
+# Render checks for Casdoor's database role (templates/db-role.yaml) and the
+# seed's client rotation levers (templates/seed-job.yaml step 9): run from
 # anywhere with helm 3 on PATH. Prints what failed and exits non-zero.
 set -uo pipefail
 chart=$(cd "$(dirname "$0")/.." && pwd)
@@ -35,6 +36,21 @@ expect "rollback: the superuser signs in" "$rdeploy" 'value: "user=postgres pass
 expect "rollback: with the box's superuser password" "$rdeploy" $'name: postgres-credentials\n                  key: postgres-password'
 refuse "rollback: not the old cloud-init DSN" "$rdeploy" $'name: casdoor-conf\n'
 expect "rollback: record guard as the superuser" "$(render --set database.user=postgres --show-only templates/record-guard-job.yaml)" "- --username=postgres"
+
+# Client rotation levers (seed step 9): each reaches the Job, the seed may
+# restart each Secret's holders, and an empty lever rotates nothing.
+seed=$(render --show-only templates/seed-job.yaml)
+rbac=$(render --show-only templates/seed-rbac.yaml)
+expect "rotation: dlt-oidc lever reaches the seed" "$(render --set dltOidcRotation=2027-01-01 --show-only templates/seed-job.yaml)" $'name: DLT_OIDC_ROTATION\n              value: "2027-01-01"'
+expect "rotation: duckflight lever off by default" "$seed" $'name: DUCKFLIGHT_ICEBERG_ROTATION\n              value: ""'
+expect "rotation: duckflight lever reaches the seed" "$(render --set duckflightIcebergRotation=2027-01-02 --show-only templates/seed-job.yaml)" $'name: DUCKFLIGHT_ICEBERG_ROTATION\n              value: "2027-01-02"'
+expect "rotation: duckflight's client" "$seed" 'rotate_when_asked duckflight-iceberg-secrets duckflight "$DUCKFLIGHT_ICEBERG_ROTATION"'
+expect "rotation: DuckFlight restarted" "$seed" 'deployment/duckflight || rot_failed=1'
+expect "rotation: seed may restart DuckFlight" "$rbac" 'resourceNames: ["workspace-api", "duckflight"]'
+expect "rotation: seed may write DuckFlight's Secret" "$rbac" '- duckflight-iceberg-secrets'
+refuse "rotation: minimal update body" "$seed" '{owner, name, organization, clientId, clientSecret: $s}'
+[ "$(render --show-only templates/seed-revision-configmap.yaml | grep seedSha)" != "$(render --set duckflightIcebergRotation=x --show-only templates/seed-revision-configmap.yaml | grep seedSha)" ] &&
+  ok "rotation: the lever changes the seed revision" || bad "rotation: the lever does not change the seed revision"
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 
