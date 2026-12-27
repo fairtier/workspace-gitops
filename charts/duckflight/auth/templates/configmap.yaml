@@ -1,0 +1,137 @@
+# The Job's script (job.yaml). Here, in a normal diffed resource, and not
+# inline in the hook: Argo CD does not diff hooks, so an edit made only inside
+# one would never sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: duckflight-auth
+  labels:
+    app: duckflight-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  auth.sh: |
+    #!/bin/bash
+    # DuckFlight's static token and Basic login, made and kept on the machine
+    # (ARCHITECTURE.md#rotating-duckflights-logins).
+    #
+    # Fills what is empty and never overwrites a value, unless ROTATION asks:
+    #   auth-tokens              one token, 64 hex characters
+    #   basic-username,          the Basic login: all three or none, so an
+    #   basic-password,          incomplete one is left as it is and reported
+    #   auth-users (user:pass)
+    # ROTATION (authRotation in charts/duckflight/values.yaml) differing from
+    # the Secret's annotation fairtier.com/rotation replaces the token and the
+    # Basic password. The new values are written with the annotation
+    # fairtier.com/rotation-pending, so a run that stops before the restarts
+    # finishes on the next one without making other values again. After any
+    # write, DuckFlight and workspace-api restart (they read the Secret at
+    # startup); then the rotation is marked done.
+    #
+    # Prints statuses, never a value. Values reach kubectl and jq in files on
+    # a memory volume, never as arguments, and every write carries the
+    # resourceVersion it was based on, so a concurrent change fails the run
+    # (and the Job retries) instead of being overwritten.
+    set -euo pipefail
+    : "${SECRET:?}" "${BASIC_USERNAME:?}"
+    ROTATION="${ROTATION:-}"
+    W="${WORK:-/work}"
+    cur="$W/current.json" token="$W/token" password="$W/password" patch="$W/patch.json"
+    trap 'rm -f "$cur" "$token" "$password" "$patch"' EXIT
+
+    rand() {   # rand <length> <tr set>: random characters on stdout
+      local out=""
+      while [ "${#out}" -lt "$1" ]; do
+        out+=$(dd if=/dev/urandom bs=512 count=1 2>/dev/null | tr -dc "$2")
+      done
+      printf '%s' "${out:0:$1}"
+    }
+    field() { jq -r "$1" "$cur"; }
+    has() { [ "$(field "(.data[\"$1\"] // \"\") | length")" -gt 0 ]; }
+
+    kubectl get secret "$SECRET" -o json > "$cur" || { echo "could not read secret $SECRET" >&2; exit 1; }
+    rv=$(field '.metadata.resourceVersion')
+    done=$(field '.metadata.annotations["fairtier.com/rotation"] // ""')
+    pending=$(field '.metadata.annotations["fairtier.com/rotation-pending"] // ""')
+
+    rotate=false
+    [ -n "$ROTATION" ] && [ "$ROTATION" != "$done" ] && rotate=true
+
+    newtoken=false basic=keep
+    if $rotate; then
+      if [ "$pending" != "$ROTATION" ]; then newtoken=true basic=rotate; fi
+    else
+      has auth-tokens || newtoken=true
+      n=0
+      for k in basic-username basic-password auth-users; do has "$k" && n=$((n + 1)); done
+      if [ "$n" -eq 0 ]; then
+        basic=rotate
+      elif [ "$n" -lt 3 ]; then
+        echo "WARNING: $SECRET has an incomplete Basic login ($n of basic-username, basic-password, auth-users); left as it is" >&2
+      fi
+    fi
+
+    wrote=false
+    if $newtoken || [ "$basic" = rotate ]; then
+      : > "$token"; : > "$password"
+      if $newtoken; then rand 64 'a-f0-9' > "$token"; fi
+      if [ "$basic" = rotate ]; then rand 32 'A-Za-z0-9' > "$password"; fi
+      # The Basic user keeps its name; its entry in auth-users gets the new
+      # password, and any other user there stays.
+      jq -c --arg rv "$rv" --arg user "$BASIC_USERNAME" --arg rotation "$ROTATION" \
+        --argjson rotate "$rotate" --argjson newtoken "$newtoken" --arg basic "$basic" \
+        --rawfile token "$token" --rawfile pass "$password" '
+        def d($k): (.data[$k] // "") | @base64d;
+        (if d("basic-username") != "" then d("basic-username") else $user end) as $u
+        | {metadata: ({resourceVersion: $rv}
+            + (if $rotate then {annotations: {"fairtier.com/rotation-pending": $rotation}} else {} end)),
+           stringData: (
+             (if $newtoken then {"auth-tokens": $token} else {} end)
+             + (if $basic == "rotate" then
+                 (d("auth-users") | split(",") | map(select(. != ""))) as $e
+                 | ($u + ":" + $pass) as $mine
+                 | {"basic-username": $u, "basic-password": $pass,
+                    "auth-users": (if any($e[]; startswith($u + ":"))
+                                   then $e | map(if startswith($u + ":") then $mine else . end)
+                                   else $e + [$mine] end | join(","))}
+               else {} end))}' "$cur" > "$patch"
+      rm -f "$token" "$password"
+      kubectl patch secret "$SECRET" --type merge --patch-file "$patch" >/dev/null ||
+        { echo "could not write $SECRET (changed since it was read?); the Job retries" >&2; exit 1; }
+      rm -f "$patch"
+      wrote=true
+      if $rotate; then
+        echo "$SECRET: new token and Basic password for rotation $ROTATION written"
+      else
+        $newtoken && echo "$SECRET: token created"
+        [ "$basic" = rotate ] && echo "$SECRET: Basic login created"
+      fi
+    elif $rotate; then
+      echo "$SECRET: rotation $ROTATION already written by an earlier run; finishing it"
+    else
+      [ -n "$ROTATION" ] && echo "$SECRET: rotation $ROTATION in place"
+      echo "$SECRET: complete; left as it is"
+    fi
+
+    if $wrote || $rotate; then
+      for d in duckflight workspace-api; do
+        if out=$(kubectl get deployment "$d" -o name 2>&1); then
+          kubectl rollout restart deployment "$d" >/dev/null ||
+            { echo "could not restart deployment/$d; the Job retries" >&2; exit 1; }
+          echo "deployment/$d restarted"
+        elif printf '%s' "$out" | grep -qi notfound; then
+          echo "deployment/$d not here yet; it reads the new values when it starts"
+        else
+          echo "could not look up deployment/$d: $out" >&2
+          exit 1
+        fi
+      done
+    fi
+
+    if $rotate; then
+      jq -nc --arg r "$ROTATION" \
+        '{metadata: {annotations: {"fairtier.com/rotation": $r, "fairtier.com/rotation-pending": null}}}' > "$patch"
+      kubectl patch secret "$SECRET" --type merge --patch-file "$patch" >/dev/null ||
+        { echo "$SECRET rotated but not marked; the Job retries" >&2; exit 1; }
+      echo "$SECRET: rotation $ROTATION done"
+    fi

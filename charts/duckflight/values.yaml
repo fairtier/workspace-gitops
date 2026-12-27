@@ -8,8 +8,10 @@
 #
 # Secrets (fairtier-system):
 #   duckflight-auth-secrets:    auth-tokens, auth-users, basic-username,
-#                               basic-password (cloud-init — the token is
-#                               centrally known, shown in the Console).
+#                               basic-password (made and rotated ON THE BOX
+#                               by auth/; on older machines first written by
+#                               cloud-init and adopted unchanged; nothing
+#                               central reads it — authRotation below)
 #   duckflight-iceberg-secrets: client-id, client-secret (Casdoor app for
 #                               DuckFlight — generated ON THE BOX by the
 #                               casdoor-seed Job)
@@ -215,8 +217,8 @@ image:
 # The failed-login limit is off on a box: every client arrives through Traefik,
 # so without real client addresses all logins share one bucket and one wrong
 # password a second would lock every Excel/Power BI login out of the box. The
-# box's Basic password is 32 random characters, so the limit would add only
-# that lockout. A self-hosted install with chosen passwords keeps the server
+# box's Basic password is random (24 characters from cloud-init, 32 from
+# auth/), so the limit would add only that lockout. A self-hosted install with chosen passwords keeps the server
 # default and sets rateLimit.trustedProxies to its proxy (duckflight README).
 rateLimit:
   authFailureRps: 0
@@ -249,6 +251,18 @@ tempDir:
 
 auth:
   existingSecret: duckflight-auth-secrets
+
+# Rotates the static token (auth-tokens, workspace-api's) and the Basic
+# password of duckflight-auth-secrets on every machine that syncs a commit
+# where this differs from the Secret's annotation fairtier.com/rotation:
+# auth/ writes new values and restarts duckflight and workspace-api, which
+# read them at startup. Every client of the old token or password is refused
+# from then on (Excel, Power BI and other BI logins need the new password).
+# Set it to a new value (a date) to rotate again; empty never rotates. A
+# machine whose values auth/ creates counts as rotated.
+# ARCHITECTURE.md#rotating-duckflights-logins. Read by auth/ only; the
+# DuckFlight chart ignores it.
+authRotation: ""
 
 iceberg:
   # In-namespace Lakekeeper service, same endpoint as the shared path.

@@ -33,6 +33,12 @@ resources:
   memoryLimit: "55%"
 
 readOnly:
+  # The Basic login (auth/ basicUsername) is for BI tools, which only read,
+  # so its sessions run on this engine too: SELECT only, and a catalog client
+  # that may only read. DuckFlight refuses to start if the name is not in the
+  # Secret's auth-users. With mcpEnabled off this file is not applied, and the
+  # Basic login writes, as it did before.
+  users: ["duckflight_user"]
   # The agents' engine signs in to the catalog with a client of its own, which
   # may only read (casdoor-seed makes it, catalog-access grants it): the
   # catalog refuses its writes as well as DuckDB. Needs image 0.6.1 / chart

@@ -1,0 +1,15 @@
+# The Application also gives this chart charts/duckflight/values.yaml
+# (charts/root/templates/duckflight.yaml), for authRotation. Nothing here may
+# share a top-level key with that file: `image` there is DuckFlight's.
+
+# kubectl + bash, the same image the other seed Jobs use.
+jobImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
+# DuckFlight mounts it (charts/duckflight/values.yaml auth.existingSecret) and
+# workspace-api reads its auth-tokens (charts/workspace-api).
+secretName: duckflight-auth-secrets
+# The Basic user a new machine gets. values-agent-sql.yaml names it in
+# readOnly.users, and DuckFlight refuses to start if that names a user the
+# Secret does not have.
+basicUsername: duckflight_user
+# Set in charts/duckflight/values.yaml; this is only the default.
+authRotation: ""

@@ -394,7 +394,8 @@ spec:
             - name: WORKSPACE_DUCKFLIGHT_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
-                  # cloud-init; single token, same value central holds.
+                  # One token, made and rotated on the machine by
+                  # charts/duckflight/auth (which restarts this Deployment).
                   name: duckflight-auth-secrets
                   key: auth-tokens
 
