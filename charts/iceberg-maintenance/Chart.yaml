@@ -19,5 +19,5 @@ description: >-
   describe, select and modify on the warehouse) and reads/writes data files with the cloud-init-staged fairtier-storage
   credentials directly.
 type: application
-version: 0.14.0
-appVersion: "0.15.0" # ghcr.io/fairtier/iceberg-maintenance image; keep equal to values.yaml `image`
+version: 0.14.1
+appVersion: "0.15.1" # ghcr.io/fairtier/iceberg-maintenance image; keep equal to values.yaml `image`

@@ -128,8 +128,13 @@ baseDomain: "fairtier.com"
 # 0.15.1: the swap is one `replace` snapshot instead of a `delete` that left
 # the table empty followed by an `append`, so time travel finds no empty
 # snapshot and readers that follow appends do not take a compaction for new
-# rows. Rows, gates and outcomes are unchanged. 0.15.0 is the rollback, and
-# reads tables 0.15.1 wrote.
+# rows. Rows, gates and outcomes are unchanged. The swap also writes no
+# DELETED entries (and carries no manifest of an earlier delete's), which the
+# sweep counts as references: once the snapshots before a compaction expire,
+# the replaced files are orphans, so a dry-run sweep reports more orphan bytes
+# than under 0.15.0, which kept them referenced while the compaction was the
+# newest snapshot. 0.15.0 is the rollback and reads tables 0.15.1 wrote (so
+# does 0.14.0).
 image: ghcr.io/fairtier/iceberg-maintenance:0.15.1
 
 # The job's Casdoor client (keys client-id, client-secret), for the catalog
