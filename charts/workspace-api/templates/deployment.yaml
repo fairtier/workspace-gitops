@@ -40,6 +40,16 @@ spec:
       # Its own account (templates/rbac.yaml): read-only grants for the
       # machine status. Not `default`, which every other pod here may run as.
       serviceAccountName: workspace-api
+      # The API's shutdown runs its steps one after the other: the servers'
+      # in-flight requests (10s), the stuck-run sweeps' pass (4s), the drain
+      # of the queued failure alerts (15s), telemetry (5s) — 34s, past
+      # Kubernetes' default 30s, whose SIGKILL would cut the alert drain
+      # short. The API's own test keeps its budget 10s under this value
+      # (workspace-api cmd/workspace_api, podTerminationGrace).
+      {{- if lt (int .Values.terminationGracePeriodSeconds) 44 }}
+      {{- fail "terminationGracePeriodSeconds must be at least 44: the API's shutdown takes up to 34s, plus 10s of headroom" }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
