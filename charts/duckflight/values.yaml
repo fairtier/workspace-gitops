@@ -9,9 +9,9 @@
 # Secrets (fairtier-system):
 #   duckflight-auth-secrets:    auth-tokens, auth-users, basic-username,
 #                               basic-password (made and rotated ON THE BOX
-#                               by auth/; on older machines first written by
-#                               cloud-init and adopted unchanged; nothing
-#                               central reads it — authRotation below)
+#                               by auth/; cloud-init's copy, while it still
+#                               writes one, is adopted unchanged and replaced
+#                               by authRotation below)
 #   duckflight-iceberg-secrets: client-id, client-secret (Casdoor app for
 #                               DuckFlight — generated ON THE BOX by the
 #                               casdoor-seed Job)
@@ -258,7 +258,7 @@ auth:
 # auth/ writes new values and restarts duckflight and workspace-api, which
 # read them at startup. Every client of the old token or password is refused
 # from then on (Excel, Power BI and other BI logins need the new password).
-# Set it to a new value (a date) to rotate again; empty never rotates. A
+# Set it to a new value (a date, quoted) to rotate again; empty never rotates. A
 # machine whose values auth/ creates counts as rotated.
 # ARCHITECTURE.md#rotating-duckflights-logins. Read by auth/ only; the
 # DuckFlight chart ignores it.

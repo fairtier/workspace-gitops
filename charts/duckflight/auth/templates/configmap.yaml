@@ -69,6 +69,12 @@ data:
       elif [ "$n" -lt 3 ]; then
         echo "WARNING: $SECRET has an incomplete Basic login ($n of basic-username, basic-password, auth-users); left as it is" >&2
       fi
+      # values-agent-sql.yaml names this user read-only, and DuckFlight then
+      # refuses to start if auth-users does not have it.
+      if has auth-users && ! jq -e --arg u "$BASIC_USERNAME" \
+          '.data["auth-users"] | @base64d | split(",") | any(.[]; ltrimstr(" ") | startswith($u + ":"))' "$cur" >/dev/null; then
+        echo "WARNING: auth-users in $SECRET has no user $BASIC_USERNAME; with mcpEnabled on DuckFlight will not start" >&2
+      fi
     fi
 
     wrote=false
@@ -113,7 +119,15 @@ data:
       echo "$SECRET: complete; left as it is"
     fi
 
-    if $wrote || $rotate; then
+    # A pending value with no rotation asked any more (the lever moved while a
+    # run had stopped halfway): the values are written, the restarts may not be.
+    stale=false
+    if ! $rotate && [ -n "$pending" ]; then
+      stale=true
+      echo "$SECRET: values of an unfinished rotation $pending are in place; restarting for them"
+    fi
+
+    if $wrote || $rotate || $stale; then
       for d in duckflight workspace-api; do
         if out=$(kubectl get deployment "$d" -o name 2>&1); then
           kubectl rollout restart deployment "$d" >/dev/null ||
@@ -126,6 +140,12 @@ data:
           exit 1
         fi
       done
+    fi
+
+    if $stale; then
+      jq -nc '{metadata: {annotations: {"fairtier.com/rotation-pending": null}}}' > "$patch"
+      kubectl patch secret "$SECRET" --type merge --patch-file "$patch" >/dev/null ||
+        { echo "could not clear the pending rotation on $SECRET; the Job retries" >&2; exit 1; }
     fi
 
     if $rotate; then

@@ -1343,9 +1343,10 @@ Jobs and never passes through Terraform:
 - [duckflight auth](./charts/duckflight/auth/templates/configmap.yaml) —
   `duckflight-auth-secrets` (`auth-tokens`, the static token workspace-api
   uses, and the Basic login `basic-username`, `basic-password`, `auth-users`).
-  Machines provisioned before it got the Secret from cloud-init with values
-  central also kept; the Job adopts them unchanged, and nothing central reads
-  them. [Rotating](#rotating-duckflights-logins)
+  cloud-init still writes it, with values central also keeps, until the
+  provisioning templates stop; the Job adopts them unchanged and `authRotation`
+  replaces them. platform_api still returns the provisioning-day token in
+  `ConnectionDetails`, which nothing renders. [Rotating](#rotating-duckflights-logins)
 - [duckflight agent-token](./charts/duckflight/agent-token/templates/job.yaml) —
   `duckflight-agent-token`, only while `mcpEnabled` is true: the credential of
   the read-only engine that runs agent SQL. ArgoCD renders the Secret empty and
@@ -2295,6 +2296,16 @@ that only moves it OutOfSync: a change inside a hook alone starts no sync. A mac
 values the hook creates counts as rotated. To rotate again, set a new value (a date) and
 move the pin; empty never rotates.
 
+- **Keep the lever set while cloud-init writes the Secret:** a new machine whose Secret
+  cloud-init wrote counts as not rotated only while `authRotation` is non-empty, so
+  setting it back to empty leaves new machines on centrally known values.
+- **A k3s restart undoes it while cloud-init's manifest is live:** k3s re-applies
+  `fairtier-bootstrap.yaml` at every start until [bootstrap-retire](#cloud-init-drift)
+  has written its `.skip`, and that would put the old values back under an annotation
+  that says rotated. Before moving a channel to a rotation, check
+  `ls /var/lib/rancher/k3s/server/manifests/fairtier-bootstrap.yaml.skip` on the machine.
+  A new machine has this window for the minutes between the duckflight (wave 2) and
+  bootstrap-retire (wave 3) syncs.
 - **The gap:** between the two restarts the Console's SQL fails (workspace-api still holds
   the old token, or DuckFlight does), a minute or two. A running query ends with the
   DuckFlight pod.
@@ -2302,8 +2313,10 @@ move the pin; empty never rotates.
   the Secret. Give it to them:
   `kubectl -n fairtier-system get secret duckflight-auth-secrets -o jsonpath='{.data.basic-password}' | base64 -d`.
 - **Check:** the hook's log (`kubectl -n fairtier-system logs job/duckflight-auth`) says
-  `rotation <value> done`, later syncs `rotation <value> in place`; the Console's SQL editor
-  runs a query, and the old token is refused.
+  `rotation <value> done`, later syncs `rotation <value> in place`; both Deployments have
+  rolled out, the Console's SQL editor runs a query, and the old token is refused.
+- **Rotation keeps one token:** `auth-tokens` gets a single new one; extra tokens a
+  self-hosted install added there are dropped (other users in `auth-users` stay).
 - **Rollback:** no value of `authRotation` brings old values back: any other non-empty
   value rotates again, and empty only stops rotating. To return to an earlier token, write
   it into the Secret by hand and restart both Deployments.

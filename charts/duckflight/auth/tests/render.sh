@@ -93,8 +93,8 @@ run() { # run <rotation> [deploy]
 val() { jq -r --arg k "$1" '.data[$k] // "" | @base64d' "$tmp/state.json"; }
 ann() { jq -r --arg k "$1" '.metadata.annotations[$k] // ""' "$tmp/state.json"; }
 restarts() { grep -c '^rollout restart' "$tmp/log"; }
-leaks() { # no value in the output, no file left
-  local v; for v in "$@"; do [ -n "$v" ] && grep -qF -- "$v" "$tmp/out" && return 0; done
+leaks() { # no value in the output or in any kubectl argument, no file left
+  local v; for v in "$@"; do [ -n "$v" ] && grep -qF -- "$v" "$tmp/out" "$tmp/log" && return 0; done
   [ -n "$(ls -A "$tmp/work")" ]
 }
 
@@ -148,6 +148,15 @@ tok=$(val auth-tokens)
 run 2026-12-27; rc=$?
 [[ $rc == 0 && $(val auth-tokens) == "$tok" && $(restarts) == 2 && $(ann fairtier.com/rotation) == 2026-12-27 && -z $(ann fairtier.com/rotation-pending) ]] &&
   ok "interrupted rotation: the rerun restarts and marks, same values" || bad "interrupted rotation rerun: rc $rc $(cat "$tmp/out")"
+
+# 7b. The lever moved away while a rotation was pending: restart, clear.
+secret "$full" '{"fairtier.com/rotation-pending":"2026-12-27"}'; run ""; rc=$?
+[[ $rc == 0 && $(restarts) == 2 && -z $(ann fairtier.com/rotation-pending) && $(val auth-tokens) == TOKENold ]] &&
+  ok "stale pending rotation: restarts, clears, writes nothing" || bad "stale pending: rc $rc $(cat "$tmp/out")"
+
+# 7c. auth-users without the read-only user is reported.
+secret '{"auth-tokens":"T","auth-users":"other:x","basic-username":"other","basic-password":"x"}'; run ""; rc=$?
+[[ $rc == 0 ]] && grep -q "no user duckflight_user" "$tmp/out" && ok "auth-users without the read-only user: WARNING" || bad "missing ro user: rc $rc $(cat "$tmp/out")"
 
 # 8. A Forbidden Deployment lookup fails the run instead of skipping it.
 secret "$full"; run 2026-12-27 forbidden; rc=$?
