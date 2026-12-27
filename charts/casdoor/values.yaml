@@ -131,11 +131,12 @@ initDataApplications:
     enablePassword: false
     credentialsSecret: duckflight-iceberg-secrets
     generated: true
-  # DuckFlight's read-only engine (agent SQL) signs in with a client of its
-  # own, principal oidc~admin/duckflight-readonly, which may only read
-  # (charts/duckflight/catalog-access): so the catalog refuses its writes too,
-  # not only DuckDB. Mounted only while charts/root mcpEnabled is true
-  # (charts/duckflight/values-agent-sql.yaml); made on every workspace.
+  # DuckFlight's read-only engine (the Basic login for BI tools, and agent SQL)
+  # signs in with a client of its own, principal oidc~admin/duckflight-readonly,
+  # which may only read (charts/duckflight/catalog-access): so the catalog
+  # refuses its writes too, not only DuckDB. Made and mounted on every
+  # workspace (charts/duckflight/values.yaml readOnly.icebergSecret); the
+  # DuckFlight pod waits for it.
   - name: duckflight-readonly
     displayName: DuckFlight (read-only engine)
     description: DuckFlight read-only engine catalog client

@@ -15,8 +15,14 @@
 #   duckflight-iceberg-secrets: client-id, client-secret (Casdoor app for
 #                               DuckFlight — generated ON THE BOX by the
 #                               casdoor-seed Job)
+#   duckflight-readonly-iceberg-secrets: client-id, client-secret (Casdoor
+#                               app duckflight-readonly, the read-only
+#                               engine's catalog client — same Job, on every
+#                               machine)
+#   fairtier-storage:           s3Bucket (both engines' allowlist)
 #   duckflight-agent-token:     token (only while charts/root mcpEnabled is
-#                               true; generated ON THE BOX by agent-token/)
+#                               true; generated ON THE BOX by agent-token/;
+#                               values-agent-sql.yaml)
 #
 # No s3 block: the box default is credential vending (R2) — Lakekeeper vends
 # temporary credentials via the Iceberg REST protocol.
@@ -184,7 +190,8 @@ image:
   # answered 403 before it): check them after a rollout,
   # ARCHITECTURE.md#duckflights-access-to-the-catalog.
   # 0.6.1, with chart 0.0.20: the read-only engine (agent SQL) signs in to the
-  # catalog with its own client (values-agent-sql.yaml readOnly.icebergSecret),
+  # catalog with its own client (readOnly.icebergSecret, then in
+  # values-agent-sql.yaml),
   # which may only read, so the catalog refuses its writes too. No schema
   # change. Rollback: 0.6.0 with chart 0.0.19, and only with the catalog-access
   # role taken away (ARCHITECTURE.md#duckflights-access-to-the-catalog).
@@ -280,11 +287,23 @@ iceberg:
   oauth2URI: http://casdoor:8000/api/login/oauth/access_token
 
 resources:
-  # Share of limits.memory below that DuckDB may use, worked out by the server
-  # (921MiB of 1536Mi), so a larger limit is enough on a larger machine. It was
-  # 65%. The process needs 350 to 400MiB on top under full load, and at 65%
-  # that came within 10% of the limit.
-  memoryLimit: "60%"
+  # Share of limits.memory below that DuckDB may use, worked out by the server,
+  # so a larger limit is enough on a larger machine. Both engines' buffers come
+  # out of it: the read-only engine (readOnly below) takes a quarter, the
+  # editor's engine the rest. 55% of 1536Mi is 844MiB: 633MiB for the editor
+  # and 211MiB for the read-only engine, which leaves about 690MiB of the
+  # limit for everything memoryLimit does not bound. That is the threads (the
+  # read-only engine runs with maxThreads too, it has no setting of its own),
+  # allocator caches, extension and Iceberg metadata state and result streams
+  # of each engine; there is no GOMEMLIMIT and no result cap. With one engine
+  # the process needed 350 to 400MiB on top under full load (at 65% that came
+  # within 10% of the limit, hence 60%, 921MiB for the editor); with two, at
+  # 60%, the editor at full load plus two read-only scans came to about
+  # 1.4-1.5GiB against the 1536Mi limit, and an OOM kill drops every session.
+  # Since the read-only engine runs on every machine (2026-12-27; before, only
+  # with charts/root mcpEnabled), every editor has 633MiB, not 921MiB, and
+  # large editor queries fail sooner; 2Gi limits.memory gives both more.
+  memoryLimit: "55%"
   maxThreads: 2
   queryTimeout: 60s
   poolSize: 4
@@ -300,15 +319,11 @@ resources:
   # value the container reached all week. 96Mi covers that max with margin.
   # Net-neutral sizing rule: charts/argocd/templates/helmchartconfig.yaml.
   #
-  # Agent access (charts/root mcpEnabled) does not raise this limit. It adds a
-  # second engine whose buffers are taken out of the share (memoryLimit drops
-  # to 55%, a quarter of it for agents) but whose threads, caches and result
-  # streams are not bounded by it, so values-agent-sql.yaml lowers the share
-  # to leave room for them: while it is on, the editor's engine has 633MiB
-  # instead of 921MiB and large editor queries fail sooner. Kept at 1536Mi on
-  # purpose while the demo machine has 4 GB (2.8Gi allocatable, 87% of it
-  # already requested); 2Gi gives both engines more on a machine with the
-  # memory to spare.
+  # The read-only engine does not raise this limit: its buffers are taken out
+  # of memoryLimit above, and the share is lowered to leave room for what it
+  # costs beyond them. Kept at 1536Mi on purpose while the demo machine has
+  # 4 GB (2.8Gi allocatable, 87% of it already requested); 2Gi gives both
+  # engines more on a machine with the memory to spare.
   requests:
     cpu: 25m
     memory: 96Mi
@@ -333,11 +348,41 @@ otel:
   endpoint: alloy.observability.svc.cluster.local:4317
   insecure: true
 
-# Read-only sessions are off in this file. They serve the SQL of a person's
-# agent (workspace-api's MCP endpoint) and come on with charts/root `mcpEnabled`
-# (on since 2026-12),
-# which adds values-agent-sql.yaml on top of this file and the token Secret
-# from agent-token/.
+# The read-only engine: a second, locked-down DuckDB instance beside the
+# editor's, on every machine. The lake attached read-only, no files or network
+# outside the bucket below, SELECT only, and a catalog client that may only
+# read, so the catalog refuses its writes as well as DuckDB
+# (ARCHITECTURE.md#duckflights-access-to-the-catalog). Who gets it is decided
+# per credential: the Basic login below always, and the agents' token
+# (workspace-api's MCP endpoint) while charts/root `mcpEnabled` is on, which
+# adds values-agent-sql.yaml and the token Secret from agent-token/. The
+# static token (auth-tokens, workspace-api's, behind the Console SQL editor)
+# keeps the editor's engine, which writes.
+#
+# Permanent, not part of agent access, since 2026-12-27: before, this block
+# came with values-agent-sql.yaml, so with mcpEnabled off the Basic login
+# wrote. The pod waits for both Secrets; casdoor-seed makes the client and
+# catalog-access grants it on every machine. Needs image 0.6.3 / chart 0.0.22
+# for the allowlist, 0.6.2 for the editor to serve while the engine cannot
+# boot yet (no reader grant on a new machine: the engine is retried by
+# itself, the Basic login answers UNAVAILABLE meanwhile).
+readOnly:
+  # The Basic login (auth/ basicUsername) is for BI tools, which only read,
+  # so its sessions run on this engine: SELECT only. DuckFlight refuses to
+  # start if the name is not in the Secret's auth-users (auth/ makes it so,
+  # and WARNs about a Secret that lacks it).
+  users: ["duckflight_user"]
+  icebergSecret: duckflight-readonly-iceberg-secrets
+  # No memoryLimit here: the engine then gets a quarter of
+  # resources.memoryLimit above and of tempDir.maxMiB, taken out of them and
+  # not added.
+  poolSize: 2
+  # s3://<this machine's bucket>/ and nothing else; without it (DuckFlight
+  # 0.6.3) read-only SQL reaches the catalog and no data file. Optional in the
+  # chart, unlike engine's below.
+  warehouseBucketSecret:
+    name: fairtier-storage
+    key: s3Bucket
 
 # Main-engine lockdown (chart 0.0.19). The warehouse allowlist is this
 # machine's bucket only; without it (DuckFlight 0.6.3) the engine reaches the

@@ -69,11 +69,11 @@ data:
       elif [ "$n" -lt 3 ]; then
         echo "WARNING: $SECRET has an incomplete Basic login ($n of basic-username, basic-password, auth-users); left as it is" >&2
       fi
-      # values-agent-sql.yaml names this user read-only, and DuckFlight then
-      # refuses to start if auth-users does not have it.
+      # ../values.yaml readOnly.users names this user read-only, and DuckFlight
+      # then refuses to start if auth-users does not have it.
       if has auth-users && ! jq -e --arg u "$BASIC_USERNAME" \
           '.data["auth-users"] | @base64d | split(",") | any(.[]; ltrimstr(" ") | startswith($u + ":"))' "$cur" >/dev/null; then
-        echo "WARNING: auth-users in $SECRET has no user $BASIC_USERNAME; with mcpEnabled on DuckFlight will not start" >&2
+        echo "WARNING: auth-users in $SECRET has no user $BASIC_USERNAME; DuckFlight will not start" >&2
       fi
     fi
 
