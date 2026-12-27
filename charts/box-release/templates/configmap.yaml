@@ -31,6 +31,7 @@ data:
     APP="{{ .Values.rootApp.name }}"
     APP_NS="{{ .Values.rootApp.namespace }}"
     BRANCH="{{ .Values.releaseBranch }}"
+    WORKSPACE_API="{{ .Values.workspaceApiURL }}"
 
     if ! kubectl get secret "$OIDC_SECRET_NAME" >/dev/null 2>&1; then
       echo "WARNING: $OIDC_SECRET_NAME absent (identity seed pending?) — pin unchanged; the next run retries"
@@ -55,6 +56,24 @@ data:
       exit 0
     fi
 
+    # What this box reports when it asks: its workspace-api database schema
+    # (the newest migration applied), from workspace-api's own unauthenticated
+    # health answer. A REPORT, never a question — the answer below does not
+    # depend on it. The control plane keeps it so that it refuses to move this
+    # box to a commit whose workspace-api migrates to a lower schema (one that
+    # would not start on this database). Anything but a plain number — no
+    # answer, an older workspace-api, a dirty migration — is left out; the
+    # control plane then goes by the higher of the last report and the schema
+    # of the commit it gave this box. It never stops the ask. Checked inside
+    # jq, so a value with a newline in it can't pass a line-wise match.
+    SCHEMA=$(curl -s -m 10 -X POST "$WORKSPACE_API/workspace_health.v1.HealthService/Check" \
+      -H "Content-Type: application/json" -d '{}' \
+      | jq -r '.schemaVersion | select(type == "string" or type == "number") | tostring | select(test("^[0-9]{1,18}$"))' 2>/dev/null) || :
+    REPORT='{}'
+    if [ -n "$SCHEMA" ]; then
+      REPORT="{\"schemaVersion\":\"$SCHEMA\"}"
+    fi
+
     # `|| :` because under set -e a refused connection would kill the script
     # before the status could be read, and an unreachable control plane is a
     # normal condition here, not an error.
@@ -62,7 +81,7 @@ data:
       "$CENTRAL/release.v1.ReleaseService/GetBoxRevision" \
       -H "Authorization: Bearer $BEARER" \
       -H "Content-Type: application/json" \
-      -d '{}') || :
+      -d "$REPORT") || :
     if [ "$HTTP" != "200" ]; then
       # 404 = nothing published for this box yet; 501 = a control plane that
       # predates the RPC; anything else = unavailable. All the same answer —
@@ -91,7 +110,7 @@ data:
 
     CURRENT=$(kubectl -n "$APP_NS" get application "$APP" -o jsonpath='{.spec.source.targetRevision}')
     if [ "$CURRENT" = "$REVISION" ]; then
-      echo "OK $APP already at $(printf '%.12s' "$REVISION") (channel ${CHANNEL:-unknown})"
+      echo "OK $APP already at $(printf '%.12s' "$REVISION") (channel ${CHANNEL:-unknown}, reported schema ${SCHEMA:-unknown})"
       exit 0
     fi
 

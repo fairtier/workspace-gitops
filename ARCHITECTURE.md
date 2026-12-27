@@ -73,10 +73,24 @@ the same object, nothing new to learn.
 > exactly a self-hosted one: the pin moves by hand, by whoever operates the box.
 
 **Rollback is the same write with an earlier commit** — nothing is destroyed,
-git is the history. The caveat is not git but the payload: components that run
-schema migrations are not safe to move backwards across a migration boundary,
-so a release states whether it is downgrade-safe, and past that boundary the
-honest lever is restore-from-backup, not a pin move.
+git is the history. The caveat is not git but the payload: workspace-api
+migrates its database up when it starts and refuses to start on a database
+migrated past its own newest migration, so past a migration boundary the
+honest lever is the down migrations or a restore from backup, not a pin move.
+
+**Where the boundary is, in every commit.** `schemaVersion` in
+[charts/workspace-api/values.yaml](./charts/workspace-api/values.yaml), beside
+the `image` it describes, is the number of that image's newest migration (CI,
+`charts/workspace-api/tests/schema-version.sh`, checks the two agree). Your
+database's side is workspace-api's own `HealthService/Check`
+`schema_version`. A commit whose `schemaVersion` is lower than that is a
+rollback you can't take by moving the pin alone. Commits from before the field
+carry none.
+
+The managed path uses the same two numbers: the agent reads the box's
+`schema_version` and reports it when it asks (a report, never a question; the
+answer does not depend on it), and the control plane refuses to move a box to
+a commit below it unless an operator overrides it with a restore plan.
 
 ### Turning off managed updates
 

@@ -17,6 +17,11 @@ schedule: "*/17 * * * *"
 # releases from another branch names it here.
 releaseBranch: master
 
+# Where the agent reads this box's workspace-api schema version
+# (HealthService/Check, unauthenticated, port 8080 open to every pod), to
+# report it when it asks. Same namespace as the agent.
+workspaceApiURL: http://workspace-api:8080
+
 # The Casdoor client this box authenticates to the control plane with. Reused
 # from the dlt-worker rather than minting another: the tenant is bound from
 # the token's ISSUER host, not from the application name, so which app signs

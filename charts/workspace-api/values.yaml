@@ -545,7 +545,25 @@ baseDomain: "fairtier.com"
 # WORKSPACE_GITEA_WEB_URL, never giteaURL's dial address) and gitea_owner,
 # for the console's commit links (0.45.0). Additive JSON, no proto change, no
 # migration: rollback to 0.89.0 is the image alone.
-image: ghcr.io/fairtier/workspace-api:0.90.0
+# 0.91.0: HealthService/Check answers schema_version, the database's newest
+# applied migration (absent when unknown); the release agent reads it and
+# reports it when it asks for its revision (charts/box-release). Additive
+# proto field, no migration: rollback to 0.90.0 is the image alone (the agent
+# then reports no schema, and the last report stands).
+image: ghcr.io/fairtier/workspace-api:0.91.0
+
+# The database schema the image above migrates to: the number of the newest
+# file in its postgres/migrations/ (the version golang-migrate records once it
+# has started). workspace-api refuses to start on a database migrated past its
+# own newest migration, so this is where a commit of this tree says which
+# rollbacks it can take: moving a machine to a commit with a LOWER
+# schemaVersion than its database holds needs the down migrations or a restore
+# first (workspace-api README, "Rolling back across a migration"). A managed
+# release plane refuses such a move unless overridden; moving your own pin,
+# compare it with your workspace-api's HealthService/Check schema_version.
+# Nothing in the chart reads it. Move it with `image`: tests/schema-version.sh
+# checks it against the migrations of the tag `image` names.
+schemaVersion: 30
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
