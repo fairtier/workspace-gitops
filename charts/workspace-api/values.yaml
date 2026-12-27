@@ -628,7 +628,17 @@ baseDomain: "fairtier.com"
 # put back a field another writer (a second replica, the Casdoor UI)
 # changed between its read and its write. No proto change, no migration
 # (schemaVersion stays 33): rollback to 0.98.0 is the image alone.
-image: ghcr.io/fairtier/workspace-api:0.99.0
+# 0.100.0: catalog service accounts are the workspace's by tag and
+# organization, not by name prefix (a slug may contain "-": acme's prefix
+# also matched acme-x's lk-acme-x-*). New accounts are tagged
+# workspace:<slug> beside dcr; on start the box tags its own untagged
+# lk-<slug>-* accounts (only the tags column), then shortens lifetimes as
+# before. Until that pass lands, old accounts are not listed, their
+# credentials keep working. Names containing "-org-" are refused (Casdoor
+# reads them as another application). No proto change, no migration
+# (schemaVersion stays 33): rollback to 0.99.0 is the image alone (the
+# tags stay; 0.99.0 ignores them).
+image: ghcr.io/fairtier/workspace-api:0.100.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it
