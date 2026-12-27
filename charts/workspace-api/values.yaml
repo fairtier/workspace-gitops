@@ -608,7 +608,19 @@ baseDomain: "fairtier.com"
 # that breaks those rules is refused (docs/transformation-drafts.md). Nothing
 # that already exists changes. No proto change, no migration (schemaVersion
 # stays 33): rollback to 0.96.0 is the image alone.
-image: ghcr.io/fairtier/workspace-api:0.97.0
+# 0.98.0: catalog service accounts. AddUser, UpdateUser, RemoveUser and
+# RotateUserSecret are administrator-only (the access-token administrator
+# check, Casdoor's isAdmin): a member gets PERMISSION_DENIED, reads stay
+# open and carry no secret. A service account's tokens live one hour (were
+# 168 h): on start the API sets expireInHours=1 on each lk-<slug>-*
+# application that has another lifetime, writing that column alone, and
+# retries each minute until a pass succeeds; tokens issued before keep their old expiry (up to a
+# week). Moves with console 0.50.0, which offers those actions to
+# administrators only; console 0.49.0 still works against it, a member's
+# click is refused with the server's message. Comment-only proto change, no
+# migration (schemaVersion stays 33): rollback to 0.97.0 is the image alone
+# (the shortened lifetimes stay, which 0.97.0 does not mind).
+image: ghcr.io/fairtier/workspace-api:0.98.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it

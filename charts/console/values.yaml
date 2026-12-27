@@ -265,7 +265,13 @@ baseDomain: "fairtier.com"
 # with the new secret shown once, and a new account's name is checked as a
 # DNS label before it is sent. No new FT_* configuration. 0.48.0 is the
 # rollback.
-image: "ghcr.io/fairtier/console:0.49.0"
+# 0.50.0: Service accounts offer New account, Rotate secret and Delete
+# account to workspace administrators only (needs workspace-api 0.98.0;
+# against an older one a member loses actions the server still allows), a
+# member sees a note instead; Enter pressed again during a create no longer
+# makes a second account; the rotated-secret note says old tokens live at
+# most an hour. No new FT_* configuration. 0.49.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.50.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
