@@ -518,7 +518,13 @@ baseDomain: "fairtier.com"
 # kept); a late running/pending report never reopens a finished pipeline,
 # transformation or workflow run (dropped, answered OK). No migration:
 # rollback to 0.84.0 or 0.85.0 is the image alone.
-image: ghcr.io/fairtier/workspace-api:0.86.0
+# 0.87.0: a display name (all five kinds) that starts or ends with whitespace,
+# or is whitespace only, is refused (INVALID_ARGUMENT on display_name; the
+# published file schemas carry the pattern). A name stored before still reads;
+# the next save that writes it must fix it. Warehouse create and update answer
+# with the stored warehouse. No migration: rollback to 0.86.0 is the image
+# alone.
+image: ghcr.io/fairtier/workspace-api:0.87.0
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
