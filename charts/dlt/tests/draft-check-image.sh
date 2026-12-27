@@ -17,7 +17,8 @@ values="$(cd "$(dirname "$0")/.." && pwd)/values.yaml"
 ref=${WORKSPACE_API_REF:-master}
 url="https://raw.githubusercontent.com/fairtier/workspace-api/$ref/scripts/draft-idempotency/run.sh"
 
-image=$(sed -nE 's/^image: *"?([^" #]+)"? *$/\1/p' "$values")
+[[ -f "$values" ]] || { echo "FAIL no $values"; exit 1; }
+image=$(sed -nE "s/^image: *[\"']?([^\"' #]+)[\"']? *\$/\\1/p" "$values")
 if [[ -z "$image" ]]; then
   echo "FAIL values.yaml needs a top-level image line with no comment on it"
   exit 1
