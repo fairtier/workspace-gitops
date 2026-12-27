@@ -567,7 +567,17 @@ baseDomain: "fairtier.com"
 # file that carries one of the new keys is refused by 0.92.0 until the key is
 # removed. Moves with dlt-worker 0.41.0 and console 0.46.0; either may stay
 # on its older tag.
-image: ghcr.io/fairtier/workspace-api:0.93.0
+# 0.94.0: workflow Phase 2 follow-ups: the MCP tool cancel_workflow_run
+# (workspace:write, open to agents); a step run's max_attempts, the attempts
+# it was allowed in that run (a snapshot; the worker sends it, else the
+# definition at the first report fills it); a workflow's last_run_id and
+# last_run_cancel_requested_at; the stuck sweep that ends an unheeded cancel
+# also ends the running step's pipeline or transformation run cancelled,
+# unannounced. Additive proto. Migration 000032 (schemaVersion 32): rollback
+# to 0.93.0 is that one down migration (it drops only max_attempts), then
+# the image. Moves with dlt-worker 0.42.0 and console 0.47.0; either may stay
+# on its older tag.
+image: ghcr.io/fairtier/workspace-api:0.94.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it
@@ -580,7 +590,7 @@ image: ghcr.io/fairtier/workspace-api:0.93.0
 # compare it with your workspace-api's HealthService/Check schema_version.
 # Nothing in the chart reads it. Move it with `image`: tests/schema-version.sh
 # checks it against the migrations of the tag `image` names.
-schemaVersion: 31
+schemaVersion: 32
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at

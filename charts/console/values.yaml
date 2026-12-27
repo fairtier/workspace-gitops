@@ -249,7 +249,14 @@ baseDomain: "fairtier.com"
 # failure per step in the editor. Against an older API the button hides after
 # Unimplemented and the links open the run history. No new FT_*
 # configuration. 0.45.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.46.0"
+# 0.47.0: workspace-api 0.94.0 stubs: Cancel run on the workflow row (from
+# last_run_id; hidden against an older API), "attempt N of M" from the run's
+# own max_attempts (an older run shows "attempt N"), a poll answered before a
+# cancel or save no longer undoes it, the on-failure control is a radio group,
+# a deep-linked run takes focus, Czech "Přerušeno" for a cancelled run (apart
+# from a destroyed machine's "Zrušeno"), Activity labels for demo.seed_file
+# and demo.prune_file. No new FT_* configuration. 0.46.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.47.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
