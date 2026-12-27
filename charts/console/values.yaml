@@ -256,7 +256,11 @@ baseDomain: "fairtier.com"
 # a deep-linked run takes focus, Czech "Přerušeno" for a cancelled run (apart
 # from a destroyed machine's "Zrušeno"), Activity labels for demo.seed_file
 # and demo.prune_file. No new FT_* configuration. 0.46.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.47.0"
+# 0.48.0: the run list's Cancel button names its run for screen readers
+# ("Cancel run started <time>"), and with both a step's retries and its delay
+# out of bounds both messages show, each input described by its own. No new
+# FT_* configuration, no API change. 0.47.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.48.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a

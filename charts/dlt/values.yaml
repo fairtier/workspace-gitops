@@ -401,7 +401,13 @@ baseDomain: "fairtier.com"
 # transformation run reads failed. Against an older workspace-api the field
 # is ignored. No schema change. 0.41.0 is
 # the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.42.0
+# 0.43.0: against workspace-api 0.95.0: the startup claim and the hourly
+# stale-run sweep end an orphaned pipeline or transformation run that carries
+# its own cancel_requested_at (migration 000033, an unheeded workflow cancel)
+# cancelled, unannounced, instead of failed. Against an older workspace-api
+# the column is absent and nothing changes. No schema change. 0.42.0 is the
+# rollback.
+image: ghcr.io/fairtier/dlt-worker:0.43.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
