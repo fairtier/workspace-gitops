@@ -55,6 +55,16 @@ spec:
       path: charts/duckflight/catalog-access
       helm:
         releaseName: duckflight-catalog-access
+    # DuckFlight's static token and Basic login, made, adopted and rotated on
+    # the machine (ARCHITECTURE.md#rotating-duckflights-logins). Given
+    # DuckFlight's values file for its authRotation.
+    - repoURL: "{{ .Values.repoURL }}"
+      targetRevision: "{{ .Values.targetRevision }}"
+      path: charts/duckflight/auth
+      helm:
+        releaseName: duckflight-auth
+        valueFiles:
+          - $values/charts/duckflight/values.yaml
     {{- if include "root.switchOn" .Values.mcpEnabled }}
     - repoURL: "{{ .Values.repoURL }}"
       targetRevision: "{{ .Values.targetRevision }}"

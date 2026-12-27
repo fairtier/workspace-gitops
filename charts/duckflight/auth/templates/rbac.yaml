@@ -1,0 +1,44 @@
+# Wave -2: must exist before the wave -1 hook pod starts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: duckflight-auth
+  labels:
+    app: duckflight-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: duckflight-auth
+  labels:
+    app: duckflight-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ .Values.secretName | quote }}]
+    verbs: ["get", "patch"]
+  # Restart the two that read the Secret at startup after a value changed.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["duckflight", "workspace-api"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: duckflight-auth
+  labels:
+    app: duckflight-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: duckflight-auth
+subjects:
+  - kind: ServiceAccount
+    name: duckflight-auth

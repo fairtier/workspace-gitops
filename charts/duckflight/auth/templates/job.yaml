@@ -1,0 +1,70 @@
+# Fills the Secret's empty keys and rotates on request; the script is in
+# configmap.yaml. No value is printed.
+#
+# Wave -1, in the same Application as DuckFlight (wave 0): the values are
+# there before a new DuckFlight pod reads them. If this Job fails, the sync
+# stops here and the running DuckFlight stays as it is.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: duckflight-auth
+  labels:
+    app: duckflight-auth
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: duckflight-auth
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: duckflight-auth
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: {{ .Values.jobImage }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command: ["/bin/bash", "/script/auth.sh"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: SECRET
+              value: {{ .Values.secretName | quote }}
+            - name: BASIC_USERNAME
+              value: {{ .Values.basicUsername | quote }}
+            - name: ROTATION
+              value: {{ .Values.authRotation | quote }}
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
+            - name: work
+              mountPath: /work
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: script
+          configMap:
+            name: duckflight-auth
+        # The new values, as files, for the few seconds the script runs:
+        # in memory, never on the node's disk.
+        - name: work
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

@@ -1,0 +1,7 @@
+apiVersion: v2
+name: box-duckflight-auth
+description: >-
+  DuckFlight's static token and Basic login (Secret duckflight-auth-secrets),
+  made and rotated on the machine. Always rendered.
+type: application
+version: 0.1.0
