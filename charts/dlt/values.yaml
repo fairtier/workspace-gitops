@@ -347,7 +347,16 @@ baseDomain: "fairtier.com"
 # (/dlt-state/..run-reports, git-ignored) until delivered, and resent after an
 # outage; the stale sweep now reports what it fails. 0.34.1 is the rollback
 # (it ignores ..run-reports).
-image: ghcr.io/fairtier/dlt-worker:0.35.0
+# 0.36.0: every non-rest_api source_config is checked against workspace-api's
+# published schema before a run or probe: an unknown key fails it, naming the
+# key. A pipeline file needs a boolean enabled (a missing one is a broken
+# file, skipped; it used to run as true). Vendors workspace-api v0.65.0.
+# 0.37.0: sql_database's connection in source_config with the password alone
+# (workspace-api 0.80.0), bound to host, port, database, username, sslmode;
+# vendors workspace-api v0.80.0;
+# a whole connection_string still works. 0.35.0 is the rollback (it reads
+# only connection_string, so a pipeline in the new form fails there).
+image: ghcr.io/fairtier/dlt-worker:0.37.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
