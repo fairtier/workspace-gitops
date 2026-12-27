@@ -123,7 +123,8 @@ image: ghcr.io/fairtier/iceberg-maintenance:0.14.0
 # modify on the warehouse by charts/duckflight/catalog-access, and admitted by
 # workspace-api (>= 0.73.0) to its run report alone. Until 2026-12 it was
 # dlt-oidc, the worker's client, which also reaches the worker RPCs and holds
-# create; dlt-oidc is still the rollback and works on both sides.
+# create. dlt-oidc is a rollback for the catalog work only: workspace-api
+# 0.89.0 and later refuse the run report to it (it waits in the outbox).
 # ARCHITECTURE.md#iceberg-maintenance-identity has the order.
 oidcSecret: iceberg-maintenance-oidc
 

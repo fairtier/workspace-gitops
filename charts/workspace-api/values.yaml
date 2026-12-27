@@ -530,7 +530,17 @@ baseDomain: "fairtier.com"
 # with enabled alone uses it. New read-only MCP tools list_connections and
 # list_warehouses (no credential or account email). Additive protos, no
 # migration: rollback to 0.87.0 is the image alone.
-image: ghcr.io/fairtier/workspace-api:0.88.0
+# 0.89.0: access tokens are their own switch (ACCESS_TOKENS_ENABLED, from
+# `accessTokens.enabled` below, on), served with or without MCP and
+# advertised as the bootstrap document's capabilities.access_tokens (console
+# 0.43.0 reads it); MCP_ENABLED keeps turning them on, so with mcpEnabled on
+# nothing changes. The internal port refuses the maintenance run report to
+# the worker's client (deprecated since 0.75.0): an iceberg-maintenance job on
+# dlt-oidc keeps its catalog work but its reports wait in its outbox
+# (charts/iceberg-maintenance `oidcSecret`). No proto change, no migration:
+# rollback to 0.88.0 is the image alone (with mcpEnabled off it then refuses
+# every token again; the tokens stay and work again on the way back up).
+image: ghcr.io/fairtier/workspace-api:0.89.0
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
@@ -676,6 +686,20 @@ assistRelay: true
 # independent of this: it runs whether this is true or false.
 alertRelay: true
 
+# Workspace access tokens (ftw_…) without MCP: true sets ACCESS_TOKENS_ENABLED,
+# which makes workspace-api (0.89.0+) serve access_token.v1.AccessTokenService
+# and accept workspace:manage tokens on its API, for scripts, CI and the
+# Terraform provider, whether or not `mcp.enabled` is on; the Console's AI
+# agents page then offers API tokens. Every token rule holds either way (an
+# active member owns a person's token, administrators mint and revoke the
+# workspace's, the RPC allowlist, rate limits, audit: workspace-api
+# docs/mcp.md "Access tokens without MCP"). `mcp.enabled` turns tokens on by
+# itself, so this matters only with MCP off. On for the whole fleet; false is
+# the rollback lever (with MCP off the API then refuses every token; the
+# tokens stay in the database).
+accessTokens:
+  enabled: true
+
 # The MCP endpoint: a person's OWN agent (Claude Code, Cursor, any MCP client)
 # operating this workspace — read-only SQL, run status, triggers, workflows,
 # dbt/Rill repo edits — with a workspace access token the person creates.
@@ -686,9 +710,10 @@ alertRelay: true
 # database and its own Casdoor.
 #
 # OFF by default, and a proof of concept when on. Two things to know first:
-#   - The image above (0.39.0) is the first that reads MCP_ENABLED; while
-#     this is false it serves none of the above, and the bootstrap document
-#     tells the Console so (the AI agents page then explains it is off).
+#   - 0.39.0 is the first image that reads MCP_ENABLED; while this is false
+#     /mcp is not served, and the bootstrap document tells the Console so
+#     (the AI agents page then offers no agent guides). The token API stays
+#     served through `accessTokens` above (0.89.0+).
 #   - Agent SQL runs only on DuckFlight's read-only engine, with a token made
 #     on this machine (charts/duckflight/agent-token): no writes, and no files
 #     or network outside the warehouse bucket. Without that engine or token,
@@ -698,7 +723,8 @@ alertRelay: true
 # The root chart passes this per fleet (charts/root/values.yaml mcpEnabled,
 # on since 2026-12). false there is the rollback: it turns this off, removes
 # DuckFlight's read-only engine (its memory share goes back to 60%) and
-# deletes the agent token Secret; access tokens stay in the database. false
+# deletes the agent token Secret; access tokens keep working through
+# `accessTokens` above. false
 # here alone would only turn this off.
 mcp:
   enabled: false

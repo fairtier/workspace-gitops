@@ -79,6 +79,15 @@ if [[ "$verbs" == $'verbs:["get","list"]\nverbs:["get"]' ]]; then ok "machine st
 refuse "machine status: no pods, jobs or secrets" "$out" 'resources: ["pods'
 refuse "machine status: no secrets" "$out" 'resources: ["secrets"]'
 
+# Access tokens are their own switch (workspace-api 0.89.0), on by default,
+# with MCP on or off.
+expect "tokens: on by default" "$(render --show-only templates/deployment.yaml)" $'name: ACCESS_TOKENS_ENABLED\n              value: "true"'
+refuse "tokens: on without MCP, no MCP env" "$(render --set mcp.enabled=false --show-only templates/deployment.yaml)" "name: MCP_ENABLED"
+expect "tokens: on without MCP" "$(render --set mcp.enabled=false --show-only templates/deployment.yaml)" "name: ACCESS_TOKENS_ENABLED"
+refuse "tokens: the lever turns them off" "$(render --set accessTokens.enabled=false --show-only templates/deployment.yaml)" "name: ACCESS_TOKENS_ENABLED"
+refuse "tokens: a helm parameter false stays off" "$(render --set-string accessTokens.enabled=false --show-only templates/deployment.yaml)" "name: ACCESS_TOKENS_ENABLED"
+expect "tokens: with MCP too" "$(render --set mcp.enabled=true --show-only templates/deployment.yaml)" "name: ACCESS_TOKENS_ENABLED"
+
 # The agent's statement limit (mcp.queryTimeout), only with MCP on.
 expect "mcp: agent statement limit" "$(render --set mcp.enabled=true --show-only templates/deployment.yaml)" $'name: MCP_QUERY_TIMEOUT\n              value: "30s"'
 expect "mcp: agent statement limit is a value" "$(render --set mcp.enabled=true --set mcp.queryTimeout=20s --show-only templates/deployment.yaml)" $'name: MCP_QUERY_TIMEOUT\n              value: "20s"'
