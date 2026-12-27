@@ -7,7 +7,7 @@ jobImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8d
 # DuckFlight mounts it (charts/duckflight/values.yaml auth.existingSecret) and
 # workspace-api reads its auth-tokens (charts/workspace-api).
 secretName: duckflight-auth-secrets
-# The Basic user a new machine gets. values-agent-sql.yaml names it in
+# The Basic user a new machine gets. ../values.yaml names it in
 # readOnly.users, and DuckFlight refuses to start if that names a user the
 # Secret does not have.
 basicUsername: duckflight_user

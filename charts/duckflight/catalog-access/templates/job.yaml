@@ -13,8 +13,8 @@ automountServiceAccountToken: false
 # Before DuckFlight's pod is replaced. Never blocks the sync: on a new machine
 # the warehouse is created later, and a hook that can't finish would hold
 # Argo CD at this commit. The CronJob goes on trying, hourly. Until it has
-# run, the editor's writes answer 403 and, with agent access on, agent SQL
-# answers UNAVAILABLE: DuckFlight serves the editor and boots its read-only
+# run, the editor's writes answer 403 and read-only SQL (the Basic login's,
+# and agent SQL) answers UNAVAILABLE: DuckFlight serves the editor and boots its read-only
 # engine by itself once the reader grant exists.
 apiVersion: batch/v1
 kind: Job

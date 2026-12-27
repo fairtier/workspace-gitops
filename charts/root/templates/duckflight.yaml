@@ -24,7 +24,8 @@ spec:
         valueFiles:
           - $values/charts/duckflight/values.yaml
           {{- if include "root.switchOn" .Values.mcpEnabled }}
-          # The read-only engine for agent SQL, and nothing while it is off.
+          # The agents' token for the read-only engine (which runs on every
+          # machine, values.yaml readOnly); nothing while it is off.
           - $values/charts/duckflight/values-agent-sql.yaml
           {{- end }}
         parameters:

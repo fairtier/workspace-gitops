@@ -27,7 +27,8 @@ maintenancePrincipal: oidc~admin/iceberg-maintenance
 role: sql-editor
 # Hourly. On a new machine the warehouse is created after the first sync, so
 # the grants come within the hour after it exists; until then the editor's
-# writes answer 403 and agent SQL answers UNAVAILABLE (DuckFlight 0.6.2 keeps
+# writes answer 403 and read-only SQL (the Basic login's, agent SQL) answers
+# UNAVAILABLE (DuckFlight 0.6.2 keeps
 # the editor serving and retries the read-only engine by itself). A restored
 # catalog or a removed grant is put right the same way. Run it at once with
 # `kubectl -n fairtier-system create job --from=cronjob/duckflight-catalog-access grant-now`.

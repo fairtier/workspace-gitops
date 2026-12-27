@@ -249,7 +249,7 @@ changed in which release), not the current pin.
 | `workspace-db` (1)        | [workspace-db/](./charts/workspace-db/) (plain manifests, `migrate/migrate` Sync-hook Job) — schema of the box-local `workspace` database (created by the postgres ensure-databases Job): local-first run history for the dlt-worker on a box that has **not** been cut over, the box half of the control-plane/workspace-plane state inversion; migrations are additive-only and column-compatible with the central run tables. **Dead once `workspacePlaneLocal` is on** (Phase 3D): the worker then records runs straight into `workspace_api`, where the Console reads them, so this database stops being written and is kept only as the rollback target                                        | `fairtier-system` |
 | `openfga` (1)             | [openfga/](./charts/openfga/) (kustomize, image `openfga/openfga`)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
 | `lakekeeper` (2)          | chart `lakekeeper` (`lakekeeperChartVersion` in [root/values.yaml](./charts/root/values.yaml); image tag in its values) + [lakekeeper/values.yaml](./charts/lakekeeper/values.yaml) + [lakekeeper/ingress/](./charts/lakekeeper/ingress/)                                                                                                                                                                                                                                                                                                                                                                               | `fairtier-system` |
-| `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` (`duckflightChartVersion` in [root/values.yaml](./charts/root/values.yaml), image tag in [duckflight/values.yaml](./charts/duckflight/values.yaml); the two move together, and DuckDB (its version pinned in the duckflight repo's `go.mod` as `duckdb-go-bindings`, whose v0.XYYZZ.0 encodes DuckDB X.YY.ZZ) is linked without the tpch/tpcds extensions. Chart history: 0.0.23 defaults `image.tag` to its `appVersion` (pinned here anyway) and is published only once that image exists (image 0.6.4 drops an allowlist entry Kubernetes left as `$(VAR)`, with a WARN); 0.0.22 has the templates of 0.0.20 and is the first chart published as committed, its `appVersion` the image version (image 0.6.3: an unset allowlist means nothing but the catalog, here set through `warehouseBucketSecret`; no persistent secrets); 0.0.21 has the templates of 0.0.20 (image 0.6.2 retries a read-only engine that cannot boot instead of stopping); 0.0.20 adds `readOnly.icebergSecret`, the read-only engine's own catalog client ([access to the catalog](#duckflights-access-to-the-catalog)); 0.0.19 (image 0.6.0) locks the main engine down like the read-only one, takes credentials as files, and adds `engine.*`; chart and image move together, since 0.0.8 defaults the tag to `latest`, except for an image-only release such as 0.5.9, which keeps chart 0.0.18; 0.0.18 and 0.0.17 have the templates of 0.0.16 (they ship with images 0.5.8 and 0.5.7, which add startup warnings for weak secrets); 0.0.16 adds `rateLimit.authFailureRps`, `authFailureBurst` and `trustedProxies`, with 0 meaning off; 0.0.15 adds `auth.disabled` and refuses conflicting auth values at render (image 0.5.5 fails closed); 0.0.14 has no template change; 0.0.13, 0.0.12, 0.0.11 and 0.0.10 have the templates of 0.0.9; 0.0.9 adds `tempDir.maxMiB`, probes that survive a stalled machine, and optional Secret references for the read-only token and the warehouse bucket, the latter two used only with `mcpEnabled`; 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — off here unless `mcpEnabled`, see [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml); 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/) + [duckflight/catalog-access/](./charts/duckflight/catalog-access/) (what the SQL editor may write in the catalog, [details](#duckflights-access-to-the-catalog)) + [duckflight/auth/](./charts/duckflight/auth/) (its static token and Basic login, [rotation](#rotating-duckflights-logins))                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
+| `duckflight` (2)          | OCI chart `ghcr.io/fairtier/charts/duckflight` (`duckflightChartVersion` in [root/values.yaml](./charts/root/values.yaml), image tag in [duckflight/values.yaml](./charts/duckflight/values.yaml); the two move together, and DuckDB (its version pinned in the duckflight repo's `go.mod` as `duckdb-go-bindings`, whose v0.XYYZZ.0 encodes DuckDB X.YY.ZZ) is linked without the tpch/tpcds extensions. Chart history: 0.0.23 defaults `image.tag` to its `appVersion` (pinned here anyway) and is published only once that image exists (image 0.6.4 drops an allowlist entry Kubernetes left as `$(VAR)`, with a WARN); 0.0.22 has the templates of 0.0.20 and is the first chart published as committed, its `appVersion` the image version (image 0.6.3: an unset allowlist means nothing but the catalog, here set through `warehouseBucketSecret`; no persistent secrets); 0.0.21 has the templates of 0.0.20 (image 0.6.2 retries a read-only engine that cannot boot instead of stopping); 0.0.20 adds `readOnly.icebergSecret`, the read-only engine's own catalog client ([access to the catalog](#duckflights-access-to-the-catalog)); 0.0.19 (image 0.6.0) locks the main engine down like the read-only one, takes credentials as files, and adds `engine.*`; chart and image move together, since 0.0.8 defaults the tag to `latest`, except for an image-only release such as 0.5.9, which keeps chart 0.0.18; 0.0.18 and 0.0.17 have the templates of 0.0.16 (they ship with images 0.5.8 and 0.5.7, which add startup warnings for weak secrets); 0.0.16 adds `rateLimit.authFailureRps`, `authFailureBurst` and `trustedProxies`, with 0 meaning off; 0.0.15 adds `auth.disabled` and refuses conflicting auth values at render (image 0.5.5 fails closed); 0.0.14 has no template change; 0.0.13, 0.0.12, 0.0.11 and 0.0.10 have the templates of 0.0.9; 0.0.9 adds `tempDir.maxMiB`, probes that survive a stalled machine, and optional Secret references for the read-only token and the warehouse bucket (the token only with `mcpEnabled`; the bucket on every machine since the read-only engine is); 0.0.8 = tag `helm/v0.0.8`, which adds the optional read-only session values — `readOnly.*` and the `auth-readonly-tokens` Secret key — `readOnly.*` on every machine since 2026-12-27 (the Basic login's engine), the agents' token only with `mcpEnabled`, see [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml); 0.0.7, where `extensions.image` means EXTRAS — a union over the set baked into the server image, unset = no initContainer; 0.0.6 added the reconcileSql mount + tempDir; 0.0.5 brought restricted-PSA securityContexts + no SA token by default) + [duckflight/values.yaml](./charts/duckflight/values.yaml) + [duckflight/ingress/](./charts/duckflight/ingress/) + [duckflight/catalog-access/](./charts/duckflight/catalog-access/) (what the SQL editor may write in the catalog, [details](#duckflights-access-to-the-catalog)) + [duckflight/auth/](./charts/duckflight/auth/) (its static token and Basic login, [rotation](#rotating-duckflights-logins))                                                                                                                                                                                                                                                                                                                                                     | `fairtier-system` |
 | `gitea` (2)               | [gitea/](./charts/gitea/) (mini chart, image `docker.gitea.com/gitea` rootless) — hosted git for transformation repos                                                                                                                                                                                                                                                                                                                                                                                                             | `fairtier-system` |
 | `rill` (2)                | [rill/](./charts/rill/) (mini chart, image `rilldata/rill` + oauth2-proxy + snapshot-sidecar in git mode + `rill-deploy-shim`, enabled — it fronts Rill and turns the Deploy button into a `TriggerSnapshot`) — the box BI tool; **two instances of the same project**: the editor (`rill.`) and a read-only `--preview` viewer (`dashboards.`), each with its own PVC + oauth2-proxy; project content synced with the on-box Gitea repo (see [Rill project git sync](#rill-project-git-sync))                                             | `fairtier-system` |
 | `dlt` (2)                 | [dlt/](./charts/dlt/) (mini chart, image `ghcr.io/fairtier/dlt-worker` + snapshot-sidecar in git mode) — ingestion worker; schedules from the box `pipelines` checkout and decrypts `*.credentials.age` from it with the box age identity, writes Iceberg via the on-box Lakekeeper, state synced with the on-box Gitea repo (see [dlt state git sync](#dlt-state-git-sync)). dbt runs in a Job of its own per run, in the namespace `fairtier-transform` (`dbtRun.mode: pod`, [dbt run pods](#dbt-run-pods)), because a dbt project is foreign code: no file and no secret of the worker's, a catalog token that ends with the pod, and a network of its own. `python -m dlt_worker.probes dbt-isolation` in the worker container checks that from inside a build. With `dbtRun.mode: container` it runs in a second container of the worker pod (`dbt`), with its own user, a read-only root file system, no volume but an empty `/tmp`, and the token of `dlt-dbt` ([dbt's access to the catalog](#dbts-access-to-the-catalog)); with `dbtContainer.catalogIdentity` off as well, it gets the worker's own OAuth client `dlt-oidc` instead, and a project can read that client and act as the worker: in the catalog (where it may change and drop the pipelines' tables), toward the box's own workspace-api (whose poll hands out `file_upload` storage credentials), and toward the FairTier control plane, where `box-secrets` fetches the machine's centrally held secrets and `box-release` asks for the deploy pin with it. Before pod mode every machine ran that way, or with dbt inside the worker container itself, so `dlt-oidc` has to be rotated once after the switch ([how](#dlt-oidc-rotation), in a change of its own). The container shares the pod's network, so it reaches what the worker reaches ([what that does not stop](#what-the-dbt-container-does-not-stop)). Since the Phase 3C cutover `FAIRTIER_API_URL` points at the box's own `workspace-api:8081` — there is no phone-home, and since split Phase 4 nowhere else it could point. That poll is a **trigger feed**, not a config feed: Phase 2.5 shrank `GetPipelineConfigs` to Run-now triggers, `file_upload` storage credentials and the last-run watermark, and worker 0.9.0 requires the checkout (`PIPELINES_DIR`) | `fairtier-system` |
@@ -1355,7 +1355,7 @@ Jobs and never passes through Terraform:
   `ConnectionDetails`, which nothing renders. [Rotating](#rotating-duckflights-logins)
 - [duckflight agent-token](./charts/duckflight/agent-token/templates/job.yaml) —
   `duckflight-agent-token`, only while `mcpEnabled` is true: the credential of
-  the read-only engine that runs agent SQL. ArgoCD renders the Secret empty and
+  agent SQL on the read-only engine. ArgoCD renders the Secret empty and
   the Job fills it once, so the Job's role covers that one Secret. Turning
   `mcpEnabled` off deletes it
 
@@ -1722,14 +1722,16 @@ client the casdoor seed makes on the machine:
 | Engine | Client (Secret) | Lakekeeper user | May |
 |---|---|---|---|
 | main, behind the Console SQL editor | `duckflight` (`duckflight-iceberg-secrets`) | `oidc~admin/duckflight` | read and write the whole warehouse |
-| read-only, for agent SQL (only while `mcpEnabled`) | `duckflight-readonly` (`duckflight-readonly-iceberg-secrets`) | `oidc~admin/duckflight-readonly` | `describe` and `select` on the warehouse |
+| read-only, for the Basic login (BI tools) and, while `mcpEnabled`, agent SQL | `duckflight-readonly` (`duckflight-readonly-iceberg-secrets`) | `oidc~admin/duckflight-readonly` | `describe` and `select` on the warehouse |
 
-Agent SQL is therefore read-only three times over as far as the catalog goes:
+Read-only SQL (the Basic login's, and agent SQL) is therefore read-only three times over as far as the catalog goes:
 DuckFlight's parser allowlist, the lake attached `READ_ONLY`, and a catalog
 principal that may not write. (Storage is another matter only where DuckFlight
 holds an S3 key of its own; a box uses the catalog's vended credentials.) The read-only engine's own client needs DuckFlight 0.6.1 (chart 0.0.20,
-`readOnly.icebergSecret` in [values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml));
-before it both engines used the main client.
+`readOnly.icebergSecret` in [values.yaml](./charts/duckflight/values.yaml));
+before it both engines used the main client. The read-only engine runs on every
+machine since 2026-12-27; before, it came with `mcpEnabled`, and with that off
+the Basic login wrote through the main engine.
 
 **What the main engine may do.** Read every table, and write: it is the only member of the
 Lakekeeper role `sql-editor`, which holds `create` and `modify` on the warehouse.
@@ -1770,7 +1772,7 @@ the machine grants it alone. It compares first and
 writes only what differs. A Sync hook in the DuckFlight Application runs it
 before the pod is replaced and gives up after about a minute (on a new machine the
 warehouse comes later); a CronJob runs it hourly. Until it has, the editor's
-writes answer 403 and, with agent access on, agent SQL answers `UNAVAILABLE`
+writes answer 403 and read-only SQL (the Basic login's, and agent SQL) answers `UNAVAILABLE`
 ("read-only engine is not available yet"): since DuckFlight 0.6.2 a read-only
 engine that cannot boot leaves the editor serving and is retried in the
 background (5 s doubling to 5 min), so it comes up by itself once the reader
@@ -1818,20 +1820,22 @@ drop table lake.rollout_check.t;
 drop schema lake.rollout_check;
 ```
 
-With agent access on, the read-only engine must read and be refused by the
-catalog too. Through the MCP server (`run_query`) or any agent client:
-`select count(*) from <namespace>.<table>` answers. A write never reaches the
+The read-only engine must read and be refused by the catalog too. With the
+Basic login (`basic-username`, `basic-password` of `duckflight-auth-secrets`)
+in a BI tool or any Flight SQL client, or with agent access on through the MCP
+server (`run_query`): `select count(*) from <namespace>.<table>` answers, and
+`create schema lake.rollout_check` is refused. A write never reaches the
 catalog from there (the parser refuses it first), so check the catalog's side in
-Lakekeeper's log after the first agent query:
+Lakekeeper's log after the first read-only query:
 
 ```bash
 kubectl -n fairtier-system logs deploy/lakekeeper --since=10m \
   | grep -o '"principal":"oidc~admin/duckflight[^"]*"' | sort | uniq -c
-# both oidc~admin/duckflight (editor) and oidc~admin/duckflight-readonly (agents)
+# both oidc~admin/duckflight (editor) and oidc~admin/duckflight-readonly (read-only engine)
 kubectl -n fairtier-system get secret duckflight-readonly-iceberg-secrets  # exists
 ```
 
-If agent SQL answers `UNAVAILABLE`, DuckFlight's log says why its read-only engine
+If the Basic login or agent SQL answers `UNAVAILABLE`, DuckFlight's log says why its read-only engine
 did not boot (`read-only engine failed to boot`, one WARN line per attempt) and
 `read-only engine booted` once it has; the metric `duckflight_read_only_available`
 is 0 meanwhile. The pod stays ready throughout: its probes ask about the main
@@ -2276,11 +2280,25 @@ the signing key it checks against), and a machine.
 workspace-api uses for the Console's SQL, read as `WORKSPACE_DUCKFLIGHT_AUTH_TOKEN`) and its
 Basic login (`basic-username`, `basic-password`, and the same pair as `user:password` in
 `auth-users`), the one a person gives Excel, Power BI or another BI tool. DuckFlight mounts
-the Secret as files (`auth.existingSecret`). The Basic user is read-only while
-`mcpEnabled` is on ([values-agent-sql.yaml](./charts/duckflight/values-agent-sql.yaml)
-`readOnly.users`): its queries run on the read-only engine, SELECT only, with a catalog
-client that may only read. With `mcpEnabled` off there is no read-only engine and the
-Basic login writes.
+the Secret as files (`auth.existingSecret`). The Basic user is read-only on every
+machine ([values.yaml](./charts/duckflight/values.yaml) `readOnly.users`): its queries
+run on the read-only engine, SELECT only, with a catalog client that may only read.
+The static token keeps the main engine, which writes. Until 2026-12-27 this came with
+`mcpEnabled`, and with that off the Basic login wrote. DuckFlight therefore refuses to start
+on every machine, not only with `mcpEnabled` on, if `auth-users` has no `duckflight_user`
+(an adopted Secret whose Basic login has another name or is incomplete): the hook's
+`WARNING:` about it means the pod will crash-loop until the Secret is fixed.
+The engine's buffers come out of DuckFlight's `resources.memoryLimit` (55%, a quarter of it
+for this engine), so on every machine the editor's engine has 633MiB of the 1536Mi limit,
+where a machine without agent access used to give it 921MiB. Tested 2026-12-27 on local k3s
+with DuckFlight chart 0.0.23 / image 0.6.4 and these values, `mcpEnabled` off and on, against
+Lakekeeper 0.12.4 and MinIO: the read-only engine boots
+(`duckflight_read_only_available` 1) and signs in as `duckflight-readonly`; the Basic login
+reads a lake table at 211MiB and is refused `INSERT`, `CREATE`, `DROP`, `COPY` and file
+reads; the static token writes at 633MiB; with `mcpEnabled` on the agent token reads and is
+refused as well. Not covered locally: Casdoor (a stub issued the tokens) and Lakekeeper's
+authorization (it allowed everything there, so the reader grant of catalog-access was not
+exercised).
 
 [auth/](./charts/duckflight/auth/) owns the Secret. Argo CD renders it without data, never
 prunes or deletes it (`Prune=false,Delete=false`), and a wave -1 Sync hook fills what is

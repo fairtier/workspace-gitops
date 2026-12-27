@@ -160,12 +160,13 @@ transformationRun:
   timeoutSeconds: 7200
 
 # The workspace-api MCP endpoint (charts/workspace-api values `mcp.enabled`,
-# which says what it serves). true also gives DuckFlight a
-# second, read-only engine for agent SQL (charts/duckflight/values-agent-sql.yaml)
-# and has a Job make its token on the machine (charts/duckflight/agent-token).
-# The engine takes a quarter of DuckFlight's memory share. Going back to false
-# removes the engine and deletes the token; true again makes a new one. Until
-# the token exists, agents get no SQL and everything else works.
+# which says what it serves). true also gives agents SQL on DuckFlight's
+# read-only engine (charts/duckflight/values-agent-sql.yaml), with a token a
+# Job makes on the machine (charts/duckflight/agent-token). The engine itself
+# runs on every machine either way (charts/duckflight/values.yaml readOnly,
+# the Basic login's). Going back to false deletes the token; true again makes
+# a new one. Until the token exists, agents get no SQL and everything else
+# works.
 # It also turns on OAuth sign-in to /mcp for claude.ai: workspace-api's seed
 # registers the claude-ai client on the workspace's Casdoor and /mcp accepts
 # that client's tokens only. Registration on Casdoor stays closed either way
@@ -181,9 +182,9 @@ transformationRun:
 # ON since 2026-12, for the operator's own development and testing of the
 # endpoint on the demo workspace, which was then the whole fleet. Every box
 # provisioned from this tree gets it too, with agent SQL on the read-only
-# engine. false is the rollback for /mcp, its OAuth sign-in and the read-only
-# engine; access tokens keep working without it (charts/workspace-api
-# `accessTokens`, on).
+# engine. false is the rollback for /mcp, its OAuth sign-in and agent SQL (the
+# read-only engine stays, for the Basic login); access tokens keep working
+# without it (charts/workspace-api `accessTokens`, on).
 mcpEnabled: true
 
 # The box-hosted workspace Console (charts/console) — the split Console's
