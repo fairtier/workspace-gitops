@@ -473,7 +473,14 @@ baseDomain: "fairtier.com"
 # list_workflows/get_workflow/workspace_status (attention flags such a
 # workflow). Neither has a migration or a chart change: rollback to 0.77.0 is
 # the image alone.
-image: ghcr.io/fairtier/workspace-api:0.79.0
+# 0.80.0: a sql_database source may name its connection (host, username,
+# port, database, sslmode) in source_config, with the password alone as the
+# credential, bound to those fields; a whole connection_string still works.
+# Needs dlt-worker 0.37.0 to run the new form (an older worker fails it
+# without connecting). No migration: rollback to 0.79.0 is the image alone
+# (a pipeline saved in the new form then fails until re-saved with a
+# connection_string).
+image: ghcr.io/fairtier/workspace-api:0.80.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
