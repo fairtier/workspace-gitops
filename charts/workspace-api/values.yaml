@@ -621,9 +621,9 @@ baseDomain: "fairtier.com"
 # migration (schemaVersion stays 33): rollback to 0.97.0 is the image alone
 # (the shortened lifetimes stay, which 0.97.0 does not mind).
 # 0.99.0: catalog service accounts. ListUsers and GetUser show only the
-# workspace's lk-<slug>-* applications (they listed every client-credentials
-# app of the Casdoor organization, the box's own clients and their client
-# ids included); the same predicate guards every change. A secret rotation
+# workspace's lk-<slug>-* applications (ListUsers listed every
+# client-credentials app of the Casdoor organization, the box's own clients
+# and their client ids included); the same predicate guards every change. A secret rotation
 # posts only the application's key and clientSecret, so it can no longer
 # put back a field another writer (a second replica, the Casdoor UI)
 # changed between its read and its write. No proto change, no migration
