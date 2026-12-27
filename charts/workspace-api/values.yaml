@@ -488,7 +488,17 @@ baseDomain: "fairtier.com"
 # Migration 000028 (alert_webhooks): rollback to 0.80.0 is that one down
 # migration, then the image (README "Rolling back across a migration"); on
 # to 0.79.0 with 0.80.0's caveat above.
-image: ghcr.io/fairtier/workspace-api:0.81.0
+# 0.82.0: a failed pipeline or transformation run is announced (notification,
+# webhook, relay email) once per run, by the path that claims it in the
+# database: a stuck-run sweep followed by the worker's late report no longer
+# alerts twice. The pipeline stuck-run sweep now announces the runs it fails.
+# Alerts are sent from a bounded queue off the request path (a hanging
+# receiver no longer holds the worker's config poll), drained on shutdown
+# within the pod's default 30s grace. Needs no value here. Migration 000029
+# (failure_announced_at on pipeline_runs and transformation_runs, existing
+# failed rows marked announced): rollback to 0.81.0 is that one down
+# migration, then the image (README "Rolling back across a migration").
+image: ghcr.io/fairtier/workspace-api:0.82.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
