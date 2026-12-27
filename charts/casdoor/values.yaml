@@ -218,7 +218,9 @@ initDataApplications:
   # whose tokens central's FetchBoxSecrets takes, which returns everything the
   # control plane holds for this machine. Until it they signed in as
   # dlt-oidc, which pipeline code can reach, so every secret sent through that
-  # channel was in pipeline code's reach too. No catalog grant, no other RPC.
+  # channel was in pipeline code's reach too. No catalog grant (Lakekeeper
+  # takes its token like every client's here, as a principal with no rights),
+  # no other RPC.
   # Nobody signs in through it, so no host. ARCHITECTURE.md#box-secrets-identity.
   - name: box-secrets
     displayName: Box secrets

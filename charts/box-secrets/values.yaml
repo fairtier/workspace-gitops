@@ -21,8 +21,8 @@ schedule: "*/15 * * * *"
 # application: FetchBoxSecrets takes the box-secrets application's tokens and
 # no other's. Not dlt-oidc, the worker's client, which pipeline code can reach;
 # with it, everything this channel delivers was in pipeline code's reach too.
-# No other pod mounts this Secret, and only this chart's account (and the
-# casdoor seed) may read it. ARCHITECTURE.md#box-secrets-identity.
+# No other pod mounts this Secret, and no namespaced Role but this chart's and
+# the casdoor seed's names it. ARCHITECTURE.md#box-secrets-identity.
 #
 # dlt-oidc here is the rollback, and it works only while central still lets
 # the worker's application fetch (BOX_SECRETS_ACCEPT_WORKER).

@@ -20,7 +20,8 @@ rbac=$(render --show-only templates/rbac.yaml)
 expect "identity: the script signs in with its own client" "$cm" 'OIDC_SECRET_NAME="box-secrets-oidc"'
 expect "identity: the account may read its own client" "$rbac" $'resourceNames: ["box-secrets-oidc"]\n    verbs: ["get"]'
 refuse "identity: nothing names the worker's client" "$out" "dlt-oidc"
-refuse "identity: nothing mounts a client as env or volume" "$out" "secretKeyRef"
+refuse "identity: nothing mounts a client as env" "$out" "secretKeyRef"
+refuse "identity: nothing mounts a client as a volume" "$out" "secretName"
 
 # The rollback lever still renders (central has to accept the worker then).
 expect "rollback: oidcSecret is honoured" "$(render --set oidcSecret=dlt-oidc --show-only templates/rbac.yaml)" 'resourceNames: ["dlt-oidc"]'

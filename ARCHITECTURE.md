@@ -1876,8 +1876,9 @@ client. So every secret sent through this channel was in pipeline code's reach t
 | Where | What it may do | Who decides |
 |---|---|---|
 | central's internal API (`worker-api.<baseDomain>`) | `boxcredential.v1.BoxCredentialService/FetchBoxSecrets`, nothing else; the procedure is its alone once central's rollout switch is off (`dlt-worker` is refused it) | the control plane: `BOX_SECRETS_APP` (default `box-secrets`), `BOX_SECRETS_ACCEPT_WORKER` |
-| Kubernetes | nothing; only the `box-secrets` account (and the casdoor seed) may read the Secret, and no pod but the box-secrets jobs mounts it | [box-secrets/templates/rbac.yaml](./charts/box-secrets/templates/rbac.yaml) |
-| Lakekeeper, workspace-api | nothing: no grant, no internal RPC | — |
+| Kubernetes | nothing; no namespaced Role but the `box-secrets` account's and the casdoor seed's names the Secret, and no pod but the box-secrets jobs mounts it (cluster-wide readers such as Argo CD's controller and system-upgrade's still can) | [box-secrets/templates/rbac.yaml](./charts/box-secrets/templates/rbac.yaml) |
+| Lakekeeper | signs in (its client id is in the audience list like every seeded client's), as `oidc~admin/box-secrets` with no grant | — |
+| workspace-api | nothing: no internal RPC | — |
 
 The application is token-only (`dcr`, no redirect URI), like the other clients in
 [casdoor/values.yaml](./charts/casdoor/values.yaml). `boxSecretsOidcRotation` there rotates
@@ -2244,8 +2245,9 @@ don't work.
 
 `dlt-oidc` is the client of the box Casdoor's application `dlt-worker`: the worker,
 workspace-api's relays, `box-release` and the casdoor seed's deposit all
-use it, and central accepts no other application but box-secrets' own, for
-`FetchBoxSecrets` alone ([its identity](#box-secrets-identity)); the box's workspace-api accepts no
+use it. Central accepts it on every internal procedure but `FetchBoxSecrets`, which is
+box-secrets' own ([its identity](#box-secrets-identity); `dlt-worker` keeps it only while
+central's rollout switch is on), and no other application; the box's workspace-api accepts no
 other but the maintenance job's own, for its run report alone
 ([its identity](#iceberg-maintenance-identity)). Whoever could read it (dbt in container mode with `catalogIdentity` off, and
 before that dbt inside the worker container) could act as all of these.
