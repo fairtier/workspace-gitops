@@ -650,7 +650,17 @@ baseDomain: "fairtier.com"
 # to 0.100.0 is the down migration first (it drops git_push_webhooks and
 # keeps git_pushes), then the image; Gitea's hooks stay and their
 # deliveries fail (404) until 0.101.0 is back and replaces them.
-image: ghcr.io/fairtier/workspace-api:0.101.0
+# 0.102.0: catalog service accounts made before 0.11.0 carry no dcr tag,
+# so on Casdoor 4.29 their client pair administers the workspace's
+# organization: on start the API adds dcr to each of its own accounts that
+# lacks it (tags column only, after the workspace-tag pass, before the
+# lifetime pass); the pair keeps working for tokens. AddUser of a name
+# Casdoor already holds is ALREADY_EXISTS (was an internal error), naming
+# nobody. A slug with "org" as a word is warned about at start (it can hold
+# no service accounts). No proto change, no migration (schemaVersion stays
+# 34): rollback to 0.101.0 is the image alone (the added dcr tags stay,
+# which 0.101.0 does not mind).
+image: ghcr.io/fairtier/workspace-api:0.102.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it
