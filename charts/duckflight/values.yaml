@@ -262,7 +262,11 @@ auth:
 # machine whose values auth/ creates counts as rotated.
 # ARCHITECTURE.md#rotating-duckflights-logins. Read by auth/ only; the
 # DuckFlight chart ignores it.
-authRotation: ""
+#
+# 2026-12-27: the token and the Basic password were made centrally, so
+# OpenTofu state and the control plane know them; the machine replaces
+# them once with values only it holds.
+authRotation: "2026-12-27"
 
 iceberg:
   # In-namespace Lakekeeper service, same endpoint as the shared path.
