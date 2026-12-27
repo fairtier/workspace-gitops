@@ -494,11 +494,29 @@ baseDomain: "fairtier.com"
 # alerts twice. The pipeline stuck-run sweep now announces the runs it fails.
 # Alerts are sent from a bounded queue off the request path (a hanging
 # receiver no longer holds the worker's config poll), drained on shutdown
-# within the pod's default 30s grace. Needs no value here. Migration 000029
+# (the drain's budget outgrew the default 30s grace; 0.84.0's note).
+# Needs no value here. Migration 000029
 # (failure_announced_at on pipeline_runs and transformation_runs, existing
 # failed rows marked announced): rollback to 0.81.0 is that one down
 # migration, then the image (README "Rolling back across a migration").
-image: ghcr.io/fairtier/workspace-api:0.82.0
+# 0.83.0: CreatePipeline and CreateTransformation take an optional enabled
+# (false creates the resource paused). Needs no value here, no migration.
+# 0.84.0: a workflow run's failure is announced once per run by the path
+# that claims it in the database, also when two failed reports arrive
+# together; the workflow stuck-run sweep announces what it committed even
+# when a shutdown cancels its pass; a success is announced once per run (a
+# resent success report no longer notifies twice). The shutdown needs 34s,
+# so terminationGracePeriodSeconds below is 45. Migration 000030
+# (failure_announced_at on workflow_runs, success_announced_at on
+# pipeline_runs and transformation_runs, existing rows marked announced):
+# rollback to 0.82.0 or 0.83.0 is that one down migration, then the image
+# (README "Rolling back across a migration").
+image: ghcr.io/fairtier/workspace-api:0.84.0
+
+# Seconds Kubernetes waits after SIGTERM before it kills the API. Its
+# shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
+# least 44 (the API's test asks for 10s of headroom).
+terminationGracePeriodSeconds: 45
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 

@@ -84,4 +84,10 @@ expect "mcp: agent statement limit" "$(render --set mcp.enabled=true --show-only
 expect "mcp: agent statement limit is a value" "$(render --set mcp.enabled=true --set mcp.queryTimeout=20s --show-only templates/deployment.yaml)" $'name: MCP_QUERY_TIMEOUT\n              value: "20s"'
 refuse "mcp: no agent limit without MCP" "$(render --show-only templates/deployment.yaml)" "MCP_QUERY_TIMEOUT"
 
+# The pod's shutdown grace: the API's shutdown takes up to 34s, past the
+# default 30s (templates/deployment.yaml).
+expect "shutdown: 45s grace" "$(render --show-only templates/deployment.yaml)" $'      terminationGracePeriodSeconds: 45\n'
+expect "shutdown: grace is a value" "$(render --set terminationGracePeriodSeconds=60 --show-only templates/deployment.yaml)" "terminationGracePeriodSeconds: 60"
+fails "shutdown: grace below the API's budget" "terminationGracePeriodSeconds must be at least 44" --set terminationGracePeriodSeconds=30
+
 exit $failed
