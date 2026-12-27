@@ -599,7 +599,8 @@ baseDomain: "fairtier.com"
 # Console holding an older list gets one conflict and reloads. Additive
 # proto, no migration (schemaVersion stays 33): rollback to 0.95.0 is the
 # image alone. Moves with console 0.49.0 (Rotate secret); console 0.48.0
-# keeps working against it.
+# keeps working against it, except that a name with upper case or an
+# underscore, which it lets through, is refused with the server's message.
 image: ghcr.io/fairtier/workspace-api:0.96.0
 
 # The database schema the image above migrates to: the number of the newest
