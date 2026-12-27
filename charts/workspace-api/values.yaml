@@ -648,8 +648,8 @@ baseDomain: "fairtier.com"
 # chart's webhookAllowedHosts to admit workspace-api (this commit). Proto
 # change (two fields added), migration 000034 (schemaVersion 34): rollback
 # to 0.100.0 is the down migration first (it drops git_push_webhooks and
-# keeps git_pushes), then the image; Gitea's hooks stay, their
-# deliveries fail (404) until 0.101.0, back, replaces them.
+# keeps git_pushes), then the image; Gitea's hooks stay and their
+# deliveries fail (404) until 0.101.0 is back and replaces them.
 image: ghcr.io/fairtier/workspace-api:0.101.0
 
 # The database schema the image above migrates to: the number of the newest
@@ -712,7 +712,7 @@ warehouse: default
 giteaURL: "http://gitea:3000"
 
 # Where the box's Gitea delivers the push webhooks the API keeps on each of
-# gitUser.repos (workspace-api 0.100.0, README § "The audit trail": who
+# gitUser.repos (workspace-api 0.101.0, README § "The audit trail": who
 # pushed each commit it adopts). Gitea's own address for this Service and
 # the public port's push route; its host must be in the gitea chart's
 # webhookAllowedHosts, or Gitea refuses the delivery. The port is the public

@@ -882,7 +882,7 @@ own, a collaborator on exactly the repos its consumer uses, never a site admin.
 workspace-api reads and writes files through Gitea's contents, trees and
 commits API on `rill` and `transformations` (the editor) and `pipelines` (the
 definitions it renders), and sets, lists, deletes and syncs push mirrors on
-the same three. It also keeps a push webhook on each (workspace-api 0.100.0,
+the same three. It also keeps a push webhook on each (workspace-api 0.101.0,
 its README § "The audit trail"): Gitea delivers every push to
 `giteaWebhookURL`, signed with a secret the API generates and keeps only in
 its own database, and the API records which Gitea account pushed each commit
