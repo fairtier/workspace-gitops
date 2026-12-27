@@ -118,6 +118,10 @@ spec:
             - name: WORKSPACE_GITEA_URL
               value: {{ .Values.giteaURL | quote }}
             {{- end }}
+            {{- if .Values.giteaWebhookURL }}
+            - name: WORKSPACE_GITEA_WEBHOOK_URL
+              value: {{ .Values.giteaWebhookURL | quote }}
+            {{- end }}
             {{- if .Values.rillSnapshotURL }}
             - name: WORKSPACE_RILL_SNAPSHOT_URL
               value: {{ .Values.rillSnapshotURL | quote }}

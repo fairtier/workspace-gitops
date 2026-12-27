@@ -1,7 +1,8 @@
 {{- if .Values.networkPolicy.enabled }}
 # Who may connect to workspace-api. The public mux (8080) is published at
 # api.customer-<slug> and does its own authentication, so it stays open to
-# every source, Traefik's included. The internal mux (8081) is Service-only and
+# every source, Traefik's included, and Gitea's push webhook deliveries
+# (values.yaml giteaWebhookURL, authenticated by their signature). The internal mux (8081) is Service-only and
 # serves what the box's own workloads ask for: the dlt-worker's poll and run
 # records (FAIRTIER_API_URL), box-secrets' FetchBoxSecrets and the
 # iceberg-maintenance job's run report (WORKSPACE_API_URL), all authenticated

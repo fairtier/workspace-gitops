@@ -877,12 +877,18 @@ own, a collaborator on exactly the repos its consumer uses, never a site admin.
 |---|---|---|---|---|---|---|
 | `fairtier-rill` (`gitUser.username` in [rill/values.yaml](./charts/rill/values.yaml)) | `rill-git` | `rill-sidecar` | `write:repository` | the editor's snapshot sidecar: pull and push | write on `rill` | [rill seed](./charts/rill/templates/seed-job.yaml), step 3b |
 | `fairtier-rill` | `rill-viewer-git` | `rill-viewer` | `read:repository` | the viewer's snapshot sidecar: pull only | (same user) | same |
-| `fairtier-workspace-api` (`gitUser` in [workspace-api/values.yaml](./charts/workspace-api/values.yaml)) | `platform-git` | `platform-editor` | `write:repository` | workspace-api (`BOX_GIT_TOKEN`): the Console's repo editor, the pipeline definitions it renders, push mirrors | admin on `rill`, `transformations`, `pipelines` | [gitea-user-job.yaml](./charts/workspace-api/templates/gitea-user-job.yaml) |
+| `fairtier-workspace-api` (`gitUser` in [workspace-api/values.yaml](./charts/workspace-api/values.yaml)) | `platform-git` | `platform-editor` | `write:repository` | workspace-api (`BOX_GIT_TOKEN`): the Console's repo editor, the pipeline definitions it renders, push mirrors, push webhooks | admin on `rill`, `transformations`, `pipelines` | [gitea-user-job.yaml](./charts/workspace-api/templates/gitea-user-job.yaml) |
 
 workspace-api reads and writes files through Gitea's contents, trees and
 commits API on `rill` and `transformations` (the editor) and `pipelines` (the
 definitions it renders), and sets, lists, deletes and syncs push mirrors on
-the same three. Gitea serves push mirrors to repo admins only (a write
+the same three. It also keeps a push webhook on each (workspace-api 0.100.0,
+its README § "The audit trail"): Gitea delivers every push to
+`giteaWebhookURL`, signed with a secret the API generates and keeps only in
+its own database, and the API records which Gitea account pushed each commit
+it adopts. Gitea delivers to in-cluster hosts only when its
+`[security] ALLOWED_HOST_LIST` names them (`webhookAllowedHosts` in
+[gitea/values.yaml](./charts/gitea/values.yaml)). Gitea serves push mirrors to repo admins only (a write
 collaborator gets 403), so the user is an admin collaborator. That lets it
 change those three repos' settings, collaborators, webhooks and deploy keys,
 but not delete or transfer them, and it sees neither `dlt` nor any other

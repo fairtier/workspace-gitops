@@ -71,6 +71,9 @@ entrypoint (environment-to-ini) merges these into /etc/gitea/app.ini.
   value: "false"
 - name: GITEA__openid__ENABLE_OPENID_SIGNUP
   value: "false"
+# Where webhooks may go (values.yaml webhookAllowedHosts).
+- name: GITEA__security__ALLOWED_HOST_LIST
+  value: {{ .Values.webhookAllowedHosts | quote }}
 # No CI runners on the box; keep the Actions surface off until needed.
 - name: GITEA__actions__ENABLED
   value: "false"

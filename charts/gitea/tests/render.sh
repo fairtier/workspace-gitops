@@ -28,6 +28,9 @@ refuse "rollback: no role hook" "$out" "name: gitea-db-role"
 expect "rollback: superuser again" "$out" $'GITEA__database__USER\n              value: "postgres"'
 expect "rollback: superuser password" "$out" "key: postgres-password"
 
+# Webhooks to the API's in-cluster address are admitted, public ones still.
+expect "webhooks: workspace-api admitted" "$(helm template gitea "$chart" --show-only templates/statefulset.yaml)" $'GITEA__security__ALLOWED_HOST_LIST\n              value: "external,workspace-api"'
+
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 
 exit $failed
