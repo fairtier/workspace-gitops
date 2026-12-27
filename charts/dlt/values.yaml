@@ -394,7 +394,13 @@ baseDomain: "fairtier.com"
 # an in-process pipeline (PIPELINE_SUBPROCESS=0) stops after the step. Against
 # an older workspace-api nothing is cancelled and no step is retried. No
 # schema change. 0.40.0 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.41.0
+# 0.42.0: against workspace-api 0.94.0: every step report carries
+# max_attempts (the step's retries + 1), and the startup claim reads which
+# workflow runs are being cancelled once, so a cancel landing during the
+# claim can no longer end a step cancelled while its run reads failed. Against
+# an older workspace-api the field is ignored. No schema change. 0.41.0 is
+# the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.42.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
