@@ -182,7 +182,12 @@ baseDomain: "fairtier.com"
 # and a pipeline step's warnings in the workflow run timeline. Stubs pinned to
 # workspace-api 0.77.0; against an older API the fields are empty and nothing
 # shows. No new FT_* configuration. 0.34.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.35.0"
+# 0.36.0: the workflows list's Last run badges "N steps with warnings" (the
+# latest run's warned steps), and a step that succeeded with warnings is amber
+# and striped in a run's step bar instead of green. Stubs pinned to
+# workspace-api 0.79.0; against an older API the badge never shows. No new
+# FT_* configuration. 0.35.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.36.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
