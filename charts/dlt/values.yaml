@@ -370,8 +370,8 @@ baseDomain: "fairtier.com"
 # runs again under the same id after its 10-attempt hold-back. A served id
 # the database cannot answer for in 10 ticks, or whose resent report the API
 # refuses 10 times, is reported failed once (run.given_up) and never run.
-# A served id that ran here keeps an empty marker in /dlt-state/..run-reports-ran
-# (git-ignored, 14 days) after its report is gone, so it is never run twice.
+# A run's id is marked in /dlt-state/..run-reports-ran (git-ignored, 14 days,
+# 5,000 at most), so a served id that ran here is never run twice.
 # No schema change. 0.37.2 is the rollback.
 image: ghcr.io/fairtier/dlt-worker:0.38.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
