@@ -224,6 +224,15 @@ spec:
             - name: FAIRTIER_ALERT_RELAY_URL
               value: "https://worker-api.{{ .Values.baseDomain }}"
             {{- end }}
+            {{- if eq (toString (.Values.accessTokens).enabled) "true" }}
+            # --- Access tokens without MCP (values.yaml `accessTokens`) ----
+            # Serves AccessTokenService and lets the API accept
+            # workspace:manage tokens (scripts, CI, the Terraform provider)
+            # whether or not MCP is on. MCP_ENABLED below turns them on too.
+            # Images before 0.89.0 ignore it.
+            - name: ACCESS_TOKENS_ENABLED
+              value: "true"
+            {{- end }}
             {{- /* toString: a helm parameter that arrives as the string "false"
                  must stay off, not count as a non-empty (truthy) value. */}}
             {{- if eq (toString (.Values.mcp).enabled) "true" }}
