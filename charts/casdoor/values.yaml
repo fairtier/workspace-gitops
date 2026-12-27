@@ -37,6 +37,12 @@ dltOidcRotation: "2026-12-25"
 # docs/runbooks/member-removal.md, step 2).
 # ARCHITECTURE.md#duckflight-client-rotation.
 duckflightIcebergRotation: ""
+# The same for the application box-secrets (Secret box-secrets-oidc, the
+# box-secrets jobs' client): the seed (step 9) gives Casdoor a new secret and
+# writes it into the Secret. Nothing restarts: only the box-secrets CronJob and
+# Sync hook use it, and they read it at each start. Empty never rotates.
+# ARCHITECTURE.md#box-secrets-identity.
+boxSecretsOidcRotation: ""
 # Casdoor's own Postgres role (templates/db-role.yaml,
 # ARCHITECTURE.md#service-database-roles): it owns the casdoor database and
 # nothing else. `postgres` is the rollback lever: Casdoor connects as the
@@ -207,4 +213,20 @@ initDataApplications:
     tags: ["dcr"]
     enablePassword: false
     credentialsSecret: iceberg-maintenance-oidc
+    generated: true
+  # The box-secrets jobs' own client (charts/box-secrets): the one application
+  # whose tokens central's FetchBoxSecrets takes, which returns everything the
+  # control plane holds for this machine. Until it they signed in as
+  # dlt-oidc, which pipeline code can reach, so every secret sent through that
+  # channel was in pipeline code's reach too. No catalog grant (Lakekeeper
+  # takes its token like every client's here, as a principal with no rights),
+  # no other RPC.
+  # Nobody signs in through it, so no host. ARCHITECTURE.md#box-secrets-identity.
+  - name: box-secrets
+    displayName: Box secrets
+    description: Central secret delivery client
+    grantTypes: ["client_credentials"]
+    tags: ["dcr"]
+    enablePassword: false
+    credentialsSecret: box-secrets-oidc
     generated: true

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Render checks for Casdoor's database role (templates/db-role.yaml) and the
-# seed's client rotation levers (templates/seed-job.yaml step 9): run from
-# anywhere with helm 3 on PATH. Prints what failed and exits non-zero.
+# Render checks for Casdoor's database role (templates/db-role.yaml), the
+# seed's client rotation levers (templates/seed-job.yaml step 9) and the
+# box-secrets application: run from anywhere with helm 3, yq (mikefarah, v4)
+# and jq on PATH. Prints what failed and exits non-zero.
 set -uo pipefail
 chart=$(cd "$(dirname "$0")/.." && pwd)
 failed=0
@@ -51,6 +52,20 @@ expect "rotation: seed may write DuckFlight's Secret" "$rbac" '- duckflight-iceb
 refuse "rotation: minimal update body" "$seed" '{owner, name, organization, clientId, clientSecret: $s}'
 [ "$(render --show-only templates/seed-revision-configmap.yaml | grep seedSha)" != "$(render --set duckflightIcebergRotation=x --show-only templates/seed-revision-configmap.yaml | grep seedSha)" ] &&
   ok "rotation: the lever changes the seed revision" || bad "rotation: the lever does not change the seed revision"
+
+# box-secrets' own client: made by the seed like the other token-only clients,
+# and rotated by a lever of its own that restarts nothing.
+tpl=$(render --show-only templates/seed-template-configmap.yaml)
+expect "box-secrets: in the work list" "$tpl" "box-secrets box-secrets-oidc true"
+app=$(echo "$tpl" | yq '.data."init_data.json.tpl"' | jq -c '.applications[] | select(.name == "box-secrets")
+  | {grantTypes, tags, redirectUris, enablePassword, enableSignUp}' 2>&1)
+[ "$app" = '{"grantTypes":["client_credentials"],"tags":["dcr"],"redirectUris":[],"enablePassword":false,"enableSignUp":false}' ] &&
+  ok "box-secrets: token-only, dcr, no sign-in address" || bad "box-secrets: application is $app"
+expect "box-secrets: seed may write its Secret" "$rbac" '- box-secrets-oidc'
+expect "rotation: box-secrets lever off by default" "$seed" $'name: BOX_SECRETS_OIDC_ROTATION\n              value: ""'
+expect "rotation: box-secrets lever reaches the seed" "$(render --set boxSecretsOidcRotation=2027-01-03 --show-only templates/seed-job.yaml)" $'name: BOX_SECRETS_OIDC_ROTATION\n              value: "2027-01-03"'
+expect "rotation: box-secrets' client, no holder to restart" "$seed" 'rotate_when_asked box-secrets-oidc box-secrets "$BOX_SECRETS_OIDC_ROTATION" || rot_failed=1'
+expect "rotation: a new box-secrets client counts as rotated" "$seed" 'box-secrets-oidc) lever=$BOX_SECRETS_OIDC_ROTATION ;;'
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 

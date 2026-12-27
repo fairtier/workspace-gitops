@@ -35,6 +35,7 @@ rules:
       - rill-iceberg-secrets
       - mcp-introspection-oidc
       - iceberg-maintenance-oidc
+      - box-secrets-oidc
       - lakekeeper-audiences
       # The federation client this box mints for itself and deposits.
       - fairtier-central-oidc

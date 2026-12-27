@@ -77,6 +77,10 @@ data:
       printf '%s' '{"secrets":{}}' > /tmp/central.json
     fi
 
+    # Central takes this token only from the box-secrets application; the
+    # box's workspace-api below serves no BoxCredentialService any more, so
+    # this call answers 404 whatever the token.
+    #
     # The box's own workspace-api mints secrets central cannot: a cut-over
     # tenant's connections live in the box database, and the DuckFlight
     # reconcile SQL is rendered from them (workspace-api 0.16.0, minter-only

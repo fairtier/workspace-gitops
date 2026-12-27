@@ -100,6 +100,7 @@ spec:
                   case "$secret" in
                     dlt-oidc) lever=$DLT_OIDC_ROTATION ;;
                     duckflight-iceberg-secrets) lever=$DUCKFLIGHT_ICEBERG_ROTATION ;;
+                    box-secrets-oidc) lever=$BOX_SECRETS_OIDC_ROTATION ;;
                     *) lever="" ;;
                   esac
                   if [ -n "$lever" ]; then
@@ -471,8 +472,10 @@ spec:
 
               # --- 9. rotate a client secret when asked -----------------
               # One lever per Secret in values.yaml: dltOidcRotation (dlt-oidc,
-              # application dlt-worker) and duckflightIcebergRotation
-              # (duckflight-iceberg-secrets, application duckflight). When the
+              # application dlt-worker), duckflightIcebergRotation
+              # (duckflight-iceberg-secrets, application duckflight) and
+              # boxSecretsOidcRotation (box-secrets-oidc, application
+              # box-secrets). When the
               # lever differs from the Secret's annotation fairtier.com/rotation,
               # the application gets a new client secret and the long-running
               # holders restart (CronJobs read it at each start). Read from the
@@ -616,6 +619,9 @@ spec:
               # DuckFlight reads its catalog client from files at startup only.
               rotate_when_asked duckflight-iceberg-secrets duckflight "$DUCKFLIGHT_ICEBERG_ROTATION" \
                 deployment/duckflight || rot_failed=1
+              # Only the box-secrets jobs use it, and they read it at each
+              # start: nothing to restart.
+              rotate_when_asked box-secrets-oidc box-secrets "$BOX_SECRETS_OIDC_ROTATION" || rot_failed=1
               [ -z "$rot_failed" ] || exit 1
 
               echo "seed complete (audiences: $audiences)"
@@ -624,6 +630,8 @@ spec:
               value: {{ .Values.dltOidcRotation | quote }}
             - name: DUCKFLIGHT_ICEBERG_ROTATION
               value: {{ .Values.duckflightIcebergRotation | quote }}
+            - name: BOX_SECRETS_OIDC_ROTATION
+              value: {{ .Values.boxSecretsOidcRotation | quote }}
             - name: CUSTOMER_NAME
               valueFrom:
                 configMapKeyRef:
