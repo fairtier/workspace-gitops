@@ -511,7 +511,14 @@ baseDomain: "fairtier.com"
 # pipeline_runs and transformation_runs, existing rows marked announced):
 # rollback to 0.82.0 or 0.83.0 is that one down migration, then the image
 # (README "Rolling back across a migration").
-image: ghcr.io/fairtier/workspace-api:0.84.0
+# 0.85.0: saves answer with the resource as stored; display names are kept as
+# written; an empty write_disposition is stored as append. No migration.
+# 0.86.0: the workflow stuck-run sweep fails a run only if it is still
+# running and still stale when it writes (a success reported mid-sweep is
+# kept); a late running/pending report never reopens a finished pipeline,
+# transformation or workflow run (dropped, answered OK). No migration:
+# rollback to 0.84.0 or 0.85.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.86.0
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
