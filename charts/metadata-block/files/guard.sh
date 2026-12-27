@@ -27,6 +27,7 @@ install_file() {
 	if host cat "$2" 2>/dev/null | cmp -s - "$1"; then
 		return 1
 	fi
+	# shellcheck disable=SC2016 # expanded by the node's sh, from its arguments
 	host sh -c 'mkdir -p "${1%/*}" && cat >"$1.new" && chmod "$2" "$1.new" && mv -f "$1.new" "$1"' \
 		sh "$2" "$3" <"$1" || { log "can't write $2 on the node"; exit 1; }
 	log "wrote $2"
