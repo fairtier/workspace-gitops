@@ -1,0 +1,182 @@
+#!/bin/sh
+# Keeps pods off the machine's metadata address. Installed on the node by
+# workspace-gitops charts/metadata-block, which also runs it every few seconds;
+# systemd runs it at boot, before k3s (fairtier-pod-metadata-block.service).
+#
+#   pod-metadata-block apply    install the rules, remove stale ones
+#   pod-metadata-block check    exit 0 only if every rule is in place
+#   pod-metadata-block remove   remove every rule this script installed
+#
+# The rules drop packets from the pod network to the listed destinations in
+# the mangle table's FORWARD chain, so they hold for every pod from its first
+# packet, whatever NetworkPolicy says and whenever it is applied: the packet is
+# dropped before the filter table, where k3s's NetworkPolicy rules (and their
+# ACCEPT) are. Forwarded traffic only: the node itself and hostNetwork pods
+# keep reaching the address, and so does a pod reaching an address the node
+# holds itself (that traffic is not forwarded).
+#
+# Configuration, one key=value per line (no shell is evaluated):
+#   pod_cidrs=10.42.0.0/16
+#   destinations=169.254.0.0/16 fd00:ec2::254/128
+set -u
+
+CONF=${POD_METADATA_BLOCK_CONF:-/etc/fairtier/pod-metadata-block.conf}
+# Chain names: this prefix and a checksum of the rules, so that a changed
+# configuration fills a new chain before the old one goes.
+PREFIX=FAIRTIER-MD-
+# k3s ships iptables of its own and uses the host's when there is one; so does
+# this. The second is where the k3s container image (k3d) has it.
+K3S_AUX="/var/lib/rancher/k3s/data/current/bin/aux /bin/aux"
+
+log() { echo "pod-metadata-block: $*" >&2; }
+
+tool() {
+	if command -v "$1" >/dev/null 2>&1; then
+		command -v "$1"
+		return
+	fi
+	for dir in $K3S_AUX; do
+		if [ -x "$dir/$1" ]; then
+			echo "$dir/$1"
+			return
+		fi
+	done
+}
+
+valid_cidr() {
+	case $1 in
+	'' | *[!0-9a-fA-F:./]* | */*/*) return 1 ;;
+	*/*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+pod_cidrs=
+destinations=
+read_conf() {
+	if [ ! -r "$CONF" ]; then
+		log "no configuration at $CONF"
+		return 1
+	fi
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in
+		pod_cidrs=*) pod_cidrs=${line#pod_cidrs=} ;;
+		destinations=*) destinations=${line#destinations=} ;;
+		'' | '#'*) ;;
+		*)
+			log "unknown line in $CONF: $line"
+			return 1
+			;;
+		esac
+	done <"$CONF"
+	for cidr in $pod_cidrs $destinations; do
+		if ! valid_cidr "$cidr"; then
+			log "not a CIDR in $CONF: $cidr"
+			return 1
+		fi
+	done
+	if [ -z "$pod_cidrs" ] || [ -z "$destinations" ]; then
+		log "$CONF needs pod_cidrs and destinations"
+		return 1
+	fi
+}
+
+# The CIDRs of one family (4 or 6) out of a list.
+family() {
+	for cidr in $2; do
+		case $cidr in
+		*:*) [ "$1" = 6 ] && echo "$cidr" ;;
+		*) [ "$1" = 4 ] && echo "$cidr" ;;
+		esac
+	done
+}
+
+# Our chains in a family's mangle table.
+chains() {
+	"$1" -w 5 -t mangle -S 2>/dev/null | sed -n "s/^-N \(${PREFIX}[0-9]*\)\$/\1/p"
+}
+
+drop_chain() { # ipt chain
+	while "$1" -w 5 -t mangle -D FORWARD -j "$2" 2>/dev/null; do :; done
+	"$1" -w 5 -t mangle -F "$2" 2>/dev/null
+	"$1" -w 5 -t mangle -X "$2" 2>/dev/null
+}
+
+# The rules for a family, one "source destination" per line.
+rules() {
+	for src in $(family "$1" "$pod_cidrs"); do
+		for dst in $(family "$1" "$destinations"); do
+			echo "$src $dst"
+		done
+	done
+}
+
+chain_for() { # rules
+	echo "$PREFIX$(printf '%s\n' "$1" | cksum | cut -d' ' -f1)"
+}
+
+apply_family() { # fam ipt
+	want=$(rules "$1")
+	if [ -z "$want" ]; then
+		for c in $(chains "$2"); do drop_chain "$2" "$c"; done
+		return 0
+	fi
+	chain=$(chain_for "$want")
+	"$2" -w 5 -t mangle -S "$chain" >/dev/null 2>&1 || "$2" -w 5 -t mangle -N "$chain" || return 1
+	echo "$want" | while read -r src dst; do
+		"$2" -w 5 -t mangle -C "$chain" -s "$src" -d "$dst" -j DROP 2>/dev/null ||
+			"$2" -w 5 -t mangle -A "$chain" -s "$src" -d "$dst" -j DROP || exit 1
+	done || return 1
+	if ! "$2" -w 5 -t mangle -C FORWARD -j "$chain" 2>/dev/null; then
+		"$2" -w 5 -t mangle -I FORWARD 1 -j "$chain" || return 1
+		log "IPv$1: pods may not reach $(family "$1" "$destinations" | tr '\n' ' ')(chain $chain)"
+	fi
+	for c in $(chains "$2"); do
+		[ "$c" = "$chain" ] || drop_chain "$2" "$c"
+	done
+}
+
+check_family() { # fam ipt
+	want=$(rules "$1")
+	[ -n "$want" ] || return 0
+	chain=$(chain_for "$want")
+	"$2" -w 5 -t mangle -C FORWARD -j "$chain" 2>/dev/null || return 1
+	echo "$want" | while read -r src dst; do
+		"$2" -w 5 -t mangle -C "$chain" -s "$src" -d "$dst" -j DROP 2>/dev/null || exit 1
+	done
+}
+
+run() { # action
+	ipt4=$(tool iptables)
+	ipt6=$(tool ip6tables)
+	status=0
+	if [ "$1" != remove ]; then
+		read_conf || return 1
+		if [ -z "$ipt4" ] && [ -n "$(family 4 "$pod_cidrs")" ]; then
+			log "no iptables on this machine"
+			return 1
+		fi
+		if [ -z "$ipt6" ] && [ -n "$(rules 6)" ]; then
+			log "no ip6tables on this machine"
+			return 1
+		fi
+	fi
+	for fam in 4 6; do
+		if [ "$fam" = 4 ]; then ipt=$ipt4; else ipt=$ipt6; fi
+		[ -n "$ipt" ] || continue
+		case $1 in
+		apply) apply_family "$fam" "$ipt" || status=1 ;;
+		check) check_family "$fam" "$ipt" || status=1 ;;
+		remove) for c in $(chains "$ipt"); do drop_chain "$ipt" "$c"; done ;;
+		esac
+	done
+	return $status
+}
+
+case ${1:-} in
+apply | check | remove) run "$1" ;;
+*)
+	echo "usage: $0 apply|check|remove" >&2
+	exit 2
+	;;
+esac

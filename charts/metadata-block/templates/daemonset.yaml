@@ -1,0 +1,71 @@
+# One pod per node, root on the node: it writes a script, its configuration
+# and a systemd unit there and runs iptables in the node's mount namespace.
+# The same class of privilege as system-upgrade's k3s upgrade and
+# bootstrap-retire; one fixed script from the ConfigMap above, no API access
+# (no ServiceAccount token), no network of its own.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: metadata-block
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: metadata-block
+spec:
+  selector:
+    matchLabels:
+      app: metadata-block
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: metadata-block
+      annotations:
+        # A changed script or configuration restarts the pod, which installs it.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Not evicted before the workloads it protects, and placed on a full node.
+      priorityClassName: system-node-critical
+      # Every node, whatever its taints: a node without it is a node whose pods
+      # reach the metadata address.
+      tolerations:
+        - operator: Exists
+      terminationGracePeriodSeconds: 5
+      containers:
+        - name: guard
+          image: {{ .Values.image }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/config/guard.sh"]
+          env:
+            - name: MODE
+              value: {{ .Values.mode | quote }}
+            - name: INTERVAL
+              value: {{ .Values.intervalSeconds | int | quote }}
+          # Ready once the rules are in place (or, with mode remove, gone).
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/ready"]
+            periodSeconds: 5
+          securityContext:
+            # nsenter into the node's mount namespace and iptables there.
+            privileged: true
+            runAsUser: 0
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: metadata-block

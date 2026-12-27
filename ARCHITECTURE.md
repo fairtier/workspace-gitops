@@ -226,6 +226,7 @@ changed in which release), not the current pin.
 
 | App (sync wave)           | Source(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Namespace         |
 |---------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------|
+| `metadata-block` (-1)     | [metadata-block/](./charts/metadata-block/) (mini chart, `alpine/k8s` DaemonSet, privileged with the node's PID namespace) — keeps every pod off the metadata address from its first packet with a rule at the node and a systemd unit that puts it there at boot before k3s ([at the node](#metadata-block)); `metadataBlock` in [root/values.yaml](./charts/root/values.yaml) | `kube-system`     |
 | `argocd` (0)              | [argocd/](./charts/argocd/) (mini chart adopting the bootstrap `HelmChart` CR — day-2 ArgoCD upgrades; chart `argocdChartVersion` in [root/values.yaml](./charts/root/values.yaml), with the image tag moved past the chart's in the `HelmChartConfig`; the release's **values** live in a [`HelmChartConfig`](./charts/argocd/templates/helmchartconfig.yaml) so they outrank the frozen cloud-init copy, see [cloud-init drift](#cloud-init-drift))                                                                                                                                                                                                                                                                                                                                                                                                                                   | `kube-system`     |
 | `box-root` (0)            | [charts/root/templates/root-app.yaml](./charts/root/templates/root-app.yaml) (self-managed root app, `Prune=false`)                                                                                                                                                                                                                                                                                                                                                                                                                             | `argocd`          |
 | `cert-manager` (0)        | chart `jetstack/cert-manager` (`certManagerChartVersion` in [root/values.yaml](./charts/root/values.yaml)) + [cert-manager/values.yaml](./charts/cert-manager/values.yaml) + [cert-manager/issuers/](./charts/cert-manager/issuers/) (mini chart: `letsencrypt-prod` ClusterIssuer)                                                                                                                                                                                                                                                                                                                              | `cert-manager`    |
@@ -245,7 +246,7 @@ changed in which release), not the current pin.
 | `backup` (3)              | [backup/](./charts/backup/) (mini chart, `postgres` + `ghcr.io/rclone/rclone`) — nightly CronJob: pg_dump of every box database + tar of the Gitea PVCs → the customer's own bucket under `backups/`, 7-day retention (see [Backups](#backups))                                                                                                                                                                                                                                                                         | `fairtier-system` |
 | `observability` (3)       | chart `grafana/alloy` (`alloyChartVersion` in [root/values.yaml](./charts/root/values.yaml)) + [observability/values.yaml](./charts/observability/values.yaml) + [observability/config/](./charts/observability/config/) (mini chart: per-box River config + kubelet-metrics RBAC) — ships pod logs → central Loki (tenant = slug) and node/ArgoCD/cert-manager/cadvisor metrics → central Prometheus, outbound-only through `ingest.<baseDomain>` (see [Fleet telemetry](#fleet-telemetry-alloy--central)); local OTLP `:4317` receiver keeps DuckFlight's exporter target resolvable (traces dropped, v1). Behind `betterstack.enabled` (on since 2026-08-15) the same three signals also go **direct** to this box's own Better Stack source — a second remote_write endpoint, an `otelcol.receiver.loki` bridge for logs, and a real destination for traces instead of the blackhole; credentials arrive through `box-secrets`, never cloud-init. Additive only: the central push is untouched either way | `observability`   |
 | `system-upgrade` (3)      | [system-upgrade/](./charts/system-upgrade/) (vendored rancher/system-upgrade-controller manifests + the `k3s-server` Plan) — k3s day-2 upgrades: the Plan pins the fleet to `k3sVersion` in [charts/root/values.yaml](./charts/root/values.yaml); bumping the pin upgrades k3s through the normal GitOps rollout (cordon-only on the single node, no drain)                                                                                                                                                                                  | `system-upgrade`  |
-| `bootstrap-retire` (3)    | [bootstrap-retire/](./charts/bootstrap-retire/) (mini chart, `alpine/k8s` Sync-hook Job + daily CronJob) — writes a k3s `.skip` sentinel beside each cloud-init manifest whose GitOps twin exists, retiring the second writer that k3s's every-start re-apply creates ([cloud-init drift](#cloud-init-drift)); the only workload in the tree with a read-write hostPath                                                                                                                                                              | `kube-system`     |
+| `bootstrap-retire` (3)    | [bootstrap-retire/](./charts/bootstrap-retire/) (mini chart, `alpine/k8s` Sync-hook Job + daily CronJob) — writes a k3s `.skip` sentinel beside each cloud-init manifest whose GitOps twin exists, retiring the second writer that k3s's every-start re-apply creates ([cloud-init drift](#cloud-init-drift)); the only workload in the tree with a read-write hostPath (`metadata-block` writes to the node too, through the node's mount namespace)                                                                                                                                                              | `kube-system`     |
 | `console` (4)             | [console/](./charts/console/) (mini chart, image `ghcr.io/fairtier/console` — the public [workspace Console](https://github.com/fairtier/console), split out of the hosted Console) — the browser UI over `workspace-api`, served at `console.customer-<slug>.<baseDomain>`: a Bun static server + `/config.json` from `FT_*` env (all per-box values at runtime, the image ships neutral), PKCE against the box Casdoor `console` app (client id from Secret `console-oidc`; the redirect URI was pre-registered by the workspace-api seed Job). Wave 4: needs that Secret (wave 3) and is useless without workspace-api anyway. Fleet lever `consoleEnabled` in [charts/root/values.yaml](./charts/root/values.yaml)                                                                                            | `fairtier-system` |
 
 All apps sync `automated` + `prune` + `selfHeal` with **unbounded** retries
@@ -349,9 +350,10 @@ else is open: DNS, services, the API server, the node and the public internet on
 every port. Not for a pod labelled `fairtier.com/egress: own`, which brings a
 narrower policy of its own (since policies add up, this one would undo it): the
 dlt worker ([What the worker pod reaches](#worker-egress)). k3s enforces it with its built-in NetworkPolicy controller, so
-`--disable-network-policy` would switch it off. A refused connection fails at
-once. Not covered: other namespaces, `hostNetwork` pods, the host, and the first
-moment of a new pod, before k3s has added its rules.
+`--disable-network-policy` would switch it off. Not covered: other namespaces,
+`hostNetwork` pods, the host, and the first moment of a new pod, before k3s has
+added its rules. For the metadata address the rule [at the node](#metadata-block)
+covers the first moment and every namespace; this policy is the second layer.
 
 The policy names what is allowed. If you narrow it, test DNS, the API server and
 the public hostnames from a pod first: with a wrong one the whole stack is cut
@@ -368,6 +370,99 @@ To roll back:
    deploy agent returns to the newer commit as soon as it can reach out again.
 
 Deleting the policy by hand helps only until Argo CD restores it.
+
+<a id="metadata-block"></a>
+#### The metadata address, at the node
+
+A NetworkPolicy is no guarantee for a pod's first packets. k3s's controller
+(kube-router) sends a pod's traffic to that pod's rules by its IP address, and it
+adds them only after the pod has an address and has been seen to start: until then
+the packets fall through to flannel's rule, which accepts everything from the pod
+network. Measured on k3s v1.36.4+k3s1 in a container with a stand-in metadata
+server, a pod whose very first act is to connect (busybox `nc`, bash `/dev/tcp`)
+got through in 12 of 12 pods started one at a time, 16 of 16 started together,
+and 9 of 12 run pods in
+`fairtier-transform` under the run pods' own policies; half a second later, never.
+A Python program is slow enough to start that it mostly misses the window.
+
+So [metadata-block/](./charts/metadata-block/) drops traffic **from the pod network
+to the metadata addresses** at the node: an iptables chain `FAIRTIER-MD-<n>` in the
+`mangle` table, jumped to from `FORWARD`. It doesn't depend on when or whether
+a NetworkPolicy is applied, and covers every namespace; `mangle` comes before
+`filter`, where the NetworkPolicy rules and their `ACCEPT` are. Values in
+[metadata-block/values.yaml](./charts/metadata-block/values.yaml):
+
+| Value | Default | |
+|---|---|---|
+| `podCIDRs` | `10.42.0.0/16` | k3s's `--cluster-cidr`. Another cluster CIDR has to be set here, or no pod is covered |
+| `destinations` | `169.254.0.0/16`, `100.100.100.200/32`, `fd00:ec2::254/128` | link-local holds every cloud's `169.254.169.254` (Hetzner among them); Alibaba's and AWS's IPv6 address. IPv6 counts only with an IPv6 pod CIDR |
+| `mode` | `enforce` | `remove` takes the rules, the unit and the script off every node |
+
+How the rule gets there and stays:
+
+- A DaemonSet in `kube-system`, privileged, with the node's network and PID
+  namespace, writes `/usr/local/sbin/fairtier-pod-metadata-block`, its
+  configuration `/etc/fairtier/pod-metadata-block.conf` and the systemd unit
+  `fairtier-pod-metadata-block.service`, enables the unit, and then runs the
+  script every 10 seconds (`intervalSeconds`) in the node's mount namespace with
+  the node's own iptables (or k3s's bundled one). Whatever flushes the rules (a
+  firewall reload, `k3s-killall.sh`) is undone within that. Ready once the rules
+  are in place.
+- At boot the unit runs the script **before `k3s.service`** (and after
+  `nftables.service`, `netfilter-persistent`, `ufw` and `firewalld`, which load
+  whole rulesets), so the rules are there before k3s starts any pod. Tested in a
+  systemd container: the unit came up enabled, and after a restart a stand-in
+  `k3s.service` found the rules in place when it started.
+- A changed configuration fills a new chain before the old one goes, so there is
+  no moment without one.
+
+What it doesn't cover:
+
+- **The node itself and `hostNetwork` pods** keep reaching the address (their
+  traffic isn't from the pod network): cloud-init needs it. Measured: a
+  `hostNetwork` pod reaches the stand-in, a pod in any namespace doesn't.
+- **An address the node holds itself** (e.g. a node-local DNS cache on a
+  link-local address): that traffic is delivered to the node, not forwarded. The
+  NetworkPolicy above still refuses it for `fairtier-system`.
+- **A brand-new machine before its first sync.** k3s's own pods (CoreDNS, Traefik,
+  local-path) and Argo CD start before the tree is there. Argo CD doesn't wait
+  for a child Application's health, so wave -1 orders the Application, not
+  its pods. Nobody's code runs on a new machine before a member adds a pipeline
+  or a transformation, and from then on every reboot has the unit.
+- **A node without systemd** has no unit; after a reboot pods are kept off only once
+  the DaemonSet runs, and it logs a warning saying so.
+
+A connection to a dropped address hangs until the client gives up, where the
+NetworkPolicy refused it at once: `mangle` can only drop (`REJECT` exists only in
+`filter`, behind the NetworkPolicy's `ACCEPT`). Nothing in the tree is configured
+to ask the address; a client that does (an SDK's credential chain without static
+credentials, say) now waits for its own timeout instead of failing at once.
+
+Check it from the worker (pod mode), N new pods one after another, each connecting
+to `169.254.169.254:80` first; the answer is the pod's exit code, nothing else:
+
+```bash
+kubectl -n fairtier-system exec dlt-worker-0 -c dlt-worker -- python -m dlt_worker.probes metadata-address --pods 24
+```
+
+`RESULT: not reachable` (exit 0) with the rule; `RESULT: REACHABLE: k of N`
+(exit 1) without it. `no answer` is what the node's drop looks like, `refused`
+the NetworkPolicy's. On the node: `iptables -t mangle -S | grep FAIRTIER-MD` and
+`systemctl status fairtier-pod-metadata-block`.
+
+Rolling back: commit `metadataBlock: remove` in [root/values.yaml](./charts/root/values.yaml)
+and release it; that takes everything off the nodes of every machine that pins it.
+A later `off` removes the Application. It is fleet-wide on purpose, like
+`blockLinkLocalEgress`: `box-root` doesn't carry it as a per-machine parameter. `off` alone, or pinning a commit from before
+this chart, deletes the DaemonSet but leaves the rules and the unit on the node.
+By hand, as root on the node:
+
+```bash
+systemctl disable --now fairtier-pod-metadata-block
+fairtier-pod-metadata-block remove
+rm /etc/systemd/system/fairtier-pod-metadata-block.service /usr/local/sbin/fairtier-pod-metadata-block
+rm -r /etc/fairtier && systemctl daemon-reload
+```
 
 <a id="worker-egress"></a>
 #### What the worker pod reaches
@@ -402,7 +497,8 @@ public address: the matrix above holds for the worker, and a pod without the
 label still reaches everything (including the node's 10250); without the
 Traefik rules the box's own hostname on 443 is refused. What stays open is the
 public internet, so a pipeline can still send what it reads anywhere; and the
-first moment of a new pod, before k3s has added its rules.
+first moment of a new pod, before k3s has added its rules (for the metadata
+address, the rule [at the node](#metadata-block) holds then too).
 
 `workerEgress.enabled: false` drops the policies and the label, and the pod is
 back under the namespace's. Rolling back is pinning the previous commit. If the
