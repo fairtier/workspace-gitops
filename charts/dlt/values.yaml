@@ -360,7 +360,12 @@ baseDomain: "fairtier.com"
 # running (as workspace-api 0.86.0 drops a late running report), sends no
 # central running mark over one, and its end write sets the run's own start.
 # No schema change. 0.37.0 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.37.1
+# 0.37.2: a served Run-now id that already ran on this worker is not run
+# again (its final report is sent again instead; a running row is left to
+# the stale-run sweep), so a standalone store cannot load a run twice. On a
+# box the API serves only pending rows: no change. No schema change. 0.37.1
+# is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.37.2
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
