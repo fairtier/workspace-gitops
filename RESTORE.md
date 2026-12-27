@@ -477,8 +477,17 @@ The catalog's access to the bucket is also stored encrypted, with a key of the
 old machine, and the old bucket key may be cancelled. So give the catalog the new
 one: the key pair in Secret `fairtier-storage`.
 
+A warehouse whose temporary keys come from the
+[R2 signer beside the catalog](./ARCHITECTURE.md#r2-signer) (its `sts-endpoint`
+is `http://127.0.0.1:8085/r2-sts`) takes that pair too, and the block gives it.
+But the new machine starts without the signer: its `box-root` is the
+provisioning-day copy, without `r2SignerEnabled`. Turn it on first, with the
+command in that section, and wait until the `lakekeeper` pod has restarted with
+its `r2-sts` container; until then the catalog hands out no keys for that
+warehouse.
+
 That is all a warehouse needs, except one that hands out temporary keys on
-Cloudflare R2. Cloudflare makes those only with an API token for the whole
+Cloudflare R2 through Cloudflare's API. Cloudflare makes those only with an API token for the whole
 Cloudflare account. A machine that FairTier set up since 18 December 2026 doesn't
 have that token, and the block leaves such a warehouse alone and says so: its key
 then comes from whoever holds the token (see below). On an older machine that
@@ -529,9 +538,13 @@ while read -r w; do
     echo "warehouse $name: on other storage, enter its key again where it was created"
     continue
   fi
-  # Temporary keys on R2 come from Cloudflare's API and an account token; everything
-  # else, STS included, takes the key pair alone (as workspace-api's rotation does).
-  if [[ $(jq -r '.["storage-profile"]["sts-enabled"] // false' <<< "$w") == true && $host == *.r2.cloudflarestorage.com ]]; then
+  # Temporary keys on R2 come from Cloudflare's API and an account token, or from the
+  # signer beside the catalog, which takes the key pair alone; everything else, STS
+  # included, takes the key pair alone too (as workspace-api's rotation does).
+  signer=$(jq -r '.["storage-profile"]["sts-endpoint"] // "" | ascii_downcase | rtrimstr("/")' <<< "$w")
+  if [[ $signer == http://127.0.0.1:8085/r2-sts ]]; then
+    cred=$(jq -n '{type:"s3","credential-type":"access-key","access-key-id":env.s3AccessKeyId,"secret-access-key":env.s3SecretAccessKey}')
+  elif [[ $(jq -r '.["storage-profile"]["sts-enabled"] // false' <<< "$w") == true && $host == *.r2.cloudflarestorage.com ]]; then
     if [[ -z ${cloudflareApiToken:-} ]]; then
       echo "warehouse $name: hands out temporary keys, no Cloudflare API token here, key left to its holder"
       continue

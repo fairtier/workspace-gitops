@@ -77,6 +77,8 @@ git is the history. The caveat is not git but the payload: workspace-api
 migrates its database up when it starts and refuses to start on a database
 migrated past its own newest migration, so past a migration boundary the
 honest lever is the down migrations or a restore from backup, not a pin move.
+A second caveat is a box with the [R2 signer](#r2-signer) on: a commit from
+before that switch drops it, and the box's catalog then hands out no keys.
 
 **Where the boundary is, in every commit.** `schemaVersion` in
 [charts/workspace-api/values.yaml](./charts/workspace-api/values.yaml), beside
@@ -1395,12 +1397,14 @@ kubectl -n argocd patch application box-root --type json -p \
 Lakekeeper restarts once; the old pod serves until the new one is ready, and a
 signer that cannot start leaves it serving. Nothing else changes until the
 warehouse's storage profile has `sts-endpoint: http://127.0.0.1:8085/r2-sts` and
-its credential is this same pair. From then on the sidecar must stay. Three
+its credential is this same pair. From then on the sidecar must stay. Four
 things remove it, and each stops every client that reads through the catalog:
 removing the parameter; moving the pin to a commit of this tree from before the
 switch, whose `box-root` drops a parameter it does not know; and a reboot before
 [bootstrap-retire](#cloud-init-drift) has run, which restores `box-root` to its
-provisioning-day copy. Move the warehouse off the signer before any of them.
+provisioning-day copy; and a [restore](./RESTORE.md) onto a new machine, which
+starts from that copy too (RESTORE.md says to turn it on again). Move the
+warehouse off the signer before any of the first three.
 After a change of this Secret, change the warehouse's credential too and restart
 Lakekeeper: the sidecar reads the pair when it starts. A new Lakekeeper version is
 tested against the signer before it moves
