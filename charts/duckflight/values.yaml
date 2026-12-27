@@ -9,9 +9,10 @@
 # Secrets (fairtier-system):
 #   duckflight-auth-secrets:    auth-tokens, auth-users, basic-username,
 #                               basic-password (made and rotated ON THE BOX
-#                               by auth/; cloud-init's copy, while it still
-#                               writes one, is adopted unchanged and replaced
-#                               by authRotation below)
+#                               by auth/; a machine created before cloud-init
+#                               stopped writing it, 2026-12-27, has a copy
+#                               that is adopted unchanged and replaced by
+#                               authRotation below)
 #   duckflight-iceberg-secrets: client-id, client-secret (Casdoor app for
 #                               DuckFlight — generated ON THE BOX by the
 #                               casdoor-seed Job)

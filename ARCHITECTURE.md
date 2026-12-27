@@ -2510,7 +2510,9 @@ move the pin; empty never rotates.
   to a rotation, check
   `ls /var/lib/rancher/k3s/server/manifests/fairtier-bootstrap.yaml.skip` on it. A
   machine created since has no copy in that manifest, so a restart leaves the Secret
-  alone.
+  alone. To tell which kind a machine is (one created on 2026-12-27 can be either),
+  `grep -c duckflight-auth-secrets /var/lib/rancher/k3s/server/manifests/fairtier-bootstrap.yaml`
+  on it: 0 means no cloud-init copy.
 - **The gap:** between the two restarts the Console's SQL fails (workspace-api still holds
   the old token, or DuckFlight does), a minute or two. A running query ends with the
   DuckFlight pod.
