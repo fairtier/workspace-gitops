@@ -41,7 +41,7 @@ expect "rollback: record guard as the superuser" "$(render --set database.user=p
 # restart each Secret's holders, and an empty lever rotates nothing.
 seed=$(render --show-only templates/seed-job.yaml)
 rbac=$(render --show-only templates/seed-rbac.yaml)
-expect "rotation: dlt-oidc lever reaches the seed" "$seed" $'name: DLT_OIDC_ROTATION\n              value: "2026-12-25"'
+expect "rotation: dlt-oidc lever reaches the seed" "$(render --set dltOidcRotation=2027-01-01 --show-only templates/seed-job.yaml)" $'name: DLT_OIDC_ROTATION\n              value: "2027-01-01"'
 expect "rotation: duckflight lever off by default" "$seed" $'name: DUCKFLIGHT_ICEBERG_ROTATION\n              value: ""'
 expect "rotation: duckflight lever reaches the seed" "$(render --set duckflightIcebergRotation=2027-01-02 --show-only templates/seed-job.yaml)" $'name: DUCKFLIGHT_ICEBERG_ROTATION\n              value: "2027-01-02"'
 expect "rotation: duckflight's client" "$seed" 'rotate_when_asked duckflight-iceberg-secrets duckflight "$DUCKFLIGHT_ICEBERG_ROTATION"'
@@ -49,7 +49,6 @@ expect "rotation: DuckFlight restarted" "$seed" 'deployment/duckflight || rot_fa
 expect "rotation: seed may restart DuckFlight" "$rbac" 'resourceNames: ["workspace-api", "duckflight"]'
 expect "rotation: seed may write DuckFlight's Secret" "$rbac" '- duckflight-iceberg-secrets'
 refuse "rotation: minimal update body" "$seed" '{owner, name, organization, clientId, clientSecret: $s}'
-expect "rotation: a lever change re-runs the seed" "$(render --set duckflightIcebergRotation=x --show-only templates/seed-revision-configmap.yaml)" "seedSha:"
 [ "$(render --show-only templates/seed-revision-configmap.yaml | grep seedSha)" != "$(render --set duckflightIcebergRotation=x --show-only templates/seed-revision-configmap.yaml | grep seedSha)" ] &&
   ok "rotation: the lever changes the seed revision" || bad "rotation: the lever does not change the seed revision"
 
