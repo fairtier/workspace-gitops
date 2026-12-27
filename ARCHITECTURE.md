@@ -2284,7 +2284,10 @@ the Secret as files (`auth.existingSecret`). The Basic user is read-only on ever
 machine ([values.yaml](./charts/duckflight/values.yaml) `readOnly.users`): its queries
 run on the read-only engine, SELECT only, with a catalog client that may only read.
 The static token keeps the main engine, which writes. Until 2026-12-27 this came with
-`mcpEnabled`, and with that off the Basic login wrote.
+`mcpEnabled`, and with that off the Basic login wrote. DuckFlight therefore refuses to start
+on every machine, not only with `mcpEnabled` on, if `auth-users` has no `duckflight_user`
+(an adopted Secret whose Basic login has another name or is incomplete): the hook's
+`WARNING:` about it means the pod will crash-loop until the Secret is fixed.
 The engine's buffers come out of DuckFlight's `resources.memoryLimit` (55%, a quarter of it
 for this engine), so on every machine the editor's engine has 633MiB of the 1536Mi limit,
 where a machine without agent access used to give it 921MiB. Tested 2026-12-27 on local k3s
