@@ -353,6 +353,7 @@ baseDomain: "fairtier.com"
 # file, skipped; it used to run as true). Vendors workspace-api v0.65.0.
 # 0.37.0: sql_database's connection in source_config with the password alone
 # (workspace-api 0.80.0), bound to host, port, database, username, sslmode;
+# vendors workspace-api v0.80.0;
 # a whole connection_string still works. 0.35.0 is the rollback (it reads
 # only connection_string, so a pipeline in the new form fails there).
 image: ghcr.io/fairtier/dlt-worker:0.37.0
