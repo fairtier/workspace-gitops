@@ -29,6 +29,11 @@ expect "rollback: superuser password" "$out" "key: postgres-password"
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'postgres.user=a;b'
 
+# The push webhooks' address (giteaWebhookURL): on by default, off when empty.
+dep() { helm template workspace-api "$chart" -n fairtier-system --show-only templates/deployment.yaml "$@" 2>&1; }
+expect "webhooks: address set" "$(dep)" $'WORKSPACE_GITEA_WEBHOOK_URL\n              value: "http://workspace-api:8080/webhooks/gitea/push"'
+refuse "webhooks: empty turns them off" "$(dep --set giteaWebhookURL=)" "WORKSPACE_GITEA_WEBHOOK_URL"
+
 # The API's own Gitea user (templates/gitea-user-job.yaml,
 # ARCHITECTURE.md#service-gitea-users).
 out=$(render)

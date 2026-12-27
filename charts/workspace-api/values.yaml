@@ -638,7 +638,19 @@ baseDomain: "fairtier.com"
 # reads them as another application). No proto change, no migration
 # (schemaVersion stays 33): rollback to 0.99.0 is the image alone (the
 # tags stay; 0.99.0 ignores them).
-image: ghcr.io/fairtier/workspace-api:0.100.0
+# 0.101.0: who pushed. workspace-api keeps a signed push webhook (a secret
+# it generates and stores encrypted in its database, never in git) on the
+# rill, transformations and pipelines repositories, delivered to
+# giteaWebhookURL below; each push is recorded in git_pushes, and an
+# adopted git edit names its pusher beside the author the commit claims
+# (audit detail pusher, pusher_source; the console's Activity view shows
+# it from console 0.51.0, older consoles ignore it). Needs the Gitea
+# chart's webhookAllowedHosts to admit workspace-api (this commit). Proto
+# change (two fields added), migration 000034 (schemaVersion 34): rollback
+# to 0.100.0 is the down migration first (it drops git_push_webhooks and
+# keeps git_pushes), then the image; Gitea's hooks stay and their
+# deliveries fail (404) until 0.101.0 is back and replaces them.
+image: ghcr.io/fairtier/workspace-api:0.101.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it
@@ -651,7 +663,7 @@ image: ghcr.io/fairtier/workspace-api:0.100.0
 # compare it with your workspace-api's HealthService/Check schema_version.
 # Nothing in the chart reads it. Move it with `image`: tests/schema-version.sh
 # checks it against the migrations of the tag `image` names.
-schemaVersion: 33
+schemaVersion: 34
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
@@ -698,6 +710,18 @@ warehouse: default
 # caller of it (SnapshotServer refuses first when RillEnabled is false), so a
 # rill-less box never dials this address.
 giteaURL: "http://gitea:3000"
+
+# Where the box's Gitea delivers the push webhooks the API keeps on each of
+# gitUser.repos (workspace-api 0.101.0, README § "The audit trail": who
+# pushed each commit it adopts). Gitea's own address for this Service and
+# the public port's push route; its host must be in the gitea chart's
+# webhookAllowedHosts, or Gitea refuses the delivery. The port is the public
+# mux's, open to every source (templates/network-policy.yaml); a delivery is
+# authenticated by its signature, with a secret the API makes and keeps in
+# its own database. Empty: the API makes no webhook and touches none, and
+# git edits are recorded without who pushed them. Clearing it leaves the
+# hooks already made in Gitea; delete them there by hand if wanted.
+giteaWebhookURL: "http://workspace-api:8080/webhooks/gitea/push"
 
 # The API's own Gitea user (ARCHITECTURE.md#service-gitea-users), whose token
 # is in Secret platform-git (BOX_GIT_TOKEN): a restricted local user, made by
