@@ -208,6 +208,8 @@ spec:
                   value: {{ .Values.compaction.smallFileMaxBytes | int64 | quote }}
                 - name: MIN_INPUT_FILES
                   value: {{ .Values.compaction.minInputFiles | int64 | quote }}
+                - name: MIN_DELETE_FILES
+                  value: {{ .Values.compaction.minDeleteFiles | int64 | quote }}
                 {{- /* A float fraction (0.3), not a big int — quote as-is;
                      the int64 dance above is only for the byte-count knobs. */}}
                 - name: REWRITE_MIN_SMALL_FRACTION

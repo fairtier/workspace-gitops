@@ -55,10 +55,14 @@ do and do not cite, and why no machine is named in them.
 Each `tests/*.sh` under `charts/` is a render check: it runs from anywhere,
 prints what failed and exits non-zero. Its header names the tools it needs
 (helm 3, and for some kubectl, yq v4, Lua 5.1, jq, python3 or network access to
-an upstream chart repository). CI
+an upstream chart repository or GitHub). Some hold a pin here to the repository
+it comes from: `charts/workspace-api/tests/schema-version.sh` (`schemaVersion`
+against the pinned release's migrations) and `charts/dlt/tests/draft-check-image.sh`
+(the worker `image` against the one workspace-api's draft check builds with,
+on its `master`). CI
 ([.github/workflows/charts.yml](./.github/workflows/charts.yml)) runs
 `helm lint --strict` on every directory with a `Chart.yaml` and every one of
-these tests on each pull request and on `master`, with helm pinned to 3.19.4,
+these tests on each pull request, on `master` and daily, with helm pinned to 3.19.4,
 the version Argo CD renders with on a machine (helm 4 may render differently).
 To run them locally:
 

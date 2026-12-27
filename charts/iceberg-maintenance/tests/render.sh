@@ -24,6 +24,7 @@ fi
 
 out=$(render)
 expect "cronjob uses the values image" "$out" "image: $image"
+expect "delete-file threshold reaches the job" "$out" $'name: MIN_DELETE_FILES\n                  value: "8"'
 pvc=$(render --show-only templates/state-pvc.yaml)
 expect "outbox claim" "$pvc" "name: iceberg-maintenance-state"
 expect "outbox claim healthy until its first run" "$pvc" 'fairtier.com/healthy-until-first-consumer: "true"'
