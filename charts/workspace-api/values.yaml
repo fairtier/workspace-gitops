@@ -612,9 +612,9 @@ baseDomain: "fairtier.com"
 # RotateUserSecret are administrator-only (the access-token administrator
 # check, Casdoor's isAdmin): a member gets PERMISSION_DENIED, reads stay
 # open and carry no secret. A service account's tokens live one hour (were
-# 168 h): on start the API sets expireInHours=1 on every lk-<slug>-*
-# application, writing that column alone, retrying each minute until
-# Casdoor answers; tokens issued before keep their old expiry (up to a
+# 168 h): on start the API sets expireInHours=1 on each lk-<slug>-*
+# application that has another lifetime, writing that column alone, and
+# retries each minute until a pass succeeds; tokens issued before keep their old expiry (up to a
 # week). Moves with console 0.50.0, which offers those actions to
 # administrators only; console 0.49.0 still works against it, a member's
 # click is refused with the server's message. Comment-only proto change, no
