@@ -189,8 +189,8 @@ spec:
             # --- FairTier relay identity ----------------------------------
             # Every FairTier API relay (assist drafting, failure alerts)
             # authenticates with a client-credentials token from this box's
-            # OWN Casdoor — the same channel and the same dlt-oidc client the
-            # box-secrets sync uses. In-cluster token URL, public issuer
+            # OWN Casdoor, with the worker's dlt-oidc client (box-secrets has
+            # a client of its own since 2026-12). In-cluster token URL, public issuer
             # stamped into the token — same split and same hairpin rationale
             # as AUTH_JWKS_URL above. Set unconditionally: it names no relay,
             # each relay's URL below is what turns that relay on.

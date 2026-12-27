@@ -53,9 +53,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 rules:
   {{- if eq $ns $rel }}
-  # Read the box's OIDC client to mint the token it authenticates to central
-  # with. Only in this chart's own namespace — the token is not needed anywhere
-  # a managed Secret happens to land.
+  # Read this chart's own OIDC client (oidcSecret) to mint the token it
+  # authenticates to central with. Only in this chart's own namespace — the
+  # token is not needed anywhere a managed Secret happens to land.
   - apiGroups: [""]
     resources: ["secrets"]
     resourceNames: [{{ $.Values.oidcSecret | quote }}]

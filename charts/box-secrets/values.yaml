@@ -15,14 +15,18 @@ seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8
 # first tick.
 schedule: "*/15 * * * *"
 
-# The Casdoor client this box authenticates to central with. Reused from the
-# dlt-worker rather than minting a new application: the box's Casdoor is
-# wholly customer-controlled, so central binds the tenant from the ISSUER
-# host, never from the app name (BoxIssuerTrust in the workspace module) —
-# which app signs the token is not a security boundary, and adding one to
-# casdoor-seed's init data has its own hazards (see
-# reference_casdoor_init_data_semantics).
-oidcSecret: dlt-oidc
+# The Casdoor client this box authenticates to central with: the application
+# box-secrets, made by the casdoor seed (charts/casdoor/values.yaml). Central
+# binds the tenant from the token's ISSUER host and the caller from its
+# application: FetchBoxSecrets takes the box-secrets application's tokens and
+# no other's. Not dlt-oidc, the worker's client, which pipeline code can reach;
+# with it, everything this channel delivers was in pipeline code's reach too.
+# No other pod mounts this Secret, and only this chart's account (and the
+# casdoor seed) may read it. ARCHITECTURE.md#box-secrets-identity.
+#
+# dlt-oidc here is the rollback, and it works only while central still lets
+# the worker's application fetch (BOX_SECRETS_ACCEPT_WORKER).
+oidcSecret: box-secrets-oidc
 
 # What to build out of the fetched keys.
 #
