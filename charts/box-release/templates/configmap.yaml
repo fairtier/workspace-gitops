@@ -62,15 +62,16 @@ data:
     # depend on it. The control plane keeps it so that it refuses to move this
     # box to a commit whose workspace-api migrates to a lower schema (one that
     # would not start on this database). Anything but a plain number — no
-    # answer, an older workspace-api, a dirty migration — is left out, which
-    # keeps the last report; it never stops the ask.
+    # answer, an older workspace-api, a dirty migration — is left out; the
+    # control plane then goes by the higher of the last report and the schema
+    # of the commit it gave this box. It never stops the ask. Checked inside
+    # jq, so a value with a newline in it can't pass a line-wise match.
     SCHEMA=$(curl -s -m 10 -X POST "$WORKSPACE_API/workspace_health.v1.HealthService/Check" \
-      -H "Content-Type: application/json" -d '{}' | jq -r '.schemaVersion // empty' 2>/dev/null) || :
+      -H "Content-Type: application/json" -d '{}' \
+      | jq -r '.schemaVersion | select(type == "string" or type == "number") | tostring | select(test("^[0-9]{1,18}$"))' 2>/dev/null) || :
     REPORT='{}'
-    if printf '%s' "$SCHEMA" | grep -Eq '^[0-9]{1,18}$'; then
+    if [ -n "$SCHEMA" ]; then
       REPORT="{\"schemaVersion\":\"$SCHEMA\"}"
-    else
-      SCHEMA=""
     fi
 
     # `|| :` because under set -e a refused connection would kill the script

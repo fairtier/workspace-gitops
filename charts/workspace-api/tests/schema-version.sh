@@ -13,7 +13,7 @@ values="$(cd "$(dirname "$0")/.." && pwd)/values.yaml"
 image=$(sed -nE 's/^image: *"?([^" ]+)"?$/\1/p' "$values")
 want=$(sed -nE 's/^schemaVersion: *([0-9]+) *$/\1/p' "$values")
 if [[ -z "$image" || -z "$want" ]]; then
-  echo "FAIL values.yaml needs a top-level image and an integer schemaVersion (image=${image:-none}, schemaVersion=${want:-none})"
+  echo "FAIL values.yaml needs a top-level image and schemaVersion as a bare integer, unquoted, with no comment on its line (image=${image:-none}, schemaVersion=${want:-none})"
   exit 1
 fi
 if [[ ! "$image" =~ ^ghcr\.io/([^/]+)/([^/:@]+):([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
