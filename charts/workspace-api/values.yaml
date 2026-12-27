@@ -524,7 +524,13 @@ baseDomain: "fairtier.com"
 # the next save that writes it must fix it. Warehouse create and update answer
 # with the stored warehouse. No migration: rollback to 0.86.0 is the image
 # alone.
-image: ghcr.io/fairtier/workspace-api:0.87.0
+# 0.88.0: SetPipelineEnabled and SetTransformationEnabled write the enabled
+# flag alone (a resource whose stored display name 0.87.0 refuses can be
+# turned off and on; an agent may disable, never enable); MCP update_pipeline
+# with enabled alone uses it, and read-only list_connections and
+# list_warehouses (no credential or account email). Additive protos, no
+# migration: rollback to 0.87.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.88.0
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at

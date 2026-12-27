@@ -209,7 +209,13 @@ baseDomain: "fairtier.com"
 # around it on the field, in the UI's language. Works against an older API
 # (nothing is refused there). Stubs still pinned to workspace-api 0.82.0. No
 # new FT_* configuration. 0.39.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.40.0"
+# 0.41.0: name forms check workspace-api's display-name rule in the browser
+# before sending (no second Google consent, no stray model file); the
+# transformation switch sends the flag alone (SetTransformationEnabled,
+# workspace-api 0.88.0; falls back to a full update on an older API). Stubs
+# pinned to workspace-api 0.88.0. No new FT_* configuration. 0.40.0 is the
+# rollback.
+image: "ghcr.io/fairtier/console:0.41.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
