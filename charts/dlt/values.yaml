@@ -385,7 +385,16 @@ baseDomain: "fairtier.com"
 # not run until the API serves the new name. Before moving a channel: a row
 # saved before workspace-api 0.78.0 with a schedule only croniter reads stops
 # firing until it is saved again. No schema change. 0.39.0 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.40.0
+# 0.41.0: workflow Phase 2 against workspace-api 0.93.0: a step is retried
+# per its retries / retry_delay_seconds (doubling), on_failure: continue runs
+# the later steps (the run still ends failed), and a cancel stops the step in
+# flight (its subprocess or Kubernetes Job) and records it, its pipeline or
+# transformation run and the workflow run cancelled. The cancel is checked
+# every WORKFLOW_CANCEL_POLL_SECONDS (default 15; 0 = only between steps);
+# an in-process pipeline (PIPELINE_SUBPROCESS=0) stops after the step. Against
+# an older workspace-api nothing is cancelled and no step is retried. No
+# schema change. 0.40.0 is the rollback.
+image: ghcr.io/fairtier/dlt-worker:0.41.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container
