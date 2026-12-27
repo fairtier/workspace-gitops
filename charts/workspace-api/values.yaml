@@ -550,7 +550,12 @@ baseDomain: "fairtier.com"
 # reports it when it asks for its revision (charts/box-release). Additive
 # proto field, no migration: rollback to 0.90.0 is the image alone (the agent
 # then reports no schema, and the last report stands).
-image: ghcr.io/fairtier/workspace-api:0.91.0
+# 0.92.0: a definition file whose schedule the cron pattern refuses is
+# refused with the validator's reason (an @daily names "0 0 * * *"); a
+# refused git mv of a pipeline file is counted by the mass-deletion guard but
+# never held, so its old file is not written back. No proto change, no
+# migration (schemaVersion stays 30): rollback to 0.91.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.92.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it
