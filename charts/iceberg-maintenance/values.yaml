@@ -125,7 +125,12 @@ baseDomain: "fairtier.com"
 # evidence scripts/detect_delete_exposure.py reads, so on a box that never ran
 # it, run it before this image arrives. 0.14.0 is the rollback: it skips the
 # compacted tables' new deletes again, and reads tables 0.15.0 wrote.
-image: ghcr.io/fairtier/iceberg-maintenance:0.15.0
+# 0.15.1: the swap is one `replace` snapshot instead of a `delete` that left
+# the table empty followed by an `append`, so time travel finds no empty
+# snapshot and readers that follow appends do not take a compaction for new
+# rows. Rows, gates and outcomes are unchanged. 0.15.0 is the rollback, and
+# reads tables 0.15.1 wrote.
+image: ghcr.io/fairtier/iceberg-maintenance:0.15.1
 
 # The job's Casdoor client (keys client-id, client-secret), for the catalog
 # and the run report. iceberg-maintenance-oidc is its own: application
