@@ -1377,6 +1377,36 @@ destination writes Iceberg data files straight to the bucket, the
 `backups/` — the static bucket-scoped credentials are the only ones that
 can write outside the warehouse prefix).
 
+<a id="r2-signer"></a>
+With `r2SignerEnabled` on, there is a fourth: a
+[sidecar in Lakekeeper's pod](./charts/lakekeeper/values-r2-signer.yaml),
+`/bin/r2_sts` from the workspace-api image, that signs the catalog's temporary
+keys from this pair, on localhost, so a warehouse on R2 needs no Cloudflare API
+token ([how it works](https://github.com/fairtier/workspace-api/blob/master/docs/r2-temporary-keys.md)).
+Off by default, per box, and only for R2. It is a parameter of the box's own
+`box-root`, like `orphanSweepMaxDeletes`:
+
+```bash
+kubectl -n argocd patch application box-root --type json -p \
+  '[{"op":"add","path":"/spec/source/helm/parameters/-",
+     "value":{"name":"r2SignerEnabled","value":"true"}}]'
+```
+
+Lakekeeper restarts once; the old pod serves until the new one is ready, and a
+signer that cannot start leaves it serving. Nothing else changes until the
+warehouse's storage profile has `sts-endpoint: http://127.0.0.1:8085/r2-sts` and
+its credential is this same pair. From then on the sidecar must stay. Three
+things remove it, and each stops every client that reads through the catalog:
+removing the parameter; moving the pin to a commit of this tree from before the
+switch, whose `box-root` drops a parameter it does not know; and a reboot before
+[bootstrap-retire](#cloud-init-drift) has run, which restores `box-root` to its
+provisioning-day copy. Move the warehouse off the signer before any of them.
+After a change of this Secret, change the warehouse's credential too and restart
+Lakekeeper: the sidecar reads the pair when it starts. A new Lakekeeper version is
+tested against the signer before it moves
+([charts/lakekeeper/tests/r2-signer.sh](./charts/lakekeeper/tests/r2-signer.sh)
+fails until it is).
+
 The `cloudflareApiToken` key is different and worth calling out: **nothing on
 the box reads it** (repo-wide it appears only in the cloud-init template), and
 it carries an **account-scoped** R2 policy on top of the bucket-scoped one,
