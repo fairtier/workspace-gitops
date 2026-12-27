@@ -260,7 +260,12 @@ baseDomain: "fairtier.com"
 # ("Cancel run started <time>"), and with both a step's retries and its delay
 # out of bounds both messages show, each input described by its own. No new
 # FT_* configuration, no API change. 0.47.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.48.0"
+# 0.49.0: Service accounts get Rotate secret (needs workspace-api 0.96.0;
+# against an older one the call answers Unimplemented and nothing changes)
+# with the new secret shown once, and a new account's name is checked as a
+# DNS label before it is sent. No new FT_* configuration. 0.48.0 is the
+# rollback.
+image: "ghcr.io/fairtier/console:0.49.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
