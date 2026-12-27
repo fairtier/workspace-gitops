@@ -55,10 +55,11 @@ rules:
     resources: ["deployments"]
     resourceNames: ["casdoor", "lakekeeper"]
     verbs: ["get", "patch"]
-  # Restart what holds dlt-oidc at startup after the seed rotated it (step 9).
+  # Restart what holds dlt-oidc or duckflight-iceberg-secrets at startup
+  # after the seed rotated it (step 9).
   - apiGroups: ["apps"]
     resources: ["deployments"]
-    resourceNames: ["workspace-api"]
+    resourceNames: ["workspace-api", "duckflight"]
     verbs: ["get", "patch"]
   - apiGroups: ["apps"]
     resources: ["statefulsets"]

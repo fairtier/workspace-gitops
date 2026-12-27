@@ -2212,6 +2212,51 @@ Tested on a local Casdoor 4.29.0: rotation, the old secret refused, a stop befor
 Casdoor's change (the second fails the Job, and the rerun finishes), a second rotation, and
 a Secret that no longer works being reported. Not tested on a machine.
 
+<a id="duckflight-client-rotation"></a>
+### Rotating DuckFlight's catalog client
+
+`duckflight-iceberg-secrets` is the client of the application `duckflight`: DuckFlight's
+main engine (the Console SQL editor) gets its catalog tokens with it, as principal
+`oidc~admin/duckflight` (read and write the whole warehouse). Before DuckFlight 0.6.0 any
+member could read it through the SQL editor, so a machine that ran an older DuckFlight
+while someone was a member who has since left needs it replaced once, after the move to
+0.6.0 (platform `docs/runbooks/member-removal.md`, step 2). Nothing else reads it: Rill
+has `rill-iceberg-secrets`, DuckFlight's read-only engine `duckflight-readonly-iceberg-secrets`.
+
+`duckflightIcebergRotation` in [casdoor/values.yaml](./charts/casdoor/values.yaml) is the
+same lever as `dltOidcRotation` above, run by the same function in step 9 of the seed: a
+value that differs from the Secret's annotation `fairtier.com/rotation` gives the
+application a new client secret, writes it into the Secret and restarts
+`deployment/duckflight`, which reads its client from files at startup only (the chart
+mounts the Secret; a mounted file that changes is not read again). Everything said above
+holds for it too: the `next` key, a run that stops halfway failing the Job, one that
+cannot start only warning, the Casdoor restart on the next sync, tokens of the old secret
+valid up to 7 days. Empty, the default, never rotates; each lever runs on its own, and
+either one stopping halfway fails the Job once both have run.
+
+- **The gap:** DuckFlight's restart ends the queries running then (the editor shows an
+  error; run it again).
+- **Check:** the seed's log says `duckflight-iceberg-secrets rotated (<value>): the new
+  secret works, the old one is refused` and `deployment/duckflight restarted for the new
+  duckflight-iceberg-secrets`, later syncs `duckflight-iceberg-secrets: rotation <value>
+  in place`; the new DuckFlight pod is ready and the SQL editor runs a query on a lake
+  table.
+
+Both levers post only the application's key and the new secret to Casdoor
+(`{owner, name, organization, clientSecret}`, `columns=clientSecret`) and require Casdoor's
+`Affected`: Casdoor 4.29 writes every non-empty field of the body, so a fuller one would
+write back what another writer changed in the meantime.
+
+Tested 2026-12-27 on local k3s with Casdoor 4.29.0, this chart, DuckFlight chart 0.0.23 /
+image 0.6.4 with `charts/duckflight/values.yaml`, Lakekeeper 0.12.4 and MinIO: the rotation
+(new secret issues a token, the old one gets 401 `invalid_client`, DuckFlight restarted
+and read and wrote a lake table afterwards), a rerun with the same value (in place, no
+restart), a stop before Casdoor's change and one after it (both finished by the next
+run), and a `dlt-oidc` rotation through the shared function; the applications kept their
+cert, redirect URIs, tags, grant types and token lifetime. Not covered locally: Lakekeeper
+checking the tokens (it ran without authentication there; the rotation does not change
+the signing key it checks against), and a machine.
+
 ## Fleet telemetry (Alloy → central)
 
 The fleet-ops observability floor:

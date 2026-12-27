@@ -26,6 +26,15 @@ initImage: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf
 # 2026-12-25: dbt could read dlt-oidc until it ran in a pod of its own
 # (dlt.dbtRun.mode pod), so the value it could read is replaced once.
 dltOidcRotation: "2026-12-25"
+# The same for the application duckflight (Secret duckflight-iceberg-secrets,
+# DuckFlight's catalog client): the seed (step 9) gives Casdoor a new secret,
+# writes it into the Secret and restarts deployment/duckflight, which reads it
+# from files at startup only. Before DuckFlight 0.6.0 any member could read
+# that client through the SQL editor; rotate it once per machine that ran an
+# older DuckFlight while a member who left was in, and only once the machine
+# runs 0.6.0 or newer (platform docs/runbooks/member-removal.md, step 2).
+# ARCHITECTURE.md#dlt-oidc-rotation.
+duckflightIcebergRotation: ""
 # Casdoor's own Postgres role (templates/db-role.yaml,
 # ARCHITECTURE.md#service-database-roles): it owns the casdoor database and
 # nothing else. `postgres` is the rollback lever: Casdoor connects as the
