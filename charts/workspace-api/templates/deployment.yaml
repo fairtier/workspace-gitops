@@ -208,8 +208,9 @@ spec:
             {{- if .Values.alertRelay }}
             # --- Pipeline failure emails via the FairTier alert relay (0.37.0)
             # The box reports a failed run (alertrelay.v1 at the same host);
-            # central resolves the owner and sends. Unset, the in-app
-            # notification is the only signal.
+            # central resolves the owner and sends. Unset, no email: the in-app
+            # notification and, when an administrator set one, the failure
+            # webhook (0.81.0, sent from this box either way) remain.
             - name: FAIRTIER_ALERT_RELAY_URL
               value: "https://worker-api.{{ .Values.baseDomain }}"
             {{- end }}
