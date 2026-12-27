@@ -601,7 +601,14 @@ baseDomain: "fairtier.com"
 # image alone. Moves with console 0.49.0 (Rotate secret); console 0.48.0
 # keeps working against it, except that a name with upper case or an
 # underscore, which it lets through, is refused with the server's message.
-image: ghcr.io/fairtier/workspace-api:0.96.0
+# 0.97.0: the AI transformation drafter writes dbt models that are safe to
+# run twice: table by default; an incremental model names its strategy
+# (delete+insert or merge with a unique_key, which dlt-worker's DuckDB 2.0.1
+# deletes correctly with, or append) and filters against {{ this }}. A draft
+# that breaks those rules is refused (docs/transformation-drafts.md). Nothing
+# that already exists changes. No proto change, no migration (schemaVersion
+# stays 33): rollback to 0.96.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.97.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it
