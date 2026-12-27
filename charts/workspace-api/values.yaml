@@ -679,9 +679,9 @@ baseDomain: "fairtier.com"
 # list every push of a git event's commit beside its pusher (audit.v1
 # Detail.pushes, an added field). A Gitea failure of the compare fails the
 # delivery instead of moving a ref's head back; a recreated default branch
-# walks from its last tip. Migration 000036 (schemaVersion 36): rollback to
+# lists only what its last tip did not have. Migration 000036 (schemaVersion 36): rollback to
 # 0.103.0 is the down migration first (it keeps git_push_events, its rows
-# and its trigger: forward-only evidence), then the image.
+# and its triggers: forward-only evidence), then the image.
 image: ghcr.io/fairtier/workspace-api:0.104.0
 
 # The database schema the image above migrates to: the number of the newest
