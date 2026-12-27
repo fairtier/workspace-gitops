@@ -1,0 +1,57 @@
+# A node-level rule that keeps every pod off the metadata address from its
+# first packet (charts/metadata-block). The NetworkPolicy in egress-policy.yaml
+# is the second layer: k3s adds a new pod's NetworkPolicy rules only after the
+# pod has started, and its first packets pass.
+#
+# Wave -1 with the egress policy, so that a new machine gets it before the
+# workload waves. It doesn't gate them (Argo CD doesn't wait for a child
+# Application's health); what closes the start of a new machine is that no
+# pod there runs anyone's code before a member adds a pipeline or
+# transformation, and after a reboot the systemd unit it installs.
+#
+# `off` deletes this Application and with it the DaemonSet, but not what it
+# put on the node: the rules and the boot unit stay. Taking them off is mode
+# `remove`, then `off`.
+{{- $mode := toString .Values.metadataBlock }}
+{{- if not (has $mode (list "enforce" "remove" "off")) }}
+{{- fail (printf "metadataBlock must be enforce, remove or off, not %q" $mode) }}
+{{- end }}
+{{- if ne $mode "off" }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: metadata-block
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/manifest-generate-paths: /charts/metadata-block
+  labels:
+    app.kubernetes.io/name: metadata-block
+    fairtier.com/customer: "{{ .Values.slug }}"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: "{{ .Values.repoURL }}"
+    targetRevision: "{{ .Values.targetRevision }}"
+    path: charts/metadata-block
+    helm:
+      releaseName: metadata-block
+      parameters:
+        - name: mode
+          value: "{{ $mode }}"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: -1
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 5m
+{{- end }}

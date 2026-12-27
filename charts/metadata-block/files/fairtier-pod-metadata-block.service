@@ -1,0 +1,19 @@
+# Installed by workspace-gitops charts/metadata-block. Puts the rules that keep
+# pods off the metadata address in place at boot, before k3s starts a pod; the
+# chart's DaemonSet keeps them there afterwards. To take it off a machine, set
+# the chart's mode to `remove` (ARCHITECTURE.md#metadata-block).
+[Unit]
+Description=Keep pods off the metadata address (workspace-gitops charts/metadata-block)
+# After whatever loads a whole ruleset at boot, so that it can't flush ours.
+After=nftables.service netfilter-persistent.service ufw.service firewalld.service
+# `systemctl restart nftables` flushes the whole ruleset: run again after it.
+PartOf=nftables.service
+Before=k3s.service k3s-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fairtier-pod-metadata-block apply
+
+[Install]
+WantedBy=multi-user.target

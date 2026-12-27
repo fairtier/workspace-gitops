@@ -373,7 +373,11 @@ baseDomain: "fairtier.com"
 # A run's id is marked in /dlt-state/..run-reports-ran (git-ignored, 14 days,
 # 5,000 at most), so a served id that ran here is never run twice.
 # No schema change. 0.37.2 is the rollback.
-image: ghcr.io/fairtier/dlt-worker:0.38.0
+# 0.39.0: `python -m dlt_worker.probes metadata-address --pods N`, new pods in
+# the run namespace that connect to the metadata address first
+# (ARCHITECTURE.md#metadata-block). Nothing else changes. 0.38.0 is the
+# rollback.
+image: ghcr.io/fairtier/dlt-worker:0.39.0
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container

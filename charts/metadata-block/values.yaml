@@ -1,0 +1,24 @@
+# enforce: install the rules and the boot unit on every node, and keep them.
+# remove: take the rules, the unit and the script off every node, then idle.
+# Removing the Application without `remove` first leaves the rules and the
+# unit on the node (ARCHITECTURE.md#metadata-block).
+mode: enforce
+
+# Where pods may not go, over TCP and UDP on every port but 53 (on GCP and
+# Oracle the node's resolver is the metadata address, and CoreDNS forwards to
+# it). Link-local holds the metadata service of every cloud that has one at
+# 169.254.169.254 (Hetzner, AWS, GCP, Azure, OpenStack, OVH, DigitalOcean,
+# Oracle); fd00:ec2::254 is AWS's on IPv6 and 100.100.100.200 Alibaba's. Only
+# addresses inside these three are accepted: a wider one would cut every pod
+# off, Argo CD included, and nothing could be fixed from git.
+destinations:
+  - 169.254.0.0/16
+  - 100.100.100.200/32
+  - fd00:ec2::254/128
+
+# How often the DaemonSet puts back rules that something removed.
+intervalSeconds: 10
+
+# bash, nsenter and cmp. The same seed image the box's Jobs use, so it is
+# already in the node's image store.
+image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e

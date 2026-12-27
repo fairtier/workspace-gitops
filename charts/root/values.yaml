@@ -257,6 +257,13 @@ boxSecretSyncEnabled: true
 # False removes the policy from every box that syncs this.
 blockLinkLocalEgress: true
 
+# Keep every pod off the metadata address at the node, from its first packet
+# (charts/metadata-block, templates/metadata-block.yaml): enforce, remove (take
+# the rules and the boot unit off the node) or off (no Application; whatever an
+# earlier enforce installed stays on the node). Fleet-wide, like the one above;
+# rolling back is ARCHITECTURE.md#metadata-block.
+metadataBlock: enforce
+
 # --- Fixed layout -------------------------------------------------------------
 # Namespace holding the whole FairTier stack + the cloud-init-written
 # per-customer Secrets/ConfigMaps. Do not change without changing cloud-init.
