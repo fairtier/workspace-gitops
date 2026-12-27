@@ -1922,20 +1922,27 @@ central takes each procedure from that one application:
 it until it ran in pods of its own, so until 2026-12 that code could, in the machine's
 name, fetch everything the control plane holds for the machine, replace the machine's
 federation client (which breaks the workspace's sign-in until the seed deposits again),
-read its deploy pin and spend its relay budgets. Central now refuses `dlt-worker` on all
-five procedures once its rollout switches are off, and refuses any procedure that has no
-application in its table.
+read its deploy pin and call the relays directly. A control plane that runs the
+application table refuses `dlt-worker` on all five procedures once its rollout switches are
+off, and refuses any procedure that has no application in its table.
 
 | Where | What these clients may do | Who decides |
 |---|---|---|
 | central's internal API | each its own procedures above, nothing else | the control plane (its application table and the rollout switches `BOX_SECRETS_ACCEPT_WORKER`, `BOX_ACCEPT_WORKER_LEGACY`) |
-| Kubernetes | nothing; no namespaced Role names their Secrets but the component's own and the casdoor seed's, and no pod mounts them but the component's (cluster-wide readers such as Argo CD's controller and system-upgrade's still can) | each chart's RBAC |
+| Kubernetes | nothing; no namespaced Role names their Secrets but the component's own and the casdoor seed's, and no pod mounts them but the component's (cluster-wide readers such as Argo CD's controller and system-upgrade's still can). The same client pairs are also in `casdoor-init-data`, which Casdoor and the gitea, rill and workspace-api seed Jobs mount; none of them runs pipeline code | each chart's RBAC |
 | Lakekeeper | sign in (their client ids are in the audience list like every seeded client's), as `oidc~admin/<application>` with no grant | — |
 | workspace-api's internal port | nothing: no internal RPC | — |
 
 **What the application name protects against, and what not.** It is a boundary against
 foreign code on the machine: a pipeline or dbt project that can read `dlt-oidc` (or
 nothing at all) can't read these Secrets, so it can't call central as these components.
+It can still reach one of them **through the worker's own channel**: the worker reports its
+runs to workspace-api's internal port with `dlt-oidc`, and a failed run makes workspace-api
+send `ReportPipelineFailure` as `fairtier-relay`, with the error text the report carried.
+So pipeline code can still make central send the owner failure emails with text of its
+choosing; the controls there are central's per-workspace alert limits and how it renders
+the message. `Complete` is not reachable that way (workspace-api's public port refuses
+the worker's tokens).
 It is no boundary against the machine's owner, who controls the box's Casdoor and can
 mint a token under any application name. Against the owner, central's controls are the
 tenant binding (a token of this issuer acts for this workspace only), what each handler
@@ -1984,7 +1991,14 @@ own application gets `403` from a central that takes only the worker:
 [box-release/values.yaml](./charts/box-release/values.yaml), `relayOidcSecret: dlt-oidc`
 in [workspace-api/values.yaml](./charts/workspace-api/values.yaml); each works only while
 central is at step 1. After step 3 such a machine gets `403`: it keeps its delivered
-Secrets and its pin, and gets no new values, no new pin, no deposit and no relays. The
+Secrets and its pin, and gets no new values, no new pin, no deposit and no relays.
+**box-release is the exception to "a new commit fixes it":** a new commit reaches a machine
+only through box-release itself, so a machine whose box-release can't sign in (its client
+refused by Casdoor, or `403` from central) can't receive the lever either. It needs the
+break-glass path: patch `box-root` by hand. After step 3 that holds for every machine
+still on `dlt-oidc`, so step 3 waits until `release status` shows every machine on or past
+this commit. Step 2's check is that the latest box-release job logs neither `could not
+mint a box token` nor a `403`. The
 applications and their Secrets stay (harmless while nothing uses them). A machine that has
 stopped taking deploys but keeps credential delivery
 ([turning off managed updates](#turning-off-managed-updates)) stays on `dlt-oidc` until it

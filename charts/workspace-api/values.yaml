@@ -841,8 +841,10 @@ demoPublicBaseURL: "https://demo-data.fairtier.com"
 # (FAIRTIER_RELAY_OIDC_*): the application fairtier-relay, made by the casdoor
 # seed (charts/casdoor/values.yaml), the only one central takes Complete and
 # ReportPipelineFailure from. Not dlt-oidc, the worker's client, which pipeline
-# code can reach: with it, that code could spend this machine's relay budget
-# in its name. The application name is a boundary against foreign code on the
+# code can reach: with it, that code could call both relays in this machine's
+# name. (A failed run the worker reports still makes this API send
+# ReportPipelineFailure, with the report's error text: that path stays open to
+# pipeline code, behind central's alert limits.) The application name is a boundary against foreign code on the
 # machine, never against its owner, who controls Casdoor; against the owner,
 # central's per-workspace relay limits are the control.
 # ARCHITECTURE.md#box-applications-on-centrals-internal-api.
