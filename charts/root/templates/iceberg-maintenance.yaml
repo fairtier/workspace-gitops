@@ -2,7 +2,7 @@
 # (the Lakekeeper task-queue half is
 # enabled centrally by the platform worker). Wave 2 with the rest of the
 # data layer; ordering is soft anyway — the CronJob only needs Lakekeeper
-# and the dlt-oidc Secret at its nightly run time, not at sync time.
+# and its iceberg-maintenance-oidc Secret at its nightly run time, not at sync time.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
