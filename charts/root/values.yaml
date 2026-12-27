@@ -97,6 +97,21 @@ k3sVersion: "v1.36.4+k3s1"
 # headroom.
 orphanSweepMaxDeletes: 0
 
+# true adds a sidecar to Lakekeeper's pod that signs the catalog's temporary R2
+# keys there from the bucket-only pair in `fairtier-storage`, so the warehouse
+# needs no Cloudflare API token (charts/lakekeeper/values-r2-signer.yaml). Only
+# for a workspace on R2: the sidecar refuses any other endpoint, and the new
+# Lakekeeper pod then never starts (the old one keeps serving).
+#
+# Per box, like orphanSweepMaxDeletes: a helm parameter on that box's own
+# `box-root`, never a commit here. Turning it on restarts Lakekeeper once and
+# changes nothing else; a warehouse uses the signer only once its `sts-endpoint`
+# points at it. From then on it must stay, and so must a commit of this tree
+# that knows it: a pin moved to a commit before this switch drops the parameter,
+# the sidecar goes, and the catalog hands out no keys (ARCHITECTURE.md,
+# "R2 credentials").
+r2SignerEnabled: false
+
 # --- Feature gates ------------------------------------------------------------
 # releaseAgentEnabled and boxSecretSyncEnabled below are also per-box opt-outs:
 # box-root writes a false one into its own parameters (templates/root-app.yaml).

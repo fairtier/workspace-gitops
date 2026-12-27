@@ -79,6 +79,13 @@ spec:
         - name: boxSecretSyncEnabled
           value: "false"
         {{- end }}
+        {{- /* Per-box opt-in (values.yaml), carried only once turned on, after the opt-outs,
+        so a box that never set it renders exactly as before and the append in
+        ARCHITECTURE.md ("R2 signer") is already in place. */}}
+        {{- if include "root.switchOn" .Values.r2SignerEnabled }}
+        - name: r2SignerEnabled
+          value: "true"
+        {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

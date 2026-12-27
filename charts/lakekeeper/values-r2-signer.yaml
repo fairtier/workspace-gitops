@@ -1,0 +1,108 @@
+# Laid over values.yaml when charts/root sets `r2SignerEnabled`
+# (charts/root/templates/lakekeeper.yaml). Without it nothing here renders.
+#
+# r2-sts answers Lakekeeper's STS calls with temporary R2 keys it signs itself,
+# from the workspace's own bucket-only key, so the warehouse needs no
+# Cloudflare API token:
+# https://github.com/fairtier/workspace-api/blob/master/docs/r2-temporary-keys.md
+#
+# A sidecar, not a Service: the catalog cannot hand out a key without it, so the
+# two live and die together, and the keys stay on localhost. As an init container
+# with restartPolicy Always it runs before Lakekeeper starts and until after it
+# stops. The pod learns nothing new: the warehouse's credential is the same
+# bucket-only pair once it uses the signer.
+#
+# The sidecar alone changes nothing. A warehouse uses it once its storage profile
+# has `sts-endpoint: http://127.0.0.1:8085/r2-sts` and its credential is that
+# pair (set by whoever manages the warehouse; on a managed workspace the
+# FairTier worker). From then on it must stay: without it, or with a different
+# pair in `fairtier-storage` than in the warehouse, the catalog hands out no keys.
+#
+# It reads the Secret when it starts: after changing `fairtier-storage`, change
+# the warehouse's credential too and restart Lakekeeper.
+#
+# The signer accepts only the session policies of the Lakekeeper versions it
+# knows. Before moving catalog.image.tag in values.yaml, test the new version
+# against it ("Upgrading Lakekeeper" on the page above) and then move this line;
+# tests/r2-signer.sh fails while the two differ.
+# r2-signer-knows-lakekeeper: v0.12.4
+catalog:
+  extraInitContainers:
+    # Helm replaces lists, so this is values.yaml's entry again, unchanged:
+    # the catalog's start gate needs it. tests/r2-signer.sh fails if the two differ.
+    - name: stage-tools
+      image: busybox:1.38-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
+      command: ["/bin/cp", "/bin/busybox", "/tools/busybox"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65534
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: tools
+          mountPath: /tools
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
+    - name: r2-sts
+      # The workspace-api image carries /bin/r2_sts. Not tied to the
+      # workspace-api Deployment's tag: move it only when the signer changes,
+      # because a move restarts Lakekeeper.
+      image: ghcr.io/fairtier/workspace-api:0.105.0
+      command: ["/bin/r2_sts"]
+      restartPolicy: Always
+      # Lakekeeper waits for it. Without this a signer that exits at once, on a
+      # wrong endpoint for example, counts as started, and the rollout replaces a
+      # catalog that works. exec: the kubelet cannot reach the pod's localhost.
+      startupProbe:
+        exec:
+          command: ["/bin/r2_sts", "check"]
+        periodSeconds: 1
+        failureThreshold: 30
+      # extraInitContainers do not inherit catalog.containerSecurityContext.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65534
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      # Single keys, never the whole Secret: it also holds keys the signer must
+      # not see. No R2_STS_KEY_PREFIXES: every warehouse of a workspace is in its
+      # bucket below the root, which is the default.
+      env:
+        - name: R2_STS_S3_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3Endpoint
+        - name: R2_STS_S3_BUCKET
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3Bucket
+        - name: R2_STS_S3_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3AccessKeyId
+        - name: R2_STS_S3_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: fairtier-storage
+              key: s3SecretAccessKey
+      # Measured: 8 MB in use, 13 MB after 300 requests at once.
+      resources:
+        requests:
+          cpu: 5m
+          memory: 16Mi
+        limits:
+          cpu: 200m
+          memory: 32Mi
