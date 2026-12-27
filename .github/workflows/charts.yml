@@ -11,6 +11,10 @@ on:
   pull_request:
   push:
     branches: [master]
+  # Daily as well: charts/dlt/tests/draft-check-image.sh compares a pin here
+  # with a default in workspace-api, which can move without a commit here.
+  schedule:
+    - cron: "23 5 * * *"
 
 permissions:
   contents: read

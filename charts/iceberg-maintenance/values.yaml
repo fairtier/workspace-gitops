@@ -115,7 +115,17 @@ baseDomain: "fairtier.com"
 # (report below; needs workspace-api >= 0.72.0, which an older one answers
 # `unimplemented` and the report waits in the outbox). Maintenance itself is
 # unchanged; 0.13.2 is the rollback (the outbox volume may stay).
-image: ghcr.io/fairtier/iceberg-maintenance:0.14.0
+# 0.15.0 compacts tables with position deletes (DuckDB DELETE/UPDATE/MERGE,
+# dbt's delete+insert and merge models): the rewrite applies the deletes
+# itself, by path, checks the row count against the manifests before it
+# commits, and the swap drops every delete file, dead ones included. A table
+# with compaction.minDeleteFiles delete files is due whatever the small-file
+# gates say. Still skipped (unsupported): deletes the spec and DuckDB would
+# apply differently, equality deletes, v3. The dropped delete files are the
+# evidence scripts/detect_delete_exposure.py reads, so on a box that never ran
+# it, run it before this image arrives. 0.14.0 is the rollback: it skips the
+# compacted tables' new deletes again, and reads tables 0.15.0 wrote.
+image: ghcr.io/fairtier/iceberg-maintenance:0.15.0
 
 # The job's Casdoor client (keys client-id, client-secret), for the catalog
 # and the run report. iceberg-maintenance-oidc is its own: application
@@ -178,6 +188,14 @@ compaction:
   # Compact a table only when it has at least this many small files — below
   # that, the rewrite churn (new snapshot, R2 writes) isn't worth it.
   minInputFiles: 8
+  # Compact a table carrying at least this many delete files whatever
+  # minInputFiles and rewriteMinSmallFraction say (image >= 0.15.0): the
+  # deletes are applied and the delete files dropped. Every reader plans over
+  # every delete file, and DuckDB adds one per data file each DELETE, UPDATE
+  # or MERGE touches, so they only grow. Not 1: the rewrite is whole-table, so
+  # a big table merged daily would be rewritten every night. 0 counts as 1:
+  # there is no off switch, only a high value.
+  minDeleteFiles: 8
   # There is deliberately NO size cap. The rewrite streams the scan through a
   # chunked read->write (maintenance.py), so memory is O(1) in table size (bounded
   # by rewriteChunkBytes) — a cap would only reintroduce the old "skip the big
