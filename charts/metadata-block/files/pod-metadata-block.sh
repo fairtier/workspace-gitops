@@ -30,6 +30,7 @@ PREFIX=FAIRTIER-MD-
 # k3s ships iptables of its own and uses the host's when there is one; so does
 # this. The second is where the k3s container image (k3d) has it.
 K3S_AUX="/var/lib/rancher/k3s/data/current/bin/aux /bin/aux"
+IPV6_PROC=${POD_METADATA_BLOCK_IPV6_PROC:-/proc/net/if_inet6}
 
 log() { echo "pod-metadata-block: $*" >&2; }
 
@@ -147,27 +148,31 @@ check_family() { # fam ipt
 }
 
 run() { # action
-	ipt4=$(tool iptables)
-	ipt6=$(tool ip6tables)
 	status=0
 	if [ "$1" != remove ]; then
 		read_conf || return 1
-		if [ -z "$ipt4" ] && [ -n "$(rules 4)" ]; then
-			log "no iptables on this machine"
-			return 1
-		fi
-		if [ -z "$ipt6" ] && [ -n "$(rules 6)" ]; then
-			log "no ip6tables on this machine"
-			return 1
-		fi
 	fi
 	for fam in 4 6; do
-		if [ "$fam" = 4 ]; then ipt=$ipt4; else ipt=$ipt6; fi
-		[ -n "$ipt" ] || continue
+		if [ "$fam" = 4 ]; then name=iptables; else name=ip6tables; fi
+		ipt=$(tool "$name")
+		if [ "$1" = remove ]; then
+			[ -n "$ipt" ] || continue
+			for c in $(chains "$ipt"); do drop_chain "$ipt" "$c" || status=1; done
+			continue
+		fi
+		# No IPv6 in this kernel (ipv6.disable=1): nothing reaches an IPv6
+		# address, and ip6tables would fail.
+		if [ "$fam" = 6 ] && [ ! -e "$IPV6_PROC" ]; then continue; fi
+		if [ -z "$ipt" ]; then
+			if [ -n "$(rules "$fam")" ]; then
+				log "no $name on this machine"
+				status=1
+			fi
+			continue
+		fi
 		case $1 in
 		apply) apply_family "$fam" "$ipt" || status=1 ;;
 		check) check_family "$fam" "$ipt" || status=1 ;;
-		remove) for c in $(chains "$ipt"); do drop_chain "$ipt" "$c" || status=1; done ;;
 		esac
 	done
 	return $status

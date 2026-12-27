@@ -437,10 +437,15 @@ What it doesn't cover:
 - **A node without systemd** has no unit; after a reboot pods are kept off only once
   the DaemonSet runs, and it logs a warning saying so. A node whose `/usr` can't
   be written (Flatcar, Talos) gets no script: the DaemonSet's pod fails and says so.
-- **After a whole ruleset is flushed** other than by an nftables restart (`nft -f`
-  of a file starting with `flush ruleset`, a firewalld reload), for up to
+- **After a whole ruleset is flushed** other than by an nftables restart
+  (`systemctl reload nftables`, `nft -f` of a file starting with `flush ruleset`,
+  a firewalld reload), for up to
   `intervalSeconds` pods reach the address with neither layer: the flush takes
   the NetworkPolicy rules too.
+- **Everything else the node forwards is covered too**: on a self-hosted machine
+  that also runs Docker, LXD or VMs, or routes for others, those lose the metadata
+  service as well (but DNS on 53). On a node with IPv6 off in the kernel only the
+  IPv4 rules are put in place.
 - **A rule placed before the jump** that accepts in `mangle FORWARD` would skip it
   (nothing on a box adds one); the script checks that the jump is there, not
   where.

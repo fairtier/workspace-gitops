@@ -129,6 +129,24 @@ refuse "script: remove takes IPv6 off" "$(v6)" "FAIRTIER-MD-"
 printf 'destinations=169.254.0.0/16\n' >"$conf"
 if PATH="/nonexistent" /bin/sh "$script" apply 2>"$work/err"; then bad "script: no iptables"; else expect "script: no iptables says so" "$(cat "$work/err")" "no iptables on this machine"; fi
 
+# IPv6 off in the kernel: the IPv4 rules alone, and apply succeeds.
+printf 'destinations=169.254.0.0/16 fd00:ec2::254/128\n' >"$conf"
+node remove
+if POD_METADATA_BLOCK_IPV6_PROC="$work/no-ipv6" node apply; then ok "script: IPv6 off, apply succeeds"; else bad "script: IPv6 off: $(cat "$work/err")"; fi
+expect "script: IPv6 off, IPv4 rules" "$(v4)" "-d 169.254.0.0/16 -p tcp ! --dport 53 -j DROP"
+refuse "script: IPv6 off, no IPv6 rules" "$(v6)" "FAIRTIER-MD-"
+if POD_METADATA_BLOCK_IPV6_PROC="$work/no-ipv6" node check; then ok "script: IPv6 off, check passes"; else bad "script: IPv6 off, check"; fi
+node remove
+
+# No ip6tables: the IPv4 rules still go in, and apply says what's missing.
+# Only the tools the script uses, so that no real ip6tables is found.
+mkdir -p "$work/bin4"
+ln -s "$work/bin/iptables" "$work/bin4/iptables"
+for t in sed cksum cut tr cat grep awk mv touch basename bash; do ln -s "$(command -v "$t")" "$work/bin4/$t"; done
+if PATH="$work/bin4" "$(command -v sh)" "$script" apply 2>"$work/err"; then bad "script: no ip6tables fails"; else expect "script: no ip6tables says so" "$(cat "$work/err")" "no ip6tables on this machine"; fi
+expect "script: no ip6tables, IPv4 rules all the same" "$(v4)" "-d 169.254.0.0/16 -p udp ! --dport 53 -j DROP"
+node remove
+
 if command -v shellcheck >/dev/null; then
   if shellcheck -s sh "$script" && shellcheck -s bash "$chart/files/guard.sh"; then ok "shellcheck"; else bad "shellcheck"; fi
 fi
