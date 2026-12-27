@@ -1354,10 +1354,13 @@ Jobs and never passes through Terraform:
 - [duckflight auth](./charts/duckflight/auth/templates/configmap.yaml) —
   `duckflight-auth-secrets` (`auth-tokens`, the static token workspace-api
   uses, and the Basic login `basic-username`, `basic-password`, `auth-users`).
-  cloud-init still writes it, with values central also keeps, until the
-  provisioning templates stop; the Job adopts them unchanged and `authRotation`
-  replaces them. platform_api still returns the provisioning-day token in
-  `ConnectionDetails`, which nothing renders. [Rotating](#rotating-duckflights-logins)
+  On a machine created since cloud-init stopped writing it (2026-12-27) the
+  hook alone makes it, and no copy exists anywhere else: the platform keeps
+  none. A machine created before has a cloud-init copy, with values the platform
+  knew on provisioning day; the hook adopts them unchanged and `authRotation`
+  replaces them. The platform's cloud-init depends on this hook: a commit
+  without it can't start DuckFlight or workspace-api on a machine created
+  since. [Rotating](#rotating-duckflights-logins)
 - [duckflight agent-token](./charts/duckflight/agent-token/templates/job.yaml) —
   `duckflight-agent-token`, only while `mcpEnabled` is true: the credential of
   agent SQL on the read-only engine. ArgoCD renders the Secret empty and
@@ -2475,9 +2478,10 @@ exercised).
 [auth/](./charts/duckflight/auth/) owns the Secret. Argo CD renders it without data, never
 prunes or deletes it (`Prune=false,Delete=false`), and a wave -1 Sync hook fills what is
 empty: a 64-character hex token, and the Basic login all at once (user `duckflight_user`,
-32 random characters). It never overwrites a value, so a machine whose Secret cloud-init
-wrote keeps it as it is; an incomplete Basic login is left alone with a `WARNING:`. That
-adoption holds because this Application applies on the client side: Argo CD removes only
+32 random characters). That is how every machine created since cloud-init stopped writing
+the Secret (2026-12-27) gets it. It never overwrites a value, so an older machine, whose
+Secret cloud-init wrote, keeps it as it is; an incomplete Basic login is left alone with a
+`WARNING:`. That adoption holds because this Application applies on the client side: Argo CD removes only
 keys an earlier apply of its own set, and it never set these.
 
 `authRotation` in [duckflight/values.yaml](./charts/duckflight/values.yaml) rotates them: on
@@ -2492,16 +2496,21 @@ that only moves it OutOfSync: a change inside a hook alone starts no sync. A mac
 values the hook creates counts as rotated. To rotate again, set a new value (a date) and
 move the pin; empty never rotates.
 
-- **Keep the lever set while cloud-init writes the Secret:** a new machine whose Secret
-  cloud-init wrote counts as not rotated only while `authRotation` is non-empty, so
-  setting it back to empty leaves new machines on centrally known values.
-- **A k3s restart undoes it while cloud-init's manifest is live:** k3s re-applies
-  `fairtier-bootstrap.yaml` at every start until [bootstrap-retire](#cloud-init-drift)
-  has written its `.skip`, and that would put the old values back under an annotation
-  that says rotated. Before moving a channel to a rotation, check
-  `ls /var/lib/rancher/k3s/server/manifests/fairtier-bootstrap.yaml.skip` on the machine.
-  A new machine has this window for the minutes between the duckflight (wave 2) and
-  bootstrap-retire (wave 3) syncs.
+- **Keep the lever set while a machine still holds provisioning-day values:** only a
+  machine created before cloud-init stopped writing it (2026-12-27) has such a Secret, and it counts as not
+  rotated only while `authRotation` is non-empty. Setting the lever back to empty before
+  every such machine has synced a rotation leaves it on the values the platform once
+  knew. A machine created since needs no rotation, lever or not: the hook made its
+  values, and they were never anywhere else.
+- **On an older machine, a k3s restart undoes it while cloud-init's manifest is live:**
+  k3s re-applies `fairtier-bootstrap.yaml` at every start until
+  [bootstrap-retire](#cloud-init-drift) has written its `.skip`, and on a machine created
+  before then that manifest still carries the provisioning-day values, which would
+  go back under an annotation that says rotated. Before moving such a machine's channel
+  to a rotation, check
+  `ls /var/lib/rancher/k3s/server/manifests/fairtier-bootstrap.yaml.skip` on it. A
+  machine created since has no copy in that manifest, so a restart leaves the Secret
+  alone.
 - **The gap:** between the two restarts the Console's SQL fails (workspace-api still holds
   the old token, or DuckFlight does), a minute or two. A running query ends with the
   DuckFlight pod.
