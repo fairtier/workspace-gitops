@@ -4,15 +4,13 @@
 # unit on the node (ARCHITECTURE.md#metadata-block).
 mode: enforce
 
-# The pod network: traffic from these is dropped. k3s's default --cluster-cidr;
-# a cluster with another one has to set it here, or no pod is covered.
-podCIDRs:
-  - 10.42.0.0/16
-
-# Where pods may not go. Link-local holds the metadata service of every cloud
-# that has one at 169.254.169.254 (Hetzner, AWS, GCP, Azure, OpenStack, OVH,
-# DigitalOcean, Oracle); fd00:ec2::254 is AWS's on IPv6 and 100.100.100.200
-# Alibaba's. An IPv6 destination only counts with an IPv6 pod CIDR.
+# Where pods may not go, over TCP and UDP on every port but 53 (on GCP and
+# Oracle the node's resolver is the metadata address, and CoreDNS forwards to
+# it). Link-local holds the metadata service of every cloud that has one at
+# 169.254.169.254 (Hetzner, AWS, GCP, Azure, OpenStack, OVH, DigitalOcean,
+# Oracle); fd00:ec2::254 is AWS's on IPv6 and 100.100.100.200 Alibaba's. Only
+# addresses inside these three are accepted: a wider one would cut every pod
+# off, Argo CD included, and nothing could be fixed from git.
 destinations:
   - 169.254.0.0/16
   - 100.100.100.200/32

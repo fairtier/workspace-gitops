@@ -2,7 +2,7 @@ apiVersion: v2
 name: metadata-block
 description: >-
   Keeps every pod off the machine's metadata address from its first packet: a
-  node-level rule that drops traffic from the pod network to link-local and
+  node-level rule that drops forwarded traffic (what pods send) to link-local and
   metadata addresses, in place at boot before k3s starts a pod and re-applied
   every few seconds by a DaemonSet. The NetworkPolicy in charts/root stays as
   the second layer. ARCHITECTURE.md#metadata-block.

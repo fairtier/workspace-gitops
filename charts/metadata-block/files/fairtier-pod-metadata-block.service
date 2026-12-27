@@ -6,6 +6,8 @@
 Description=Keep pods off the metadata address (workspace-gitops charts/metadata-block)
 # After whatever loads a whole ruleset at boot, so that it can't flush ours.
 After=nftables.service netfilter-persistent.service ufw.service firewalld.service
+# `systemctl restart nftables` flushes the whole ruleset: run again after it.
+PartOf=nftables.service
 Before=k3s.service k3s-agent.service
 
 [Service]

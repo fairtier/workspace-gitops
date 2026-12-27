@@ -385,17 +385,21 @@ and 9 of 12 run pods in
 `fairtier-transform` under the run pods' own policies; half a second later, never.
 A Python program is slow enough to start that it mostly misses the window.
 
-So [metadata-block/](./charts/metadata-block/) drops traffic **from the pod network
-to the metadata addresses** at the node: an iptables chain `FAIRTIER-MD-<n>` in the
-`mangle` table, jumped to from `FORWARD`. It doesn't depend on when or whether
-a NetworkPolicy is applied, and covers every namespace; `mangle` comes before
-`filter`, where the NetworkPolicy rules and their `ACCEPT` are. Values in
+So [metadata-block/](./charts/metadata-block/) drops **forwarded TCP and UDP to the
+metadata addresses** at the node, on every port but 53: an iptables chain
+`FAIRTIER-MD-<n>` in the `mangle` table (and in `ip6tables` for an IPv6 address),
+jumped to from `FORWARD`. On a node, `FORWARD` carries what pods send; the node's
+own traffic and `hostNetwork` pods' go through `OUTPUT`. So it needs no pod CIDR,
+doesn't depend on when or whether a NetworkPolicy is applied, and covers every
+namespace; `mangle` comes before `filter`, where the NetworkPolicy rules and their
+`ACCEPT` are. Port 53 stays open because on some clouds (GCP, Oracle) the node's
+resolver is the metadata address and CoreDNS, a pod, forwards to it; a metadata
+service's HTTP isn't on 53. Values in
 [metadata-block/values.yaml](./charts/metadata-block/values.yaml):
 
 | Value | Default | |
 |---|---|---|
-| `podCIDRs` | `10.42.0.0/16` | k3s's `--cluster-cidr`. Another cluster CIDR has to be set here, or no pod is covered |
-| `destinations` | `169.254.0.0/16`, `100.100.100.200/32`, `fd00:ec2::254/128` | link-local holds every cloud's `169.254.169.254` (Hetzner among them); Alibaba's and AWS's IPv6 address. IPv6 counts only with an IPv6 pod CIDR |
+| `destinations` | `169.254.0.0/16`, `100.100.100.200/32`, `fd00:ec2::254/128` | link-local holds every cloud's `169.254.169.254` (Hetzner among them); Alibaba's and AWS's IPv6 address. The chart refuses anything outside these three: a wider range would cut every pod off, Argo CD included, and then nothing could be fixed from git |
 | `mode` | `enforce` | `remove` takes the rules, the unit and the script off every node |
 
 How the rule gets there and stays:
@@ -410,7 +414,8 @@ How the rule gets there and stays:
   are in place.
 - At boot the unit runs the script **before `k3s.service`** (and after
   `nftables.service`, `netfilter-persistent`, `ufw` and `firewalld`, which load
-  whole rulesets), so the rules are there before k3s starts any pod. Tested in a
+  whole rulesets), so the rules are there before k3s starts any pod. It is
+  `PartOf=nftables.service`, so `systemctl restart nftables` runs it again. Tested in a
   systemd container: the unit came up enabled, and after a restart a stand-in
   `k3s.service` found the rules in place when it started.
 - A changed configuration fills a new chain before the old one goes, so there is
@@ -419,7 +424,7 @@ How the rule gets there and stays:
 What it doesn't cover:
 
 - **The node itself and `hostNetwork` pods** keep reaching the address (their
-  traffic isn't from the pod network): cloud-init needs it. Measured: a
+  traffic goes through `OUTPUT`, not `FORWARD`): cloud-init needs it. Measured: a
   `hostNetwork` pod reaches the stand-in, a pod in any namespace doesn't.
 - **An address the node holds itself** (e.g. a node-local DNS cache on a
   link-local address): that traffic is delivered to the node, not forwarded. The
@@ -430,7 +435,15 @@ What it doesn't cover:
   its pods. Nobody's code runs on a new machine before a member adds a pipeline
   or a transformation, and from then on every reboot has the unit.
 - **A node without systemd** has no unit; after a reboot pods are kept off only once
-  the DaemonSet runs, and it logs a warning saying so.
+  the DaemonSet runs, and it logs a warning saying so. A node whose `/usr` can't
+  be written (Flatcar, Talos) gets no script: the DaemonSet's pod fails and says so.
+- **After a whole ruleset is flushed** other than by an nftables restart (`nft -f`
+  of a file starting with `flush ruleset`, a firewalld reload), for up to
+  `intervalSeconds` pods reach the address with neither layer: the flush takes
+  the NetworkPolicy rules too.
+- **A rule placed before the jump** that accepts in `mangle FORWARD` would skip it
+  (nothing on a box adds one); the script checks that the jump is there, not
+  where.
 
 A connection to a dropped address hangs until the client gives up, where the
 NetworkPolicy refused it at once: `mangle` can only drop (`REJECT` exists only in
@@ -445,9 +458,12 @@ to `169.254.169.254:80` first; the answer is the pod's exit code, nothing else:
 kubectl -n fairtier-system exec dlt-worker-0 -c dlt-worker -- python -m dlt_worker.probes metadata-address --pods 24
 ```
 
-`RESULT: not reachable` (exit 0) with the rule; `RESULT: REACHABLE: k of N`
-(exit 1) without it. `no answer` is what the node's drop looks like, `refused`
-the NetworkPolicy's. On the node: `iptables -t mangle -S | grep FAIRTIER-MD` and
+`RESULT: not reachable` (exit 0) with the rule. Without it the result depends on
+timing: on local k3s 9 of 12 pods got through (`RESULT: REACHABLE: k of N`, exit 1).
+`no answer` is what the node's drop looks like, `refused` the NetworkPolicy's; on a
+machine with no metadata service `no answer` proves nothing. From dlt-worker 0.39.0;
+the run namespace's quota leaves the probe the slot meant for a terminating run
+pod, so run it when no transformation is due. On the node: `iptables -t mangle -S | grep FAIRTIER-MD` and
 `systemctl status fairtier-pod-metadata-block`.
 
 Rolling back: commit `metadataBlock: remove` in [root/values.yaml](./charts/root/values.yaml)

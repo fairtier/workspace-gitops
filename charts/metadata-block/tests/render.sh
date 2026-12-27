@@ -27,17 +27,19 @@ expect "not evicted first" "$out" "priorityClassName: system-node-critical"
 expect "no API token" "$out" "automountServiceAccountToken: false"
 expect "image pinned by digest" "$out" "image: alpine/k8s:1.36.4@sha256:"
 expect "enforce by default" "$out" $'name: MODE\n              value: "enforce"'
-expect "k3s pod network" "$out" "pod_cidrs=10.42.0.0/16"
+refuse "no source match" "$out" "pod_cidrs"
+expect "boot unit runs again after an nftables restart" "$out" "PartOf=nftables.service"
 expect "metadata destinations" "$out" "destinations=169.254.0.0/16 100.100.100.200/32 fd00:ec2::254/128"
 expect "boot unit before k3s" "$out" "Before=k3s.service k3s-agent.service"
 expect "boot unit after firewall loaders" "$out" "After=nftables.service"
 expect "config checksum on the pod" "$out" "checksum/config:"
 expect "remove mode" "$(render --set mode=remove)" $'name: MODE\n              value: "remove"'
 fails "unknown mode" "mode must be enforce or remove" --set mode=audit
-fails "pod CIDR that isn't one" "is not a CIDR" --set 'podCIDRs={10.42.0.0}'
-fails "destination with shell in it" "is not a CIDR" --set 'destinations={$(reboot)/32}'
-fails "no IPv4 destination" "needs an IPv4 pod CIDR and an IPv4 destination" --set 'destinations={fd00:ec2::254/128}'
-fails "empty pod CIDRs" "podCIDRs is empty" --set 'podCIDRs=null'
+for d in '$(reboot)/32' 0.0.0.0/0 10.42.0.0/16 169.254.0.0/8 169.254.0.0 fd00::/8 ::/0 100.100.100.0/24; do
+  fails "destination $d refused" "must lie inside 169.254.0.0/16" --set "destinations={$d}"
+done
+expect "one metadata address" "$(render --set 'destinations={169.254.169.254/32}')" "destinations=169.254.169.254/32"
+fails "empty destinations" "destinations is empty" --set 'destinations=null'
 
 # --- Root Application ----------------------------------------------------------
 rroot() { helm template root "$root" --set targetRevision=abc --set slug=t "$@" 2>&1; }
@@ -87,12 +89,14 @@ node() { PATH="$work/bin:/usr/bin:/bin" sh "$script" "$@" 2>"$work/err"; }
 v4() { cat "$STATE.iptables" 2>/dev/null; }
 v6() { cat "$STATE.ip6tables" 2>/dev/null; }
 
-printf 'pod_cidrs=10.42.0.0/16\ndestinations=169.254.0.0/16 fd00:ec2::254/128\n' >"$conf"
+printf 'destinations=169.254.0.0/16\n' >"$conf"
 if node check; then bad "script: check before apply"; else ok "script: check fails before apply"; fi
 if node apply; then ok "script: apply"; else bad "script: apply: $(cat "$work/err")"; fi
-expect "script: drop from pods to link-local" "$(v4)" "-s 10.42.0.0/16 -d 169.254.0.0/16 -j DROP"
+expect "script: drop TCP to link-local but DNS" "$(v4)" "-d 169.254.0.0/16 -p tcp ! --dport 53 -j DROP"
+expect "script: drop UDP to link-local but DNS" "$(v4)" "-d 169.254.0.0/16 -p udp ! --dport 53 -j DROP"
+refuse "script: no source match" "$(v4)" " -s "
 expect "script: jump from FORWARD" "$(v4)" "mangle A FORWARD -j FAIRTIER-MD-"
-refuse "script: no IPv6 rules without an IPv6 pod CIDR" "$(v6)" "fd00:ec2::254"
+refuse "script: no IPv6 rules without an IPv6 destination" "$(v6)" "FAIRTIER-MD-"
 if node check; then ok "script: check after apply"; else bad "script: check after apply"; fi
 before=$(v4)
 node apply
@@ -104,25 +108,25 @@ if node check; then bad "script: check without the jump"; else ok "script: check
 node apply
 expect "script: apply puts the jump back" "$(v4)" "mangle A FORWARD -j $chain"
 
-printf 'pod_cidrs=10.42.0.0/16 fd00:42::/56\ndestinations=169.254.169.254/32 fd00:ec2::254/128\n' >"$conf"
+printf 'destinations=169.254.169.254/32 fd00:ec2::254/128\n' >"$conf"
 node apply
 refuse "script: a new configuration drops the old chain" "$(v4)" "$chain"
-expect "script: a new configuration fills a new chain" "$(v4)" "-s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP"
-expect "script: IPv6 with an IPv6 pod CIDR" "$(v6)" "-s fd00:42::/56 -d fd00:ec2::254/128 -j DROP"
+expect "script: a new configuration fills a new chain" "$(v4)" "-d 169.254.169.254/32 -p tcp ! --dport 53 -j DROP"
+expect "script: IPv6 destination in ip6tables" "$(v6)" "-d fd00:ec2::254/128 -p tcp ! --dport 53 -j DROP"
 refuse "script: no mixed families" "$(v4)" "fd00"
 if [ "$(grep -c 'A FORWARD' "$STATE.iptables")" = 1 ]; then ok "script: one jump"; else bad "script: jumps: $(grep 'A FORWARD' "$STATE.iptables")"; fi
 
-printf 'pod_cidrs=10.42.0.0/16\ndestinations=$(reboot)\n' >"$conf"
+printf 'destinations=$(reboot)\n' >"$conf"
 if node apply; then bad "script: refuses a bad configuration"; else ok "script: refuses a bad configuration"; fi
 expect "script: says why" "$(cat "$work/err")" "not a CIDR"
-printf 'pod_cidrs=10.42.0.0/16\nrun=reboot\n' >"$conf"
+printf 'destinations=169.254.0.0/16\nrun=reboot\n' >"$conf"
 if node apply; then bad "script: refuses an unknown line"; else ok "script: refuses an unknown line"; fi
 
 node remove
 refuse "script: remove takes IPv4 off" "$(v4)" "FAIRTIER-MD-"
 refuse "script: remove takes IPv6 off" "$(v6)" "FAIRTIER-MD-"
 
-printf 'pod_cidrs=10.42.0.0/16\ndestinations=169.254.0.0/16\n' >"$conf"
+printf 'destinations=169.254.0.0/16\n' >"$conf"
 if PATH="/nonexistent" /bin/sh "$script" apply 2>"$work/err"; then bad "script: no iptables"; else expect "script: no iptables says so" "$(cat "$work/err")" "no iptables on this machine"; fi
 
 if command -v shellcheck >/dev/null; then

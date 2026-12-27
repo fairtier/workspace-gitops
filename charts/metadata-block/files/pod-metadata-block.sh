@@ -7,16 +7,19 @@
 #   pod-metadata-block check    exit 0 only if every rule is in place
 #   pod-metadata-block remove   remove every rule this script installed
 #
-# The rules drop packets from the pod network to the listed destinations in
-# the mangle table's FORWARD chain, so they hold for every pod from its first
-# packet, whatever NetworkPolicy says and whenever it is applied: the packet is
-# dropped before the filter table, where k3s's NetworkPolicy rules (and their
-# ACCEPT) are. Forwarded traffic only: the node itself and hostNetwork pods
-# keep reaching the address, and so does a pod reaching an address the node
-# holds itself (that traffic is not forwarded).
+# The rules drop forwarded TCP and UDP to the listed destinations in the mangle
+# table's FORWARD chain, so they hold for every pod from its first packet,
+# whatever NetworkPolicy says and whenever it is applied: mangle comes before
+# the filter table, where k3s's NetworkPolicy rules (and their ACCEPT) are. On
+# a node, FORWARD carries what containers send; the node's own traffic and
+# hostNetwork pods' go through OUTPUT and keep reaching the address, and so
+# does a pod reaching an address the node holds itself (that is INPUT).
+#
+# Port 53 stays open: on some clouds (GCP, Oracle) the node's resolver is the
+# metadata address, and CoreDNS, a pod, forwards to it. A metadata service's
+# HTTP isn't on 53.
 #
 # Configuration, one key=value per line (no shell is evaluated):
-#   pod_cidrs=10.42.0.0/16
 #   destinations=169.254.0.0/16 fd00:ec2::254/128
 set -u
 
@@ -51,7 +54,6 @@ valid_cidr() {
 	esac
 }
 
-pod_cidrs=
 destinations=
 read_conf() {
 	if [ ! -r "$CONF" ]; then
@@ -60,7 +62,6 @@ read_conf() {
 	fi
 	while IFS= read -r line || [ -n "$line" ]; do
 		case $line in
-		pod_cidrs=*) pod_cidrs=${line#pod_cidrs=} ;;
 		destinations=*) destinations=${line#destinations=} ;;
 		'' | '#'*) ;;
 		*)
@@ -69,14 +70,14 @@ read_conf() {
 			;;
 		esac
 	done <"$CONF"
-	for cidr in $pod_cidrs $destinations; do
+	for cidr in $destinations; do
 		if ! valid_cidr "$cidr"; then
 			log "not a CIDR in $CONF: $cidr"
 			return 1
 		fi
 	done
-	if [ -z "$pod_cidrs" ] || [ -z "$destinations" ]; then
-		log "$CONF needs pod_cidrs and destinations"
+	if [ -z "$destinations" ]; then
+		log "$CONF needs destinations"
 		return 1
 	fi
 }
@@ -98,16 +99,15 @@ chains() {
 
 drop_chain() { # ipt chain
 	while "$1" -w 5 -t mangle -D FORWARD -j "$2" 2>/dev/null; do :; done
-	"$1" -w 5 -t mangle -F "$2" 2>/dev/null
-	"$1" -w 5 -t mangle -X "$2" 2>/dev/null
+	"$1" -w 5 -t mangle -F "$2" && "$1" -w 5 -t mangle -X "$2"
 }
 
-# The rules for a family, one "source destination" per line.
+# The rules for a family, one "protocol destination" per line: each drops
+# that protocol to that destination on every port but 53.
 rules() {
-	for src in $(family "$1" "$pod_cidrs"); do
-		for dst in $(family "$1" "$destinations"); do
-			echo "$src $dst"
-		done
+	for dst in $(family "$1" "$destinations"); do
+		echo "tcp $dst"
+		echo "udp $dst"
 	done
 }
 
@@ -123,16 +123,16 @@ apply_family() { # fam ipt
 	fi
 	chain=$(chain_for "$want")
 	"$2" -w 5 -t mangle -S "$chain" >/dev/null 2>&1 || "$2" -w 5 -t mangle -N "$chain" || return 1
-	echo "$want" | while read -r src dst; do
-		"$2" -w 5 -t mangle -C "$chain" -s "$src" -d "$dst" -j DROP 2>/dev/null ||
-			"$2" -w 5 -t mangle -A "$chain" -s "$src" -d "$dst" -j DROP || exit 1
+	echo "$want" | while read -r proto dst; do
+		"$2" -w 5 -t mangle -C "$chain" -d "$dst" -p "$proto" ! --dport 53 -j DROP 2>/dev/null ||
+			"$2" -w 5 -t mangle -A "$chain" -d "$dst" -p "$proto" ! --dport 53 -j DROP || exit 1
 	done || return 1
 	if ! "$2" -w 5 -t mangle -C FORWARD -j "$chain" 2>/dev/null; then
 		"$2" -w 5 -t mangle -I FORWARD 1 -j "$chain" || return 1
 		log "IPv$1: pods may not reach $(family "$1" "$destinations" | tr '\n' ' ')(chain $chain)"
 	fi
 	for c in $(chains "$2"); do
-		[ "$c" = "$chain" ] || drop_chain "$2" "$c"
+		[ "$c" = "$chain" ] || drop_chain "$2" "$c" || return 1
 	done
 }
 
@@ -141,8 +141,8 @@ check_family() { # fam ipt
 	[ -n "$want" ] || return 0
 	chain=$(chain_for "$want")
 	"$2" -w 5 -t mangle -C FORWARD -j "$chain" 2>/dev/null || return 1
-	echo "$want" | while read -r src dst; do
-		"$2" -w 5 -t mangle -C "$chain" -s "$src" -d "$dst" -j DROP 2>/dev/null || exit 1
+	echo "$want" | while read -r proto dst; do
+		"$2" -w 5 -t mangle -C "$chain" -d "$dst" -p "$proto" ! --dport 53 -j DROP 2>/dev/null || exit 1
 	done
 }
 
@@ -152,7 +152,7 @@ run() { # action
 	status=0
 	if [ "$1" != remove ]; then
 		read_conf || return 1
-		if [ -z "$ipt4" ] && [ -n "$(family 4 "$pod_cidrs")" ]; then
+		if [ -z "$ipt4" ] && [ -n "$(rules 4)" ]; then
 			log "no iptables on this machine"
 			return 1
 		fi
@@ -167,7 +167,7 @@ run() { # action
 		case $1 in
 		apply) apply_family "$fam" "$ipt" || status=1 ;;
 		check) check_family "$fam" "$ipt" || status=1 ;;
-		remove) for c in $(chains "$ipt"); do drop_chain "$ipt" "$c"; done ;;
+		remove) for c in $(chains "$ipt"); do drop_chain "$ipt" "$c" || status=1; done ;;
 		esac
 	done
 	return $status

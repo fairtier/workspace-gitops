@@ -1,19 +1,16 @@
 {{- if not (has .Values.mode (list "enforce" "remove")) }}
 {{- fail (printf "metadata-block: mode must be enforce or remove, not %q" (toString .Values.mode)) }}
 {{- end }}
-{{- if not .Values.podCIDRs }}{{ fail "metadata-block: podCIDRs is empty" }}{{ end }}
 {{- if not .Values.destinations }}{{ fail "metadata-block: destinations is empty" }}{{ end }}
-{{- range $name, $list := dict "podCIDRs" .Values.podCIDRs "destinations" .Values.destinations }}
-{{- range $list }}
-{{- if not (regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$|^[0-9a-fA-F:]*:[0-9a-fA-F:]*/[0-9]{1,3}$" (toString .)) }}
-{{- fail (printf "metadata-block: %s: %q is not a CIDR (address/prefix)" $name (toString .)) }}
+{{- range .Values.destinations }}
+{{- $d := toString . }}
+{{- $ok := or
+      (regexMatch "^169\\.254\\.([0-9]{1,3}\\.){1}[0-9]{1,3}/(1[6-9]|2[0-9]|3[0-2])$" $d)
+      (eq $d "100.100.100.200/32")
+      (regexMatch "^fd00:ec2:[0-9a-fA-F:]*/(3[2-9]|[4-9][0-9]|1[01][0-9]|12[0-8])$" $d) }}
+{{- if not $ok }}
+{{- fail (printf "metadata-block: destination %q must lie inside 169.254.0.0/16, be 100.100.100.200/32 or lie inside fd00:ec2::/32" $d) }}
 {{- end }}
-{{- end }}
-{{- end }}
-{{- $v4 := 0 }}{{ range .Values.podCIDRs }}{{ if not (contains ":" .) }}{{ $v4 = add1 $v4 }}{{ end }}{{ end }}
-{{- $d4 := 0 }}{{ range .Values.destinations }}{{ if not (contains ":" .) }}{{ $d4 = add1 $d4 }}{{ end }}{{ end }}
-{{- if or (eq $v4 0) (eq $d4 0) }}
-{{- fail "metadata-block: needs an IPv4 pod CIDR and an IPv4 destination" }}
 {{- end }}
 # What the DaemonSet installs on the node: the script, its configuration and
 # the systemd unit that runs it at boot (files/).
@@ -32,5 +29,4 @@ data:
   fairtier-pod-metadata-block.service: |
 {{ .Files.Get "files/fairtier-pod-metadata-block.service" | indent 4 }}
   pod-metadata-block.conf: |
-    pod_cidrs={{ join " " .Values.podCIDRs }}
     destinations={{ join " " .Values.destinations }}

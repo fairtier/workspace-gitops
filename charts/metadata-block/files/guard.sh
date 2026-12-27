@@ -38,9 +38,8 @@ remove() {
 	if has_systemd; then
 		host systemctl disable "$UNIT" >/dev/null 2>&1
 	fi
-	if host test -x "$SCRIPT"; then
-		host "$SCRIPT" remove || { log "removing the rules failed"; return 1; }
-	fi
+	# The chart's copy, not the node's: the node's may be gone already.
+	host sh -s remove <"$SRC/pod-metadata-block.sh" || { log "removing the rules failed"; return 1; }
 	host rm -f "$UNIT_FILE" "$SCRIPT" "$CONF" || return 1
 	host rmdir /etc/fairtier 2>/dev/null
 	if has_systemd; then
