@@ -577,7 +577,19 @@ baseDomain: "fairtier.com"
 # to 0.93.0 is that one down migration (it drops only max_attempts), then
 # the image. Moves with dlt-worker 0.42.0 and console 0.47.0; either may stay
 # on its older tag.
-image: ghcr.io/fairtier/workspace-api:0.94.0
+# 0.95.0: when the stuck sweep ends a workflow cancel the worker never
+# heeded, the running step's own pipeline or transformation run is no longer
+# ended: it stays running (still the pipeline's active run, so a Run now
+# queues no second load) with cancel_requested_at; a final report still
+# records its outcome, and if none comes its own stuck sweep ends it
+# cancelled, unannounced, instead of failed and announced. The stuck sweep
+# times a running step by the step run's max_attempts snapshot. No proto
+# change. Migration 000033 (schemaVersion 33): rollback to 0.94.0 is that one
+# down migration (it drops only the two cancel_requested_at columns; a run
+# still carrying one is then failed and announced if it never reports), then
+# the image. Moves with dlt-worker 0.43.0 (its orphan claims honour the
+# request) and console 0.48.0; either may stay on its older tag.
+image: ghcr.io/fairtier/workspace-api:0.95.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it
@@ -590,7 +602,7 @@ image: ghcr.io/fairtier/workspace-api:0.94.0
 # compare it with your workspace-api's HealthService/Check schema_version.
 # Nothing in the chart reads it. Move it with `image`: tests/schema-version.sh
 # checks it against the migrations of the tag `image` names.
-schemaVersion: 32
+schemaVersion: 33
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
