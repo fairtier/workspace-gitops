@@ -22,7 +22,7 @@ schedule: "*/15 * * * *"
 # no other's. Not dlt-oidc, the worker's client, which pipeline code can reach;
 # with it, everything this channel delivers was in pipeline code's reach too.
 # No other pod mounts this Secret, and no namespaced Role but this chart's and
-# the casdoor seed's names it. ARCHITECTURE.md#box-secrets-identity.
+# the casdoor seed's names it. ARCHITECTURE.md#box-applications-on-centrals-internal-api.
 #
 # dlt-oidc here is the rollback, and it works only while central still lets
 # the worker's application fetch (BOX_SECRETS_ACCEPT_WORKER).

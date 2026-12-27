@@ -105,4 +105,12 @@ expect "shutdown: grace is a value" "$(render --set terminationGracePeriodSecond
 fails "shutdown: grace below the API's budget" "terminationGracePeriodSeconds must be at least 44" --set terminationGracePeriodSeconds=43
 expect "shutdown: 44s is enough" "$(render --set terminationGracePeriodSeconds=44 --show-only templates/deployment.yaml)" "terminationGracePeriodSeconds: 44"
 
+# The relays' identity: the client of the application fairtier-relay, not the
+# worker's dlt-oidc (ARCHITECTURE.md#box-applications-on-centrals-internal-api).
+deploy=$(render --show-only templates/deployment.yaml)
+expect "relay: client id from its own Secret" "$deploy" $'name: FAIRTIER_RELAY_OIDC_CLIENT_ID\n              valueFrom:\n                secretKeyRef:\n                  name: "fairtier-relay-oidc"\n                  key: client-id\n                  optional: true'
+expect "relay: client secret from its own Secret" "$deploy" $'name: FAIRTIER_RELAY_OIDC_CLIENT_SECRET\n              valueFrom:\n                secretKeyRef:\n                  name: "fairtier-relay-oidc"\n                  key: client-secret\n                  optional: true'
+refuse "relay: nothing names the worker's client" "$deploy" "dlt-oidc"
+expect "relay: the rollback lever is honoured" "$(render --set relayOidcSecret=dlt-oidc --show-only templates/deployment.yaml)" $'name: "dlt-oidc"\n                  key: client-secret'
+
 exit $failed

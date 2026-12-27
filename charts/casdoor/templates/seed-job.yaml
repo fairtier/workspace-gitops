@@ -101,6 +101,9 @@ spec:
                     dlt-oidc) lever=$DLT_OIDC_ROTATION ;;
                     duckflight-iceberg-secrets) lever=$DUCKFLIGHT_ICEBERG_ROTATION ;;
                     box-secrets-oidc) lever=$BOX_SECRETS_OIDC_ROTATION ;;
+                    federation-deposit-oidc) lever=$FEDERATION_DEPOSIT_OIDC_ROTATION ;;
+                    box-release-oidc) lever=$BOX_RELEASE_OIDC_ROTATION ;;
+                    fairtier-relay-oidc) lever=$FAIRTIER_RELAY_OIDC_ROTATION ;;
                     *) lever="" ;;
                   esac
                   if [ -n "$lever" ]; then
@@ -415,17 +418,23 @@ spec:
               FED_ID=$(kubectl get secret fairtier-central-oidc -o jsonpath='{.data.client-id}' | base64 -d)
               FED_SECRET=$(kubectl get secret fairtier-central-oidc -o jsonpath='{.data.client-secret}' | base64 -d)
 
-              if ! kubectl get secret dlt-oidc >/dev/null 2>&1; then
-                echo "WARNING: dlt-oidc absent — federation client not deposited; the next sync retries"
+              # Signed in as the application federation-deposit (Secret
+              # federation-deposit-oidc, made in step 1), the only one central
+              # takes DepositFederationClient from. Not dlt-oidc, which
+              # pipeline code can reach: with it, that code could replace this
+              # machine's federation client and break its sign-in.
+              # ARCHITECTURE.md#box-applications-on-centrals-internal-api.
+              if ! kubectl get secret federation-deposit-oidc >/dev/null 2>&1; then
+                echo "WARNING: federation-deposit-oidc absent — federation client not deposited; the next sync retries"
               else
-                OIDC_ID=$(kubectl get secret dlt-oidc -o jsonpath='{.data.client-id}' | base64 -d)
-                OIDC_SECRET=$(kubectl get secret dlt-oidc -o jsonpath='{.data.client-secret}' | base64 -d)
+                OIDC_ID=$(kubectl get secret federation-deposit-oidc -o jsonpath='{.data.client-id}' | base64 -d)
+                OIDC_SECRET=$(kubectl get secret federation-deposit-oidc -o jsonpath='{.data.client-secret}' | base64 -d)
                 # In-cluster Service, NOT the box's own public hostname. The
                 # token still carries the public issuer — Casdoor stamps `iss`
                 # from its configured `origin` (see the configmap), not from
                 # the request host — which is what central binds the tenant
                 # from. Verified on a box: an in-cluster token comes back with
-                # iss=https://auth.customer-<slug>.<domain>, sub=admin/dlt-worker.
+                # iss=https://auth.customer-<slug>.<domain>, sub=admin/<application>.
                 #
                 # Going out through the public name means depending on the box
                 # reaching itself, and on a box that is broken in a way that
@@ -473,9 +482,10 @@ spec:
               # --- 9. rotate a client secret when asked -----------------
               # One lever per Secret in values.yaml: dltOidcRotation (dlt-oidc,
               # application dlt-worker), duckflightIcebergRotation
-              # (duckflight-iceberg-secrets, application duckflight) and
-              # boxSecretsOidcRotation (box-secrets-oidc, application
-              # box-secrets). When the
+              # (duckflight-iceberg-secrets, application duckflight), and one
+              # for each client of central's internal API:
+              # boxSecretsOidcRotation, federationDepositOidcRotation,
+              # boxReleaseOidcRotation and fairtierRelayOidcRotation. When the
               # lever differs from the Secret's annotation fairtier.com/rotation,
               # the application gets a new client secret and the long-running
               # holders restart (CronJobs read it at each start). Read from the
@@ -622,7 +632,36 @@ spec:
               # Only the box-secrets jobs use it, and they read it at each
               # start: nothing to restart.
               rotate_when_asked box-secrets-oidc box-secrets "$BOX_SECRETS_OIDC_ROTATION" || rot_failed=1
+              # Step 8 above and the box-release agent read theirs at each
+              # start: nothing to restart.
+              rotate_when_asked federation-deposit-oidc federation-deposit "$FEDERATION_DEPOSIT_OIDC_ROTATION" || rot_failed=1
+              rotate_when_asked box-release-oidc box-release "$BOX_RELEASE_OIDC_ROTATION" || rot_failed=1
+              # workspace-api reads FAIRTIER_RELAY_* from env at startup.
+              rotate_when_asked fairtier-relay-oidc fairtier-relay "$FAIRTIER_RELAY_OIDC_ROTATION" \
+                deployment/workspace-api || rot_failed=1
               [ -z "$rot_failed" ] || exit 1
+
+              # --- 10. workspace-api takes up its relay client -----------
+              # workspace-api reads FAIRTIER_RELAY_* from fairtier-relay-oidc
+              # into env at startup, and the reference is optional, so a pod
+              # that started before step 1 made the Secret runs without relays
+              # until it restarts. Restarted once per Secret, which is marked
+              # only after the restart, so that a run that stops in between
+              # restarts on the next sync. A rotation (step 9) restarts it on
+              # its own.
+              if kubectl get secret fairtier-relay-oidc >/dev/null 2>&1 &&
+                  [ "$(kubectl get secret fairtier-relay-oidc \
+                    -o jsonpath='{.metadata.annotations.fairtier\.com/holders-restarted}')" != "true" ]; then
+                if out=$(kubectl get deployment workspace-api 2>&1 >/dev/null); then
+                  kubectl rollout restart deployment workspace-api >/dev/null ||
+                    { echo "FATAL: could not restart workspace-api for fairtier-relay-oidc" >&2; exit 1; }
+                  echo "deployment/workspace-api restarted for fairtier-relay-oidc"
+                elif ! echo "$out" | grep -qi notfound; then
+                  echo "FATAL: could not look up deployment/workspace-api: $out" >&2
+                  exit 1
+                fi
+                kubectl annotate --overwrite secret fairtier-relay-oidc "fairtier.com/holders-restarted=true" >/dev/null
+              fi
 
               echo "seed complete (audiences: $audiences)"
           env:
@@ -632,6 +671,12 @@ spec:
               value: {{ .Values.duckflightIcebergRotation | quote }}
             - name: BOX_SECRETS_OIDC_ROTATION
               value: {{ .Values.boxSecretsOidcRotation | quote }}
+            - name: FEDERATION_DEPOSIT_OIDC_ROTATION
+              value: {{ .Values.federationDepositOidcRotation | quote }}
+            - name: BOX_RELEASE_OIDC_ROTATION
+              value: {{ .Values.boxReleaseOidcRotation | quote }}
+            - name: FAIRTIER_RELAY_OIDC_ROTATION
+              value: {{ .Values.fairtierRelayOidcRotation | quote }}
             - name: CUSTOMER_NAME
               valueFrom:
                 configMapKeyRef:

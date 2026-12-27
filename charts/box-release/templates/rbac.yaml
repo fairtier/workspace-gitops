@@ -27,8 +27,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 rules:
-  # Read the box's OIDC client to mint the token it asks with. Nothing else in
-  # this namespace, and no write of any kind.
+  # Read this chart's own OIDC client (oidcSecret) to mint the token it asks
+  # with. Nothing else in this namespace, and no write of any kind.
   - apiGroups: [""]
     resources: ["secrets"]
     resourceNames: [{{ .Values.oidcSecret | quote }}]

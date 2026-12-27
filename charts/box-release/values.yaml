@@ -22,11 +22,20 @@ releaseBranch: master
 # report it when it asks. Same namespace as the agent.
 workspaceApiURL: http://workspace-api:8080
 
-# The Casdoor client this box authenticates to the control plane with. Reused
-# from the dlt-worker rather than minting another: the tenant is bound from
-# the token's ISSUER host, not from the application name, so which app signs
-# it is not a security boundary — and seeding a new one has its own hazards.
-oidcSecret: dlt-oidc
+# The Casdoor client this box authenticates to the control plane with: the
+# application box-release, made by the casdoor seed (charts/casdoor/values.yaml).
+# The control plane binds the tenant from the token's ISSUER host and the
+# caller from its application: GetBoxRevision takes the box-release
+# application's tokens and no other's. Not dlt-oidc, the worker's client,
+# which pipeline code can reach. The application name is a boundary against
+# foreign code on this machine (only this chart's Role and the casdoor seed's
+# name the Secret), never against the machine's owner, who controls Casdoor
+# and can mint a token for any application.
+# ARCHITECTURE.md#box-applications-on-centrals-internal-api.
+#
+# dlt-oidc here is the rollback, and it works only while the control plane
+# still lets the worker's application in (BOX_ACCEPT_WORKER_LEGACY).
+oidcSecret: box-release-oidc
 
 # The Application this agent may write, and the only one. Named here rather
 # than assumed, because the RBAC is generated from it: a Role scoped to
