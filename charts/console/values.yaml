@@ -235,7 +235,14 @@ baseDomain: "fairtier.com"
 # Read only; an API without the trail answers Unimplemented and the page says
 # so, the sections hide. Stubs still pinned to workspace-api 0.88.0. No new
 # FT_* configuration. 0.43.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.44.0"
+# 0.45.0: commits on the Activity page, in a pipeline's version history and in
+# the dbt and Rill file history link to the workspace's Gitea when the
+# bootstrap document advertises gitea_web_url and gitea_owner (workspace-api
+# 0.90.0); otherwise the sha, as before. The clock buttons hide on an API
+# without the trail; impossible custom dates are dropped; a resource's
+# section drops events of another resource under its slug. No new FT_*
+# configuration. 0.44.0 is the rollback.
+image: "ghcr.io/fairtier/console:0.45.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a

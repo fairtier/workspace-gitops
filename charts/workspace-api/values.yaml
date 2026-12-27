@@ -540,7 +540,12 @@ baseDomain: "fairtier.com"
 # (charts/iceberg-maintenance `oidcSecret`). No proto change, no migration:
 # rollback to 0.88.0 is the image alone (with mcpEnabled off it then refuses
 # every token again; the tokens stay and work again on the way back up).
-image: ghcr.io/fairtier/workspace-api:0.89.0
+# 0.90.0: the bootstrap document advertises gitea_web_url (default
+# https://git.<customer domain>, the gitea chart's ingress; override
+# WORKSPACE_GITEA_WEB_URL, never giteaURL's dial address) and gitea_owner,
+# for the console's commit links (0.45.0). Additive JSON, no proto change, no
+# migration: rollback to 0.89.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.90.0
 
 # Seconds Kubernetes waits after SIGTERM before it kills the API. Its
 # shutdown (servers, sweeps, alert drain, telemetry) takes up to 34s; keep at
