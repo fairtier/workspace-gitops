@@ -88,6 +88,7 @@ refuse "mcp: no agent limit without MCP" "$(render --show-only templates/deploym
 # default 30s (templates/deployment.yaml).
 expect "shutdown: 45s grace" "$(render --show-only templates/deployment.yaml)" $'      terminationGracePeriodSeconds: 45\n'
 expect "shutdown: grace is a value" "$(render --set terminationGracePeriodSeconds=60 --show-only templates/deployment.yaml)" "terminationGracePeriodSeconds: 60"
-fails "shutdown: grace below the API's budget" "terminationGracePeriodSeconds must be at least 44" --set terminationGracePeriodSeconds=30
+fails "shutdown: grace below the API's budget" "terminationGracePeriodSeconds must be at least 44" --set terminationGracePeriodSeconds=43
+expect "shutdown: 44s is enough" "$(render --set terminationGracePeriodSeconds=44 --show-only templates/deployment.yaml)" "terminationGracePeriodSeconds: 44"
 
 exit $failed

@@ -494,7 +494,7 @@ baseDomain: "fairtier.com"
 # alerts twice. The pipeline stuck-run sweep now announces the runs it fails.
 # Alerts are sent from a bounded queue off the request path (a hanging
 # receiver no longer holds the worker's config poll), drained on shutdown
-# (the drain's budget outgrew the default 30s grace; 0.84.0's note).
+# (the shutdown's budget outgrew the default 30s grace; 0.84.0's note).
 # Needs no value here. Migration 000029
 # (failure_announced_at on pipeline_runs and transformation_runs, existing
 # failed rows marked announced): rollback to 0.81.0 is that one down
