@@ -480,7 +480,15 @@ baseDomain: "fairtier.com"
 # without connecting). No migration: rollback to 0.79.0 is the image alone
 # (a pipeline saved in the new form then fails until re-saved with a
 # connection_string).
-image: ghcr.io/fairtier/workspace-api:0.80.0
+# 0.81.0: the failure webhook (alertwebhook.v1.AlertWebhookService): an
+# administrator sets one public http(s) address in the Console, and failed
+# pipeline, transformation and workflow runs are POSTed to it as
+# Slack-compatible JSON from this box, beside (not instead of) the alert
+# relay's email. Needs no value here and is off until an address is set.
+# Migration 000028 (alert_webhooks): rollback to 0.80.0 is that one down
+# migration, then the image (README "Rolling back across a migration"); on
+# to 0.79.0 with 0.80.0's caveat above.
+image: ghcr.io/fairtier/workspace-api:0.81.0
 # kubectl + base64 for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 
@@ -617,7 +625,8 @@ assistRelay: true
 # preference and the sender identity live centrally, so the box pushes the
 # event over the same dlt-oidc identity the assist relay uses and central
 # sends the email. False is the rollback lever — the bell keeps working,
-# nothing else changes.
+# nothing else changes. The failure webhook (0.81.0, set in the Console) is
+# independent of this: it runs whether this is true or false.
 alertRelay: true
 
 # The MCP endpoint: a person's OWN agent (Claude Code, Cursor, any MCP client)
