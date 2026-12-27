@@ -191,7 +191,14 @@ baseDomain: "fairtier.com"
 # replace, remove: administrators only; any member sees whether one is set,
 # the address shown as its origin). Stubs pinned to workspace-api 0.81.0; an
 # older API hides the card. No new FT_* configuration. 0.36.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.37.0"
+# 0.38.0: the guided PostgreSQL form writes host, port, database, username and
+# sslmode into source_config and only the password as the credential (needs
+# workspace-api >= 0.80.0 and dlt-worker >= 0.37.0); a changed connection asks
+# for the password again. A pipeline with a whole connection_string credential
+# keeps it, and converts to fields only when asked. Stubs pinned to
+# workspace-api 0.82.0. No new FT_* configuration. 0.37.0 is the rollback (it
+# opens a split pipeline in the JSON editor).
+image: "ghcr.io/fairtier/console:0.38.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
