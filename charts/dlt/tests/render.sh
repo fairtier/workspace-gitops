@@ -125,7 +125,9 @@ refuse "db role: its account can't read the Gitea admin's login" "$wdb_rbac" "gi
 refuse "db role: seed account no longer reads its Secret" "$(helm template t "$chart" -n fairtier-system --show-only templates/seed-rbac.yaml 2>&1 | grep -v '^ *#')" "dlt-worker-db"
 # The seed Jobs read no OIDC client: the deposits that needed dlt-oidc are
 # retired, and the seed account holds the Gitea admin's login.
-refuse "seed account: no read on the worker's client" "$(helm template t "$chart" -n fairtier-system --show-only templates/seed-rbac.yaml 2>&1 | grep -v '^ *#')" "dlt-oidc"
+seed_rbac=$(helm template t "$chart" -n fairtier-system --show-only templates/seed-rbac.yaml 2>&1 | grep -v '^ *#')
+expect "seed account: its reads render" "$seed_rbac" 'resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git", "dlt-age"]'
+refuse "seed account: no read on the worker's client" "$seed_rbac" "dlt-oidc"
 expect "db role: run tables only" "$out" "GRANT SELECT, INSERT, UPDATE ON public.%I TO dlt_worker"
 expect "db role: grants in the API database" "$out" "db=workspace_api"
 fails "db role: needs the local plane" "needs workspacePlaneLocal" --set workspacePlaneLocal=false
