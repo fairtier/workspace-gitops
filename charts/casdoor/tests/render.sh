@@ -32,7 +32,6 @@ expect "role: hook changes reach the box" "$(render --show-only templates/seed-r
 
 out=$(render --set database.user=postgres)
 refuse "rollback: no role hook" "$out" "name: casdoor-db-role"
-refuse "rollback: no role hook account" "$out" "kind: ServiceAccount"$'\n'"metadata:"$'\n'"  name: casdoor-db-role"
 rdeploy=$(render --set database.user=postgres --show-only templates/deployment.yaml)
 expect "rollback: the superuser signs in" "$rdeploy" 'value: "user=postgres password=$(CASDOOR_DB_PASSWORD) host='
 expect "rollback: with the box's superuser password" "$rdeploy" $'name: postgres-credentials\n                  key: postgres-password'
@@ -97,18 +96,19 @@ refuse "deposit: not with the worker's client" "$seed" "kubectl get secret dlt-o
 # exact rules, and what is bound to which. A rule added, widened or moved to
 # another account fails here.
 rules() { render --show-only "$1" | yq -o=json -I=0 "select(.kind == \"Role\" and .metadata.name == \"$2\") | .rules"; }
-binding() { render --show-only "$1" | yq "select(.kind == \"RoleBinding\" and .metadata.name == \"$2\") | .roleRef.name + \" \" + .subjects[0].name"; }
+binding() { render --show-only "$1" | yq -o=json -I=0 "select(.kind == \"RoleBinding\" and .metadata.name == \"$2\") | [.roleRef.name, .subjects]" | grep -v "^\[\]$"; }
 same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: $2"; fi; }
 same "rbac: audience-sync rules" "$(rules templates/audience-sync-rbac.yaml casdoor-audience-sync)" \
   '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["web-oidc"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"resourceNames":["lakekeeper-audiences"],"verbs":["get","patch"]},{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["lakekeeper"],"verbs":["get","patch"]}]'
-same "rbac: audience-sync bound to its account" "$(binding templates/audience-sync-rbac.yaml casdoor-audience-sync)" "casdoor-audience-sync casdoor-audience-sync"
+same "rbac: audience-sync bound to its account" "$(binding templates/audience-sync-rbac.yaml casdoor-audience-sync)" '["casdoor-audience-sync",[{"kind":"ServiceAccount","name":"casdoor-audience-sync"}]]'
 same "rbac: db-role rules" "$(rules templates/db-role-rbac.yaml casdoor-db-role)" \
   '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["casdoor-db"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"verbs":["create"]}]'
-same "rbac: db-role bound to its account" "$(binding templates/db-role-rbac.yaml casdoor-db-role)" "casdoor-db-role casdoor-db-role"
+same "rbac: db-role bound to its account" "$(binding templates/db-role-rbac.yaml casdoor-db-role)" '["casdoor-db-role",[{"kind":"ServiceAccount","name":"casdoor-db-role"}]]'
 cron=$(render --show-only templates/audience-sync-cronjob.yaml)
 expect "rbac: audience-sync runs as its own account" "$cron" "serviceAccountName: casdoor-audience-sync"
 refuse "rbac: audience-sync not as the seed" "$cron" "serviceAccountName: casdoor-seed"
 refuse "rbac: audience-sync mounts no Secret" "$cron" "secretName:"
+refuse "rbac: audience-sync has no Secret in its environment" "$cron" "secretKeyRef:"
 expect "rbac: audience-sync skips while its Secret is absent" "$cron" "lakekeeper-audiences absent"
 refuse "rbac: db-role hook not as the seed" "$(render --show-only templates/db-role.yaml)" "serviceAccountName: casdoor-seed"
 # Only the seed itself runs as casdoor-seed, and its Role no longer names
@@ -116,13 +116,25 @@ refuse "rbac: db-role hook not as the seed" "$(render --show-only templates/db-r
 same "rbac: who runs as which account" "$(render | yq -N 'select(.kind == "Job" or .kind == "CronJob" or .kind == "Deployment") | .metadata.name + "=" + ((.spec.template.spec.serviceAccountName // .spec.jobTemplate.spec.template.spec.serviceAccountName) // "default")' | LC_ALL=C sort | paste -sd' ')" \
   "casdoor-audience-sync=casdoor-audience-sync casdoor-db-role=casdoor-db-role casdoor-record-guard=default casdoor-seed=casdoor-seed casdoor=default"
 srules=$(rules templates/seed-rbac.yaml casdoor-seed)
-if echo "$srules" | jq -e 'map(.resourceNames // []) | flatten | index("casdoor-db")' >/dev/null; then bad "rbac: seed still names casdoor-db"; else ok "rbac: seed does not name casdoor-db"; fi
-# No account in the chart may get, list or watch Secrets without names.
-wide=$(render | yq -o=json -I=0 'select(.kind == "Role") | .rules[] | select((.resources | contains(["secrets"])) and (.resourceNames == null) and ((.verbs - ["create"]) | length > 0))')
+if [ -z "$srules" ]; then bad "rbac: no seed Role rendered"
+elif echo "$srules" | jq -e 'map(.resourceNames // []) | flatten | index("casdoor-db")' >/dev/null; then bad "rbac: seed still names casdoor-db"
+else ok "rbac: seed does not name casdoor-db"; fi
+# Every Role of the chart, as JSON lines: a parse failure must not pass the
+# checks below by printing nothing.
+roles=$(helm template casdoor "$chart" -n fairtier-system --set slug=t 2>/dev/null | yq -o=json -I=0 'select(.kind == "Role")')
+[ "$(printf '%s\n' "$roles" | grep -c .)" -eq 3 ] && ok "rbac: three Roles" || bad "rbac: Roles are $roles"
+# A rule touches Secrets if it names them or "*" (any API group's "*" too),
+# and holds a verb if it names it or "*". Empty resourceNames means every name.
+touches='((.resources | contains(["secrets"])) or (.resources | contains(["*"])))'
+# No account in the chart may get, list, watch, patch, update or delete
+# Secrets without names.
+wide=$(printf '%s\n' "$roles" | yq -p=json -o=json -I=0 ".rules[] | select($touches and ((.resourceNames // []) | length == 0) and ((.verbs - [\"create\"]) | length > 0))")
 same "rbac: no unnamed Secret read or write" "$wide" ""
 # create (which cannot be named) only for the seed and the database role Job.
-same "rbac: who may create Secrets" "$(render | yq -N 'select(.kind == "Role") | select(.rules | any_c((.resources | contains(["secrets"])) and (.verbs | contains(["create"])))) | .metadata.name' | LC_ALL=C sort -u | paste -sd' ')" \
+same "rbac: who may create Secrets" "$(printf '%s\n' "$roles" | yq -p=json -N "select(.rules | any_c($touches and ((.verbs | contains([\"create\"])) or (.verbs | contains([\"*\"]))))) | .metadata.name" | LC_ALL=C sort -u | paste -sd' ')" \
   "casdoor-db-role casdoor-seed"
+# No wildcard verb or resource in any Role.
+same "rbac: no wildcards" "$(printf '%s\n' "$roles" | yq -p=json -o=json -I=0 '.rules[] | select((.verbs | contains(["*"])) or (.resources | contains(["*"])) or (.apiGroups | contains(["*"])))')" ""
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 

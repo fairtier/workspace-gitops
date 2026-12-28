@@ -1367,8 +1367,13 @@ Jobs and never passes through Terraform:
   the Job fills it once, so the Job's role covers that one Secret. Turning
   `mcpEnabled` off deletes it
 
+Boxes
+provisioned before this scheme got some of those from cloud-init; the seeds
+adopt them (extract → materialize per-app Secrets), so old and new boxes
+converge to the identical state.
+
 <a id="casdoor-service-accounts"></a>
-**Who in the casdoor app may touch them.** The seed's Role reads and patches
+**Who in the casdoor app may touch its Secrets.** The seed's Role reads and patches
 every Secret it makes, `casdoor-init-data` (every application's client secret
 and the organization admin's password) and the admin credentials included, so
 it is the seed's alone. The other two workloads of the app run as accounts of
@@ -1383,12 +1388,8 @@ their own, each with exactly the names it uses
 
 All three accounts and their Roles are wave -2, before the hooks (wave -1)
 and the CronJob (wave 0), so an upgraded machine has them before anything
-runs as them. Casdoor and its record guard run as `default`, which this app binds to nothing.
-
-Boxes
-provisioned before this scheme got some of those from cloud-init; the seeds
-adopt them (extract → materialize per-app Secrets), so old and new boxes
-converge to the identical state.
+runs as them. Casdoor and its record guard run as `default`, which this
+app binds to nothing.
 
 <a id="r2-credentials"></a>
 **R2 credentials** (Secret `fairtier-storage`): warehouse creation
