@@ -64,5 +64,8 @@ done
 if [ "$(wc -l <<<"$routes")" -eq 4 ]; then ok "cross-site: four routes"; else bad "cross-site: routes: $routes"; fi
 refuse "cross-site: no method spared on /oauth2/" "$(grep -F 'PathPrefix(`/oauth2/`)' <<<"$routes")" 'Method('
 refuse "cross-site: off drops it" "$(render --set crossSiteGuard.enabled=false)" "name: rill-refuse"
+# The seed Jobs read no worker client: the deposits that needed dlt-oidc are
+# retired, and the seed account holds the Gitea admin's login.
+refuse "seed account: no read on the worker's client" "$(render --show-only templates/seed-rbac.yaml | grep -v '^ *#')" "dlt-oidc"
 
 exit $failed

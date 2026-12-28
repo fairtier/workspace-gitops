@@ -23,14 +23,15 @@ rules:
   # Job only ever creates dlt-git, transformations-git, pipelines-git and
   # dlt-age. (The dlt-worker-db-role Job runs as its own account,
   # worker-db-rbac.yaml.) gitea-secrets is read for the Gitea admin credentials (repo +
-  # token seeding); dlt-oidc for the age-public-key deposit (step 4);
-  # dlt-age to read the deposited public key back. Every Secret the Job
+  # token seeding); dlt-age to read the stored public key back. Not
+  # dlt-oidc: the age-public-key deposit it authenticated is retired (split
+  # Phase 3E). Every Secret the Job
   # gets MUST be listed here: a missing name reads as "absent", which
   # rotates the Gitea token while the create fails on AlreadyExists — the
   # dead-token trap secret_absent guards against.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git", "dlt-age", "dlt-oidc"]
+    resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git", "dlt-age"]
     verbs: ["get"]
   # The seed Job replaces a token in these when it is not the bot user's
   # one, or Gitea refuses it.

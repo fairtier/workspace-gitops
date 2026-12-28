@@ -23,14 +23,13 @@ rules:
   # Job only ever creates rill-oidc, rill-git, rill-viewer-git and
   # rill-snapshot-auth
   # (platform-git moved to the workspace-api chart). gitea-secrets is read for the Gitea admin
-  # credentials (repo + token seeding, step 3); dlt-oidc is read to
-  # authenticate the deposits against central (steps 4-5 — the box's
-  # tenant-bound OIDC client). Every secret the Job creates MUST also be
+  # credentials (repo + token seeding, step 3). Not dlt-oidc: the deposits
+  # it authenticated are retired (split Phase 3E). Every secret the Job creates MUST also be
   # listed here: the seed's absent-check reads it back, and a Forbidden get
   # bricked the sync when rill-snapshot-auth was missing (2026-07-12).
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["rill-oidc", "gitea-secrets", "rill-git", "rill-viewer-git", "dlt-oidc", "rill-snapshot-auth"]
+    resourceNames: ["rill-oidc", "gitea-secrets", "rill-git", "rill-viewer-git", "rill-snapshot-auth"]
     verbs: ["get"]
   # The seed replaces the token in these when it is not the sidecars' Gitea
   # user's, or Gitea no longer has it (seed-job.yaml step 3b)...
