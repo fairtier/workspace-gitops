@@ -182,7 +182,7 @@ same "rbac: revoke rules" "$(rules "$all" dlt-gitea-admin-tokens)" \
 same "rbac: revoke bound to its account" "$(binding "$all" dlt-gitea-admin-tokens)" '["dlt-gitea-admin-tokens",[{"kind":"ServiceAccount","name":"dlt-gitea-admin-tokens"}]]'
 same "rbac: db-role rules" "$(rules "$all" dlt-worker-db)" \
   '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["dlt-worker-db"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"verbs":["create"]}]'
-# Every pod spec in the chart is listed here.
+# Every pod spec in the default render is listed here.
 same "rbac: who runs as which account" "$(accounts "$all")" \
   "dbt-catalog-access-initial=dbt-catalog-access dbt-catalog-access=dbt-catalog-access dlt-gitea-admin-tokens=dlt-gitea-admin-tokens dlt-seed=dlt-seed dlt-worker-db-role=dlt-worker-db dlt-worker=dlt-worker"
 roles=$(allroles "$all")

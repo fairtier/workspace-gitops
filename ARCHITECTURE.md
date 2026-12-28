@@ -1423,12 +1423,18 @@ the earlier Job's account, and prunes the new accounts.
 
 Accounts still shared, on purpose: the initial-sync hook and the CronJob of
 box-release, box-secrets, dbt-catalog-access and duckflight-catalog-access
-are the same task run twice. Everything else (the services themselves,
-`gitea-init`, the repo-access CronJob, OpenFGA's migration, the postgres
-ensure-databases hook, the standalone workspace-db migration, the API's
-worker grants, the backup and the maintenance CronJob) runs as `default`,
-which no app binds to anything, and gets its Secrets from the kubelet
-(`secretKeyRef`, volumes), not the API.
+are the same task run twice. Every other hook and CronJob in the fleet charts
+already runs as an account of its own (the postgres superuser hook, the
+DuckFlight auth and agent-token hooks, bootstrap-retire, box-release's
+on-delete hook, casdoor's above) or as `default`, which no app binds to
+anything, and gets its Secrets from the kubelet (`secretKeyRef`, volumes),
+not the API: `gitea-init`, the repo-access CronJob, OpenFGA's migration, the
+postgres ensure-databases hook, the standalone workspace-db migration, the
+API's worker grants, the backup and the maintenance CronJob. Of the services,
+workspace-api ([its account](./charts/workspace-api/templates/rbac.yaml)) and
+the dlt worker (`dlt-worker`, or `dlt-dbt`) have accounts with grants; Gitea,
+OpenFGA, Casdoor, the Console, Rill and its proxies, Postgres and the
+metadata block run as `default`.
 
 <a id="r2-credentials"></a>
 **R2 credentials** (Secret `fairtier-storage`): warehouse creation
