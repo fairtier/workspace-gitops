@@ -28,9 +28,9 @@ spec:
             app: casdoor-audience-sync
         spec:
           restartPolicy: Never
-          # Reuses the casdoor-seed Role: web-oidc + lakekeeper-audiences
-          # secrets, lakekeeper deployment restart.
-          serviceAccountName: casdoor-seed
+          # Its own account (audience-sync-rbac.yaml): get web-oidc, get and
+          # patch lakekeeper-audiences, restart lakekeeper. Nothing else.
+          serviceAccountName: casdoor-audience-sync
           containers:
             - name: sync
               image: {{ .Values.seedImage }}
@@ -108,8 +108,19 @@ spec:
                     exit 0
                   fi
 
+                  # The casdoor seed makes the Secret (step 4); this account
+                  # may not create one, so an absent Secret is a skipped tick.
+                  # Only NotFound counts as absent.
+                  if ! out=$(kubectl get secret lakekeeper-audiences 2>&1 >/dev/null); then
+                    if printf '%s' "$out" | grep -qi notfound; then
+                      echo "lakekeeper-audiences absent — the casdoor seed makes it; skipping this tick"
+                      exit 0
+                    fi
+                    echo "get lakekeeper-audiences: $out" >&2
+                    exit 1
+                  fi
                   current=$(kubectl get secret lakekeeper-audiences \
-                    -o jsonpath='{.data.LAKEKEEPER__OPENID_AUDIENCE}' 2>/dev/null | base64 -d || true)
+                    -o jsonpath='{.data.LAKEKEEPER__OPENID_AUDIENCE}' | base64 -d)
                   if [ "$current" = "$ids" ]; then
                     echo "audiences unchanged"
                     exit 0

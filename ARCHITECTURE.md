@@ -1372,6 +1372,25 @@ provisioned before this scheme got some of those from cloud-init; the seeds
 adopt them (extract → materialize per-app Secrets), so old and new boxes
 converge to the identical state.
 
+<a id="casdoor-service-accounts"></a>
+**Who in the casdoor app may touch its Secrets.** The seed's Role reads and patches
+every Secret it makes, `casdoor-init-data` (every application's client secret
+and the organization admin's password) and the admin credentials included, so
+it is the seed's alone. The other two workloads of the app run as accounts of
+their own, each with exactly the names it uses
+([render checks](./charts/casdoor/tests/render.sh) pin the rules):
+
+| Account | Runs | May |
+|---|---|---|
+| `casdoor-seed` ([seed-rbac.yaml](./charts/casdoor/templates/seed-rbac.yaml)) | the seed Job (Sync hook) | `get`/`patch` its Secrets by name, `create` Secrets, restart `casdoor`, `lakekeeper`, `workspace-api`, `duckflight`, `dlt-worker` |
+| `casdoor-audience-sync` ([audience-sync-rbac.yaml](./charts/casdoor/templates/audience-sync-rbac.yaml)) | the audience-sync CronJob, every 5 min | `get` `web-oidc`; `get`/`patch` `lakekeeper-audiences`; restart `lakekeeper`. No `create`: the seed makes `lakekeeper-audiences` (step 4) and the CronJob skips a tick while it is absent |
+| `casdoor-db-role` ([db-role-rbac.yaml](./charts/casdoor/templates/db-role-rbac.yaml)) | the [database role](#service-database-roles) Job (Sync hook) | `get` `casdoor-db`; `create` Secrets, once, for `casdoor-db` on a new machine. Kubernetes can't scope `create` to a name; the account reads no other Secret |
+
+All three accounts and their Roles are wave -2, before the hooks (wave -1)
+and the CronJob (wave 0), so an upgraded machine has them before anything
+runs as them. Casdoor and its record guard run as `default`, which this
+app binds to nothing.
+
 <a id="r2-credentials"></a>
 **R2 credentials** (Secret `fairtier-storage`): warehouse creation
 (including pushing R2 credentials into Lakekeeper) is done by the
