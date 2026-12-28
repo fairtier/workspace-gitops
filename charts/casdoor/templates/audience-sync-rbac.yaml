@@ -1,0 +1,53 @@
+# The account of the casdoor-audience-sync CronJob (audience-sync-cronjob.yaml),
+# which runs every five minutes: it reads the web pair it lists applications
+# with, rewrites Secret lakekeeper-audiences and restarts Lakekeeper. No
+# `create`: the casdoor seed makes lakekeeper-audiences (step 4) and the
+# CronJob skips a tick while it is absent. Wave -2, before the CronJob (wave 0)
+# changes to it on a machine that ran it as casdoor-seed.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: casdoor-audience-sync
+  labels:
+    app: casdoor-audience-sync
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: casdoor-audience-sync
+  labels:
+    app: casdoor-audience-sync
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["web-oidc"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["lakekeeper-audiences"]
+    verbs: ["get", "patch"]
+  # LAKEKEEPER__OPENID_AUDIENCE is read at startup only.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["lakekeeper"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: casdoor-audience-sync
+  labels:
+    app: casdoor-audience-sync
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: casdoor-audience-sync
+subjects:
+  - kind: ServiceAccount
+    name: casdoor-audience-sync

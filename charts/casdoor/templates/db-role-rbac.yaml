@@ -1,0 +1,50 @@
+{{- if ne .Values.database.user "postgres" }}
+# The account of the casdoor-db-role Job (db-role.yaml): it reads and, once,
+# creates Secret casdoor-db, and nothing else. Its own account rather than
+# casdoor-seed's, whose Role reads every client Secret and casdoor-init-data.
+# Wave -2 like seed-rbac.yaml, so it exists before the wave -1 hook starts.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: casdoor-db-role
+  labels:
+    app: casdoor-db-role
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: casdoor-db-role
+  labels:
+    app: casdoor-db-role
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["casdoor-db"]
+    verbs: ["get"]
+  # `create` cannot be name-scoped (a Kubernetes RBAC limitation); the Job
+  # only ever creates casdoor-db, on a new machine, and can read no other
+  # Secret, so what it could create it could not read back.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: casdoor-db-role
+  labels:
+    app: casdoor-db-role
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: casdoor-db-role
+subjects:
+  - kind: ServiceAccount
+    name: casdoor-db-role
+{{- end }}

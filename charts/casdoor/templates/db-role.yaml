@@ -124,7 +124,8 @@ spec:
         app: casdoor-db-role
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: casdoor-seed
+      # Its own account (db-role-rbac.yaml): get casdoor-db, create Secrets.
+      serviceAccountName: casdoor-db-role
       initContainers:
         - name: secret
           image: {{ .Values.seedImage }}

@@ -27,11 +27,12 @@ expect "role: with the role's password" "$guard" $'name: casdoor-db\n           
 refuse "role: not the superuser" "$guard" "postgres-credentials"
 expect "role: owner of its database" "$out" "ALTER DATABASE %I OWNER TO casdoor"
 expect "role: nobody else connects" "$out" "REVOKE ALL ON DATABASE casdoor FROM PUBLIC"
-expect "role: seed account may read its Secret" "$(render --show-only templates/seed-rbac.yaml)" 'resourceNames: ["casdoor-db"]'
+expect "role: hook runs as its own account" "$(render --show-only templates/db-role.yaml)" "serviceAccountName: casdoor-db-role"
 expect "role: hook changes reach the box" "$(render --show-only templates/seed-revision-configmap.yaml)" "dbRoleSha:"
 
 out=$(render --set database.user=postgres)
 refuse "rollback: no role hook" "$out" "name: casdoor-db-role"
+refuse "rollback: no role hook account" "$out" "kind: ServiceAccount"$'\n'"metadata:"$'\n'"  name: casdoor-db-role"
 rdeploy=$(render --set database.user=postgres --show-only templates/deployment.yaml)
 expect "rollback: the superuser signs in" "$rdeploy" 'value: "user=postgres password=$(CASDOOR_DB_PASSWORD) host='
 expect "rollback: with the box's superuser password" "$rdeploy" $'name: postgres-credentials\n                  key: postgres-password'
@@ -91,6 +92,37 @@ expect "fairtier-relay: a new Secret restarts workspace-api once" "$seed" 'kubec
 expect "deposit: signs in with its own client" "$seed" "OIDC_ID=\$(kubectl get secret federation-deposit-oidc -o jsonpath='{.data.client-id}' | base64 -d)"
 expect "deposit: warns while its client is absent" "$seed" "WARNING: federation-deposit-oidc absent"
 refuse "deposit: not with the worker's client" "$seed" "kubectl get secret dlt-oidc -o jsonpath"
+
+# Least privilege (ARCHITECTURE.md#casdoor-service-accounts): each account's
+# exact rules, and what is bound to which. A rule added, widened or moved to
+# another account fails here.
+rules() { render --show-only "$1" | yq -o=json -I=0 "select(.kind == \"Role\" and .metadata.name == \"$2\") | .rules"; }
+binding() { render --show-only "$1" | yq "select(.kind == \"RoleBinding\" and .metadata.name == \"$2\") | .roleRef.name + \" \" + .subjects[0].name"; }
+same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: $2"; fi; }
+same "rbac: audience-sync rules" "$(rules templates/audience-sync-rbac.yaml casdoor-audience-sync)" \
+  '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["web-oidc"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"resourceNames":["lakekeeper-audiences"],"verbs":["get","patch"]},{"apiGroups":["apps"],"resources":["deployments"],"resourceNames":["lakekeeper"],"verbs":["get","patch"]}]'
+same "rbac: audience-sync bound to its account" "$(binding templates/audience-sync-rbac.yaml casdoor-audience-sync)" "casdoor-audience-sync casdoor-audience-sync"
+same "rbac: db-role rules" "$(rules templates/db-role-rbac.yaml casdoor-db-role)" \
+  '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["casdoor-db"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"verbs":["create"]}]'
+same "rbac: db-role bound to its account" "$(binding templates/db-role-rbac.yaml casdoor-db-role)" "casdoor-db-role casdoor-db-role"
+cron=$(render --show-only templates/audience-sync-cronjob.yaml)
+expect "rbac: audience-sync runs as its own account" "$cron" "serviceAccountName: casdoor-audience-sync"
+refuse "rbac: audience-sync not as the seed" "$cron" "serviceAccountName: casdoor-seed"
+refuse "rbac: audience-sync mounts no Secret" "$cron" "secretName:"
+expect "rbac: audience-sync skips while its Secret is absent" "$cron" "lakekeeper-audiences absent"
+refuse "rbac: db-role hook not as the seed" "$(render --show-only templates/db-role.yaml)" "serviceAccountName: casdoor-seed"
+# Only the seed itself runs as casdoor-seed, and its Role no longer names
+# casdoor-db. Every pod spec in the chart is listed here.
+same "rbac: who runs as which account" "$(render | yq -N 'select(.kind == "Job" or .kind == "CronJob" or .kind == "Deployment") | .metadata.name + "=" + ((.spec.template.spec.serviceAccountName // .spec.jobTemplate.spec.template.spec.serviceAccountName) // "default")' | LC_ALL=C sort | paste -sd' ')" \
+  "casdoor-audience-sync=casdoor-audience-sync casdoor-db-role=casdoor-db-role casdoor-record-guard=default casdoor-seed=casdoor-seed casdoor=default"
+srules=$(rules templates/seed-rbac.yaml casdoor-seed)
+if echo "$srules" | jq -e 'map(.resourceNames // []) | flatten | index("casdoor-db")' >/dev/null; then bad "rbac: seed still names casdoor-db"; else ok "rbac: seed does not name casdoor-db"; fi
+# No account in the chart may get, list or watch Secrets without names.
+wide=$(render | yq -o=json -I=0 'select(.kind == "Role") | .rules[] | select((.resources | contains(["secrets"])) and (.resourceNames == null) and ((.verbs - ["create"]) | length > 0))')
+same "rbac: no unnamed Secret read or write" "$wide" ""
+# create (which cannot be named) only for the seed and the database role Job.
+same "rbac: who may create Secrets" "$(render | yq -N 'select(.kind == "Role") | select(.rules | any_c((.resources | contains(["secrets"])) and (.verbs | contains(["create"])))) | .metadata.name' | LC_ALL=C sort -u | paste -sd' ')" \
+  "casdoor-db-role casdoor-seed"
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 
