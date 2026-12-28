@@ -127,7 +127,9 @@ spec:
         app: workspace-api-db-role
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: workspace-api-seed
+      # Its own account (db-role-rbac.yaml): get workspace-api-db, create
+      # Secrets.
+      serviceAccountName: workspace-api-db-role
       initContainers:
         - name: secret
           image: {{ .Values.seedImage }}

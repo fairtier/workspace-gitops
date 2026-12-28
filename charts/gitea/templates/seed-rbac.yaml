@@ -1,4 +1,6 @@
-# RBAC for the seed Job (seed-job.yaml). Wave -2: must exist before the
+# RBAC for the seed Job (seed-job.yaml), and only for it: the database role
+# Job has an account of its own (db-role-rbac.yaml), because this Role reads
+# gitea-secrets, the Gitea admin's login. Wave -2: must exist before the
 # wave -1 hook pod starts, or the very first sync deadlocks waiting on a
 # ServiceAccount that only a later wave would apply.
 apiVersion: v1
@@ -20,11 +22,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 rules:
   # `get` is name-scoped; `create` cannot be (K8s RBAC limitation) but the
-  # seed Job only ever creates gitea-secrets, and the gitea-db-role Job
-  # (db-role.yaml), which runs as the same account, gitea-db.
+  # seed Job only ever creates gitea-secrets.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["gitea-secrets", "gitea-db"]
+    resourceNames: ["gitea-secrets"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]

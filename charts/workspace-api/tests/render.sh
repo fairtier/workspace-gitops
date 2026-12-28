@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Render checks for workspace-api's database role (templates/db-role.yaml):
-# run from anywhere with helm 3 on PATH. Prints what failed and exits non-zero.
+# Render checks for workspace-api's database role (templates/db-role.yaml)
+# and its accounts: run from anywhere with helm 3 and yq (v4) on PATH. Prints what failed and exits non-zero.
 set -uo pipefail
 chart=$(cd "$(dirname "$0")/.." && pwd)
 failed=0
@@ -47,8 +47,9 @@ expect "gitea user: revoke hook diffed" "$(helm template workspace-api "$chart" 
 refuse "gitea user: no token minted for the admin" "$out" '"$GITEA/api/v1/users/$GITEA_USER/tokens" | jq'
 expect "gitea user: the API restarts onto it" "$(helm template workspace-api "$chart" --show-only templates/deployment.yaml)" 'fairtier.com/gitea-user: "fairtier-workspace-api"'
 expect "gitea user: admin's token revoked after" "$out" '"$GITEA/api/v1/users/$GITEA_USER/tokens/platform-editor"'
-# The Gitea hooks run as their own account; the seed and the database role
-# Job (workspace-api-seed) can't read the Gitea admin's login or the API's token.
+# The Gitea hooks run as their own account; the seed (workspace-api-seed) and
+# the database role Job (workspace-api-db-role) can't read the Gitea admin's
+# login or the API's token.
 gitea_rbac=$(helm template workspace-api "$chart" --show-only templates/gitea-user-rbac.yaml)
 seed_rbac=$(helm template workspace-api "$chart" --show-only templates/seed-rbac.yaml | grep -v "^ *#")
 expect "gitea user: hook runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/gitea-user-job.yaml)" "serviceAccountName: workspace-api-gitea"
@@ -59,7 +60,7 @@ for d in yaml.safe_load_all(sys.stdin):
     if d and d["kind"] == "Role" and d["metadata"]["name"] == "workspace-api-gitea-admin-tokens":
         print(yaml.safe_dump(d["rules"]))')
 if [[ "$revoke_role" == $'- apiGroups:\n  - \'\'\n  resourceNames:\n  - gitea-secrets\n  - platform-git\n  resources:\n  - secrets\n  verbs:\n  - get' ]]; then ok "gitea user: revoke hook may only read two Secrets"; else bad "gitea user: revoke hook rules: $revoke_role"; fi
-expect "gitea user: db role Job stays on the seed account" "$(helm template workspace-api "$chart" --show-only templates/db-role.yaml)" "serviceAccountName: workspace-api-seed"
+expect "db role: hook runs as its own account" "$(helm template workspace-api "$chart" --show-only templates/db-role.yaml)" "serviceAccountName: workspace-api-db-role"
 expect "gitea user: its account reads the admin's login and platform-git" "$gitea_rbac" $'resourceNames: ["gitea-secrets", "platform-git"]\n    verbs: ["get"]'
 expect "gitea user: its account may replace platform-git" "$gitea_rbac" $'resourceNames: ["platform-git"]\n    verbs: ["patch"]'
 expect "gitea user: its account may create platform-git" "$gitea_rbac" $'resources: ["secrets"]\n    verbs: ["create"]'
@@ -68,7 +69,7 @@ expect "gitea user: its account may restart the API" "$gitea_rbac" $'resourceNam
 refuse "gitea user: seed account can't read gitea-secrets" "$seed_rbac" "gitea-secrets"
 refuse "gitea user: seed account can't read platform-git" "$seed_rbac" "platform-git"
 refuse "gitea user: seed account can't touch Deployments" "$seed_rbac" "deployments"
-if [[ $(grep -c 'serviceAccountName: workspace-api-seed' <<<"$out") == 2 ]]; then ok "gitea user: only seed and db role on the seed account"; else bad "gitea user: workspace-api-seed used $(grep -c 'serviceAccountName: workspace-api-seed' <<<"$out") times, want 2"; fi
+if [[ $(grep -c 'serviceAccountName: workspace-api-seed' <<<"$out") == 1 ]]; then ok "gitea user: only the seed on the seed account"; else bad "gitea user: workspace-api-seed used $(grep -c 'serviceAccountName: workspace-api-seed' <<<"$out") times, want 1"; fi
 fails "gitea user: not another service's user" "another service's Gitea user" --set 'gitUser.username=fairtier-rill'
 fails "gitea user: plain repo names only" "plain repo names only" --set 'gitUser.repos={rill,a;b}'
 
@@ -123,5 +124,43 @@ expect "web pair: web-oidc's two keys mounted" "$seed_job" $'secretName: web-oid
 expect "web pair: mounted where it is read" "$seed_job" $'- name: casdoor-web\n              mountPath: /casdoor-web'
 expect "web pair: id read from the mount" "$seed_job" 'API_ID=$(cat /casdoor-web/client-id)'
 expect "web pair: secret read from the mount" "$seed_job" 'API_SECRET=$(cat /casdoor-web/client-secret)'
+
+# Least privilege (ARCHITECTURE.md#hook-service-accounts): each account's
+# exact rules, what is bound to which, and who runs as which. A rule added,
+# widened or moved to another account fails here.
+all=$(render --set mcp.enabled=true)
+rules() { printf '%s\n' "$1" | yq -o=json -I=0 "select(.kind == \"Role\" and .metadata.name == \"$2\") | .rules" | grep -v '^\[\]$'; }
+binding() { printf '%s\n' "$1" | yq -o=json -I=0 "select(.kind == \"RoleBinding\" and .metadata.name == \"$2\") | [.roleRef.name, .subjects]" | grep -v '^\[\]$'; }
+accounts() { printf '%s\n' "$1" | yq -N 'select(.kind == "Job" or .kind == "CronJob" or .kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") | .metadata.name + "=" + ((.spec.template.spec.serviceAccountName // .spec.jobTemplate.spec.template.spec.serviceAccountName) // "default")' | LC_ALL=C sort | paste -sd' '; }
+same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: $2"; fi; }
+# Every Role, as JSON lines: a parse failure must not pass the checks below
+# by printing nothing. A rule touches Secrets if it names them or "*", and
+# empty resourceNames means every name.
+allroles() { printf '%s\n' "$1" | yq -o=json -I=0 'select(.kind == "Role" or .kind == "ClusterRole")' | grep -v '^\[\]$'; }
+touches='((.resources | contains(["secrets"])) or (.resources | contains(["*"])))'
+wide() { printf '%s\n' "$1" | yq -p=json -o=json -I=0 ".rules[] | select($touches and ((.resourceNames // []) | length == 0) and ((.verbs - [\"create\"]) | length > 0))"; }
+creators() { printf '%s\n' "$1" | yq -p=json -N "select(.rules | any_c($touches and ((.verbs | contains([\"create\"])) or (.verbs | contains([\"*\"]))))) | .metadata.name" | LC_ALL=C sort -u | paste -sd' '; }
+wildcards() { printf '%s\n' "$1" | yq -p=json -o=json -I=0 '.rules[] | select((.verbs | contains(["*"])) or (.resources | contains(["*"])) or (.apiGroups | contains(["*"])))'; }
+same "rbac: seed rules" "$(rules "$all" workspace-api-seed)" \
+  '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["workspace-api-crypto","workspace-api-oauth-state","console-oidc"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"verbs":["create"]}]'
+same "rbac: seed bound to its account" "$(binding "$all" workspace-api-seed)" '["workspace-api-seed",[{"kind":"ServiceAccount","name":"workspace-api-seed"}]]'
+same "rbac: db-role rules" "$(rules "$all" workspace-api-db-role)" \
+  '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["workspace-api-db"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"verbs":["create"]}]'
+same "rbac: db-role bound to its account" "$(binding "$all" workspace-api-db-role)" '["workspace-api-db-role",[{"kind":"ServiceAccount","name":"workspace-api-db-role"}]]'
+# Every pod spec in the chart is listed here (the token wait only with MCP on).
+same "rbac: who runs as which account" "$(accounts "$all")" \
+  "workspace-api-agent-token-wait=default workspace-api-db-role=workspace-api-db-role workspace-api-gitea-admin-tokens=workspace-api-gitea-admin-tokens workspace-api-gitea-user=workspace-api-gitea workspace-api-seed=workspace-api-seed workspace-api-worker-db-grants=default workspace-api=workspace-api"
+roles=$(allroles "$all")
+[ "$(printf '%s\n' "$roles" | grep -c .)" -eq 6 ] && ok "rbac: six Roles" || bad "rbac: Roles are $roles"
+same "rbac: no unnamed Secret read or write" "$(wide "$roles")" ""
+same "rbac: who may create Secrets" "$(creators "$roles")" "workspace-api-db-role workspace-api-gitea workspace-api-seed"
+same "rbac: no wildcards" "$(wildcards "$roles")" ""
+# Every account, Role and binding at wave -2, before the hooks (wave -1) and
+# the workloads that run as them.
+same "rbac: accounts before the hooks" "$(printf '%s\n' "$all" | yq -N 'select(.kind == "ServiceAccount" or .kind == "Role" or .kind == "RoleBinding") | select(.metadata.annotations."argocd.argoproj.io/sync-wave" != "-2") | .kind + "/" + .metadata.name')" ""
+all=$(render --set postgres.user=postgres)
+same "rollback: seed rules unchanged" "$(rules "$all" workspace-api-seed)" \
+  '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["workspace-api-crypto","workspace-api-oauth-state","console-oidc"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"verbs":["create"]}]'
+same "rollback: no db-role account" "$(rules "$all" workspace-api-db-role)" ""
 
 exit $failed

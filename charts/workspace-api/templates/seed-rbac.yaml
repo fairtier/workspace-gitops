@@ -1,4 +1,7 @@
-# RBAC for the seed Job (seed-job.yaml). Wave -2: must exist before the
+# RBAC for the seed Job (seed-job.yaml), and only for it: the database role
+# Job (db-role-rbac.yaml) and the two Gitea hooks (gitea-user-rbac.yaml) have
+# accounts of their own, because this Role reads workspace-api-crypto, the key
+# the API encrypts stored credentials with. Wave -2: must exist before the
 # wave -1 hook pod starts, or the very first sync deadlocks waiting on a
 # ServiceAccount that only a later wave would apply.
 apiVersion: v1
@@ -21,10 +24,9 @@ metadata:
 rules:
   # `get` is name-scoped; `create` cannot be (K8s RBAC limitation) but the
   # Job only ever creates workspace-api-crypto, workspace-api-oauth-state and
-  # console-oidc, and the workspace-api-db-role Job (db-role.yaml), which runs
-  # as the same account, workspace-api-db. The two Gitea hooks run as their
-  # own account (gitea-user-rbac.yaml), so neither Job here can read the Gitea
-  # admin's login (gitea-secrets) or the API's Gitea token (platform-git).
+  # console-oidc. It reads neither the Gitea admin's login (gitea-secrets) nor
+  # the API's Gitea token (platform-git), nor the database role's password
+  # (workspace-api-db).
   #
   # Every Secret the Job reads must be listed here. A missing name does not
   # read as absent — it reads as Forbidden, which secret_absent refuses to
@@ -32,7 +34,7 @@ rules:
   # once already (rill-seed, rill-snapshot-auth).
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["workspace-api-crypto", "workspace-api-oauth-state", "console-oidc", "workspace-api-db"]
+    resourceNames: ["workspace-api-crypto", "workspace-api-oauth-state", "console-oidc"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]

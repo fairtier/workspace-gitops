@@ -121,7 +121,8 @@ spec:
         app: openfga-db-role
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: openfga-seed
+      # Its own account (db-role-rbac.yaml): get openfga-db, create Secrets.
+      serviceAccountName: openfga-db-role
       initContainers:
         - name: secret
           image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e

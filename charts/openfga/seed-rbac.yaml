@@ -1,5 +1,6 @@
-# RBAC for the seed Job (seed-job.yaml). Wave -2: must exist before the wave -1
-# hook pod starts.
+# RBAC for the seed Job (seed-job.yaml), and only for it: the database role
+# Job has an account of its own (db-role-rbac.yaml), because this Role reads
+# openfga-auth. Wave -2: must exist before the wave -1 hook pod starts.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -22,9 +23,7 @@ rules:
   # only ever creates openfga-auth.
   - apiGroups: [""]
     resources: ["secrets"]
-    # openfga-db: the database password, made by the openfga-db-role Job
-    # (db-role.yaml), which runs as this account.
-    resourceNames: ["openfga-auth", "openfga-db"]
+    resourceNames: ["openfga-auth"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]
