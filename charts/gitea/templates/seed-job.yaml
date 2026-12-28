@@ -13,8 +13,7 @@
 #      OIDC client pair);
 #   2. create Casdoor application `gitea` if absent, authenticated with the
 #      `web` application's client credentials (Secret web-oidc)
-#      (Casdoor management API accepts clientId:clientSecret Basic auth —
-#      hand-validation item; fallback is an org-admin /api/login session);
+#      (Casdoor's management API accepts clientId:clientSecret Basic auth);
 #      if present, add this workspace's current callback to it, which is what
 #      keeps Gitea sign-in working when baseDomain changes.
 apiVersion: batch/v1

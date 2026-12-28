@@ -120,6 +120,8 @@ seed_job=$(render --show-only templates/seed-job.yaml)
 refuse "web pair: casdoor-init-data not mounted" "$seed_job" "secretName: casdoor-init-data"
 refuse "web pair: init_data.json not read" "$seed_job" "init_data.json"
 expect "web pair: web-oidc's two keys mounted" "$seed_job" $'secretName: web-oidc\n            items:\n              - key: client-id\n                path: client-id\n              - key: client-secret\n                path: client-secret'
-expect "web pair: read from the mount" "$seed_job" 'API_SECRET=$(cat /casdoor-web/client-secret)'
+expect "web pair: mounted where it is read" "$seed_job" $'- name: casdoor-web\n              mountPath: /casdoor-web'
+expect "web pair: id read from the mount" "$seed_job" 'API_ID=$(cat /casdoor-web/client-id)'
+expect "web pair: secret read from the mount" "$seed_job" 'API_SECRET=$(cat /casdoor-web/client-secret)'
 
 exit $failed
