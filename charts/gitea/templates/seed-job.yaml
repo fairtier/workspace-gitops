@@ -12,9 +12,8 @@
 #   1. create Secret gitea-secrets if absent (admin password, SECRET_KEY,
 #      OIDC client pair);
 #   2. create Casdoor application `gitea` if absent, authenticated with the
-#      `web` application's client credentials from casdoor-init-data
-#      (Casdoor management API accepts clientId:clientSecret Basic auth —
-#      hand-validation item; fallback is an org-admin /api/login session);
+#      `web` application's client credentials (Secret web-oidc)
+#      (Casdoor's management API accepts clientId:clientSecret Basic auth);
 #      if present, add this workspace's current callback to it, which is what
 #      keeps Gitea sign-in working when baseDomain changes.
 apiVersion: batch/v1
@@ -70,8 +69,8 @@ spec:
 
               # --- 2. Casdoor application: create-if-absent --------------
               CASDOOR="https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}"
-              API_ID=$(jq -r '.applications[] | select(.name == "web") | .clientId' /casdoor-init/init_data.json)
-              API_SECRET=$(jq -r '.applications[] | select(.name == "web") | .clientSecret' /casdoor-init/init_data.json)
+              API_ID=$(cat /casdoor-web/client-id)
+              API_SECRET=$(cat /casdoor-web/client-secret)
 
               i=0
               until curl -sf "$CASDOOR/api/health" >/dev/null || [ "$i" -ge 60 ]; do
@@ -150,8 +149,8 @@ spec:
                   name: fairtier-customer
                   key: customerName
           volumeMounts:
-            - name: casdoor-init
-              mountPath: /casdoor-init
+            - name: casdoor-web
+              mountPath: /casdoor-web
               readOnly: true
           resources:
             requests:
@@ -161,6 +160,15 @@ spec:
               cpu: 200m
               memory: 256Mi
       volumes:
-        - name: casdoor-init
+        # The `web` application's client pair and nothing else. Not
+        # casdoor-init-data: that holds every box application's secret and
+        # the organization admin's password (ARCHITECTURE.md, "Box
+        # applications on central's internal API").
+        - name: casdoor-web
           secret:
-            secretName: casdoor-init-data
+            secretName: web-oidc
+            items:
+              - key: client-id
+                path: client-id
+              - key: client-secret
+                path: client-secret

@@ -121,8 +121,8 @@ spec:
               CLIENT_SECRET=$(kubectl get secret console-oidc -o jsonpath='{.data.client-secret}' | base64 -d)
 
               CASDOOR="https://auth.customer-{{ .Values.slug }}.{{ .Values.baseDomain }}"
-              API_ID=$(jq -r '.applications[] | select(.name == "web") | .clientId' /casdoor-init/init_data.json)
-              API_SECRET=$(jq -r '.applications[] | select(.name == "web") | .clientSecret' /casdoor-init/init_data.json)
+              API_ID=$(cat /casdoor-web/client-id)
+              API_SECRET=$(cat /casdoor-web/client-secret)
 
               i=0
               until curl -sf "$CASDOOR/api/health" >/dev/null || [ "$i" -ge 60 ]; do
@@ -431,8 +431,8 @@ spec:
                   name: fairtier-customer
                   key: customerName
           volumeMounts:
-            - name: casdoor-init
-              mountPath: /casdoor-init
+            - name: casdoor-web
+              mountPath: /casdoor-web
               readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
@@ -446,6 +446,15 @@ spec:
               cpu: 200m
               memory: 128Mi
       volumes:
-        - name: casdoor-init
+        # The `web` application's client pair and nothing else. Not
+        # casdoor-init-data: that holds every box application's secret and
+        # the organization admin's password (ARCHITECTURE.md, "Box
+        # applications on central's internal API").
+        - name: casdoor-web
           secret:
-            secretName: casdoor-init-data
+            secretName: web-oidc
+            items:
+              - key: client-id
+                path: client-id
+              - key: client-secret
+                path: client-secret
