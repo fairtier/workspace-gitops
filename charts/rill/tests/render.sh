@@ -81,4 +81,39 @@ expect "web pair: mounted where it is read" "$seed_job" $'- name: casdoor-web\n 
 expect "web pair: id read from the mount" "$seed_job" 'API_ID=$(cat /casdoor-web/client-id)'
 expect "web pair: secret read from the mount" "$seed_job" 'API_SECRET=$(cat /casdoor-web/client-secret)'
 
+# Least privilege (ARCHITECTURE.md#hook-service-accounts): each account's
+# exact rules, what is bound to which, and who runs as which. A rule added,
+# widened or moved to another account fails here.
+all=$(render)
+rules() { printf '%s\n' "$1" | yq -o=json -I=0 "select(.kind == \"Role\" and .metadata.name == \"$2\") | .rules" | grep -v '^\[\]$'; }
+binding() { printf '%s\n' "$1" | yq -o=json -I=0 "select(.kind == \"RoleBinding\" and .metadata.name == \"$2\") | [.roleRef.name, .subjects]" | grep -v '^\[\]$'; }
+accounts() { printf '%s\n' "$1" | yq -N 'select(.kind == "Job" or .kind == "CronJob" or .kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") | .metadata.name + "=" + ((.spec.template.spec.serviceAccountName // .spec.jobTemplate.spec.template.spec.serviceAccountName) // "default")' | LC_ALL=C sort | paste -sd' '; }
+same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: $2"; fi; }
+# Every Role, as JSON lines: a parse failure must not pass the checks below
+# by printing nothing. A rule touches Secrets if it names them or "*", and
+# empty resourceNames means every name.
+allroles() { printf '%s\n' "$1" | yq -o=json -I=0 'select(.kind == "Role" or .kind == "ClusterRole")' | grep -v '^\[\]$'; }
+touches='((.resources | contains(["secrets"])) or (.resources | contains(["*"])))'
+wide() { printf '%s\n' "$1" | yq -p=json -o=json -I=0 ".rules[] | select($touches and ((.resourceNames // []) | length == 0) and ((.verbs - [\"create\"]) | length > 0))"; }
+creators() { printf '%s\n' "$1" | yq -p=json -N "select(.rules | any_c($touches and ((.verbs | contains([\"create\"])) or (.verbs | contains([\"*\"]))))) | .metadata.name" | LC_ALL=C sort -u | paste -sd' '; }
+wildcards() { printf '%s\n' "$1" | yq -p=json -o=json -I=0 '.rules[] | select((.verbs | contains(["*"])) or (.resources | contains(["*"])) or (.apiGroups | contains(["*"])))'; }
+same "rbac: seed rules" "$(rules "$all" rill-seed)" \
+  '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["rill-oidc","gitea-secrets","rill-git","rill-viewer-git","rill-snapshot-auth"],"verbs":["get"]},{"apiGroups":[""],"resources":["secrets"],"resourceNames":["rill-git","rill-viewer-git"],"verbs":["patch"]},{"apiGroups":[""],"resources":["pods"],"resourceNames":["rill-0","rill-viewer-0"],"verbs":["delete"]},{"apiGroups":[""],"resources":["secrets"],"verbs":["create"]}]'
+same "rbac: seed bound to its account" "$(binding "$all" rill-seed)" '["rill-seed",[{"kind":"ServiceAccount","name":"rill-seed"}]]'
+# The PostSync revoke only reads: the admin's login and the two git Secrets.
+same "rbac: revoke rules" "$(rules "$all" rill-gitea-admin-tokens)" \
+  '[{"apiGroups":[""],"resources":["secrets"],"resourceNames":["gitea-secrets","rill-git","rill-viewer-git"],"verbs":["get"]}]'
+same "rbac: revoke bound to its account" "$(binding "$all" rill-gitea-admin-tokens)" '["rill-gitea-admin-tokens",[{"kind":"ServiceAccount","name":"rill-gitea-admin-tokens"}]]'
+# Every pod spec in the chart is listed here.
+same "rbac: who runs as which account" "$(accounts "$all")" \
+  "rill-deploy-shim=default rill-gitea-admin-tokens=rill-gitea-admin-tokens rill-oauth2-proxy=default rill-seed=rill-seed rill-viewer-oauth2-proxy=default rill-viewer=default rill=default"
+roles=$(allroles "$all")
+[ "$(printf '%s\n' "$roles" | grep -c .)" -eq 2 ] && ok "rbac: two Roles" || bad "rbac: Roles are $roles"
+same "rbac: no unnamed Secret read or write" "$(wide "$roles")" ""
+same "rbac: who may create Secrets" "$(creators "$roles")" "rill-seed"
+same "rbac: no wildcards" "$(wildcards "$roles")" ""
+# Every account, Role and binding at wave -2, before the hooks (wave -1) and
+# the workloads that run as them.
+same "rbac: accounts before the hooks" "$(printf '%s\n' "$all" | yq -N 'select(.kind == "ServiceAccount" or .kind == "Role" or .kind == "RoleBinding") | select(.metadata.annotations."argocd.argoproj.io/sync-wave" != "-2") | .kind + "/" + .metadata.name')" ""
+
 exit $failed

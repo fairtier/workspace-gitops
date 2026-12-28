@@ -1,0 +1,43 @@
+# The account of the PostSync hook that revokes the admin's old worker tokens
+# (gitea-admin-tokens-job.yaml). It only reads: the Gitea admin's login and
+# whose token each of the three git Secrets holds. Its own account rather than
+# dlt-seed's, which also replaces those tokens, creates Secrets and deletes
+# the worker's pod. Wave -2 like seed-rbac.yaml; the hook runs after the sync.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dlt-gitea-admin-tokens
+  labels:
+    app: dlt-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dlt-gitea-admin-tokens
+  labels:
+    app: dlt-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dlt-gitea-admin-tokens
+  labels:
+    app: dlt-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dlt-gitea-admin-tokens
+subjects:
+  - kind: ServiceAccount
+    name: dlt-gitea-admin-tokens

@@ -1,4 +1,6 @@
-# RBAC for the seed Job (seed-job.yaml). Wave -2: must exist before the
+# RBAC for the seed Job (seed-job.yaml), and only for it: the PostSync revoke
+# (gitea-admin-tokens-job.yaml) runs as an account of its own
+# (gitea-admin-tokens-rbac.yaml), which only reads. Wave -2: must exist before the
 # wave -1 hook pod starts, or the very first sync deadlocks waiting on a
 # ServiceAccount that only a later wave would apply.
 apiVersion: v1

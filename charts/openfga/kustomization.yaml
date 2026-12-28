@@ -23,6 +23,7 @@ namespace: fairtier-system
 resources:
   - network-policy.yaml
   - seed-rbac.yaml
+  - db-role-rbac.yaml
   - seed-job.yaml
   - db-role.yaml
   - migrate-job.yaml

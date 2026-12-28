@@ -925,12 +925,13 @@ the only ones in the app that may read `gitea-secrets` (the Gitea admin's
 login) and `platform-git`: `workspace-api-gitea` for the user Job, which also
 writes `platform-git` and restarts the API, and
 `workspace-api-gitea-admin-tokens` for the PostSync revoke, which only reads
-those two. The seed and the database role Job
-([above](#service-database-roles)) keep `workspace-api-seed`, which reads
-neither. Likewise the worker's database role Job runs as `dlt-worker-db`
+those two. The seed's `workspace-api-seed` reads neither, and the database
+role Job ([above](#service-database-roles)) has an account of its own. Likewise
+the worker's database role Job runs as `dlt-worker-db`
 ([worker-db-rbac.yaml](./charts/dlt/templates/worker-db-rbac.yaml)), which
 reads only its own Secret, not as `dlt-seed`, which holds the Gitea admin's
-login and the worker's Gitea tokens.
+login and the worker's Gitea tokens, and the dlt and rill revoke hooks run as
+read-only accounts of their own ([who runs as which](#hook-service-accounts)).
 
 **Upgrading a machine in place:** each Job moves its Secret to the user's
 token before the workload is applied, and the pod templates'
@@ -1390,6 +1391,50 @@ All three accounts and their Roles are wave -2, before the hooks (wave -1)
 and the CronJob (wave 0), so an upgraded machine has them before anything
 runs as them. Casdoor and its record guard run as `default`, which this
 app binds to nothing.
+
+<a id="hook-service-accounts"></a>
+**The other apps' hooks follow the same rule:** a Job whose needs are
+narrower than its app's seed runs as an account of its own, with only the
+names it uses, rather than borrowing the seed's. Each database role Job reads
+its one password Secret and may `create` Secrets, which Kubernetes can't scope
+to a name, for that Secret on a new machine; it reads nothing else, so what it
+could create it could not read back. Each PostSync revoke of the Gitea admin's
+old tokens only reads.
+
+| Account | Runs | May | Instead of |
+|---|---|---|---|
+| `gitea-db-role` ([db-role-rbac.yaml](./charts/gitea/templates/db-role-rbac.yaml)) | gitea's database role Job | `get` `gitea-db`; `create` Secrets | `gitea-seed`, which reads `gitea-secrets` (the Gitea admin's login) |
+| `workspace-api-db-role` ([db-role-rbac.yaml](./charts/workspace-api/templates/db-role-rbac.yaml)) | workspace-api's database role Job | `get` `workspace-api-db`; `create` Secrets | `workspace-api-seed`, which reads `workspace-api-crypto` (the at-rest key), `workspace-api-oauth-state` and `console-oidc` |
+| `openfga-db-role` ([db-role-rbac.yaml](./charts/openfga/db-role-rbac.yaml)) | OpenFGA's database role Job | `get` `openfga-db`; `create` Secrets | `openfga-seed`, which reads `openfga-auth` (the key every OpenFGA call carries) |
+| `lakekeeper-db-role`, `dlt-worker-db` | the Lakekeeper and worker database role Jobs | `get` their own Secret; `create` Secrets | (always their own) |
+| `dlt-gitea-admin-tokens` ([gitea-admin-tokens-rbac.yaml](./charts/dlt/templates/gitea-admin-tokens-rbac.yaml)) | dlt's PostSync revoke | `get` `gitea-secrets`, `dlt-git`, `transformations-git`, `pipelines-git` | `dlt-seed`, which also patches those, creates Secrets and deletes `dlt-worker-0` |
+| `rill-gitea-admin-tokens` ([gitea-admin-tokens-rbac.yaml](./charts/rill/templates/gitea-admin-tokens-rbac.yaml)) | rill's PostSync revoke | `get` `gitea-secrets`, `rill-git`, `rill-viewer-git` | `rill-seed`, which also reads `rill-oidc` and `rill-snapshot-auth`, patches, creates Secrets and deletes the Rill pods |
+
+Each seed's Role then lost the name only the database role Job read
+(`gitea-db`, `workspace-api-db`, `openfga-db`); the revoke hooks used nothing
+of their seeds' that the seeds don't use themselves, so those Roles are
+unchanged. The render checks in each app's `tests/render.sh` pin every Role's
+rules, its binding, the account every pod spec runs as, who may `create`
+Secrets, and that every account is wave -2. All are wave -2 like the seeds',
+before the hooks of wave -1 and the PostSync ones, so an upgraded machine has
+an account before its Job is recreated to run as it. Rolling back to an
+earlier commit puts the name back into the seed's Role in the same wave -2 as
+the earlier Job's account, and prunes the new accounts.
+
+Accounts still shared, on purpose: the initial-sync hook and the CronJob of
+box-release, box-secrets, dbt-catalog-access and duckflight-catalog-access
+are the same task run twice. Every other hook and CronJob in the fleet charts
+already runs as an account of its own (the postgres superuser hook, the
+DuckFlight auth and agent-token hooks, bootstrap-retire, box-release's
+on-delete hook, casdoor's above) or as `default`, which no app binds to
+anything, and gets its Secrets from the kubelet (`secretKeyRef`, volumes),
+not the API: `gitea-init`, the repo-access CronJob, OpenFGA's migration, the
+postgres ensure-databases hook, the standalone workspace-db migration, the
+API's worker grants, the backup and the maintenance CronJob. Of the services,
+workspace-api ([its account](./charts/workspace-api/templates/rbac.yaml)) and
+the dlt worker (`dlt-worker`, or `dlt-dbt`) have accounts with grants; Gitea,
+OpenFGA, Casdoor, the Console, Rill and its proxies, Postgres and the
+metadata block run as `default`.
 
 <a id="r2-credentials"></a>
 **R2 credentials** (Secret `fairtier-storage`): warehouse creation

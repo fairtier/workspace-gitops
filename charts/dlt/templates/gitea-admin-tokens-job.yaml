@@ -29,7 +29,8 @@ spec:
         app: dlt-gitea-admin-tokens
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: dlt-seed
+      # Its own read-only account (gitea-admin-tokens-rbac.yaml).
+      serviceAccountName: dlt-gitea-admin-tokens
       containers:
         - name: revoke
           image: {{ .Values.seedImage }}

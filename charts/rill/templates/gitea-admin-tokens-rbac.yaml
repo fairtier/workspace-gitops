@@ -1,0 +1,44 @@
+# The account of the PostSync hook that revokes the admin's old sidecar token
+# (gitea-admin-tokens-job.yaml). It only reads: the Gitea admin's login and
+# whose token rill-git and rill-viewer-git hold. Its own account rather than
+# rill-seed's, which also reads rill-oidc and rill-snapshot-auth, replaces
+# those tokens, creates Secrets and deletes the Rill pods. Wave -2 like
+# seed-rbac.yaml; the hook runs after the sync.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rill-gitea-admin-tokens
+  labels:
+    app: rill-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rill-gitea-admin-tokens
+  labels:
+    app: rill-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["gitea-secrets", "rill-git", "rill-viewer-git"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rill-gitea-admin-tokens
+  labels:
+    app: rill-gitea-admin-tokens
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rill-gitea-admin-tokens
+subjects:
+  - kind: ServiceAccount
+    name: rill-gitea-admin-tokens

@@ -122,7 +122,8 @@ spec:
         app: gitea-db-role
     spec:
       restartPolicy: OnFailure
-      serviceAccountName: gitea-seed
+      # Its own account (db-role-rbac.yaml): get gitea-db, create Secrets.
+      serviceAccountName: gitea-db-role
       initContainers:
         - name: secret
           image: {{ .Values.seedImage }}
