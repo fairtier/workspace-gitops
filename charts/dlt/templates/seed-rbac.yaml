@@ -26,9 +26,10 @@ rules:
   # token seeding); dlt-age to see whether it exists yet. Not
   # dlt-oidc: the age-public-key deposit it authenticated is retired (split
   # Phase 3E). Every Secret the Job
-  # gets MUST be listed here: a missing name reads as "absent", which
-  # rotates the Gitea token while the create fails on AlreadyExists — the
-  # dead-token trap secret_absent guards against.
+  # gets MUST be listed here: a missing name makes the get Forbidden, and
+  # secret_absent then fails the Job ("not NotFound") rather than taking
+  # the create path, so a name left out here stops the seed instead of
+  # rotating the Gitea token.
   - apiGroups: [""]
     resources: ["secrets"]
     resourceNames: ["gitea-secrets", "dlt-git", "transformations-git", "pipelines-git", "dlt-age"]

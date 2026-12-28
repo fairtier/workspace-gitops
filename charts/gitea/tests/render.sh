@@ -33,4 +33,13 @@ expect "webhooks: workspace-api admitted" "$(helm template gitea "$chart" --show
 
 fails "plain role name only" "plain lower-case Postgres role name" --set 'database.user=a;b'
 
+# The seed creates applications with the `web` pair and needs nothing else
+# from Casdoor's init data, which holds every box application's secret and
+# the organization admin's password: it mounts web-oidc's two keys only.
+seed_job=$(render --show-only templates/seed-job.yaml)
+refuse "web pair: casdoor-init-data not mounted" "$seed_job" "secretName: casdoor-init-data"
+refuse "web pair: init_data.json not read" "$seed_job" "init_data.json"
+expect "web pair: web-oidc's two keys mounted" "$seed_job" $'secretName: web-oidc\n            items:\n              - key: client-id\n                path: client-id\n              - key: client-secret\n                path: client-secret'
+expect "web pair: read from the mount" "$seed_job" 'API_SECRET=$(cat /casdoor-web/client-secret)'
+
 exit $failed

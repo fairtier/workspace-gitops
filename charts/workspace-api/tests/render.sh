@@ -113,4 +113,13 @@ expect "relay: client secret from its own Secret" "$deploy" $'name: FAIRTIER_REL
 refuse "relay: nothing names the worker's client" "$deploy" "dlt-oidc"
 expect "relay: the rollback lever is honoured" "$(render --set relayOidcSecret=dlt-oidc --show-only templates/deployment.yaml)" $'name: "dlt-oidc"\n                  key: client-secret'
 
+# The seed creates applications with the `web` pair and needs nothing else
+# from Casdoor's init data, which holds every box application's secret and
+# the organization admin's password: it mounts web-oidc's two keys only.
+seed_job=$(render --show-only templates/seed-job.yaml)
+refuse "web pair: casdoor-init-data not mounted" "$seed_job" "secretName: casdoor-init-data"
+refuse "web pair: init_data.json not read" "$seed_job" "init_data.json"
+expect "web pair: web-oidc's two keys mounted" "$seed_job" $'secretName: web-oidc\n            items:\n              - key: client-id\n                path: client-id\n              - key: client-secret\n                path: client-secret'
+expect "web pair: read from the mount" "$seed_job" 'API_SECRET=$(cat /casdoor-web/client-secret)'
+
 exit $failed
