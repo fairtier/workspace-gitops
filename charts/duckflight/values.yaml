@@ -220,13 +220,15 @@ image:
   # 0.6.5, with chart 0.0.24, was never deployed from this tree: its
   # read-only parser check refused every qualified name DuckDB would read as a
   # file (FROM data.csv), which also refused real tables named so.
-  # 0.6.6, with chart 0.0.25 (no template change): such a name is allowed
-  # when it binds to a real table or view on the read-only instance, probed
-  # with SELECT 1 ... LIMIT 0 on a borrowed read-only connection; the check
-  # fails closed (a probe error refuses). workspace-api 0.113.0 leaves this
-  # rule to DuckFlight and moves with it. No schema change. Rollback: 0.6.4
-  # with chart 0.0.23 (together with workspace-api 0.111.0, which has no
-  # file-type rule of its own either).
+  # 0.6.6, with chart 0.0.25 (no template change): in a read-only session
+  # such a name is allowed when it binds to a real table or view on the
+  # read-only instance, probed with SELECT 1 ... LIMIT 0 on a borrowed
+  # read-only connection; the check fails closed (a probe error stops the
+  # statement, UNAVAILABLE). The main instance has no parser check and keeps
+  # refusing local files through its lockdown. workspace-api 0.113.0 leaves
+  # this rule to DuckFlight and ships with it. No schema change. Rollback:
+  # 0.6.4 with chart 0.0.23; workspace-api may stay on 0.113.0 (neither has
+  # a file-type rule, and the locked engine refuses local files).
   tag: "0.6.6"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default

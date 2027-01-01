@@ -737,12 +737,13 @@ baseDomain: "fairtier.com"
 # image alone. Moves with console 0.55.0.
 # 0.112.0 was never deployed from this tree: MCP run_query's lexical check
 # refused every qualified name ending in a file type (FROM data.csv), real
-# tables included. 0.113.0 leaves that rule to DuckFlight (0.6.6, which
-# moves with it, resolves the name in-engine); its lexical check still
-# refuses string literals and path characters in a table reference
-# (FROM dir."f.csv"), parenthesised FROM items and subqueries inside calls.
-# The same check classifies Console statements for the audit trail, so a
-# Console FROM data.csv is no longer recorded as a query. No proto change,
+# tables included. 0.113.0 leaves that rule to DuckFlight (0.6.6, shipped
+# with it, resolves the name in-engine for read-only sessions); against
+# 0.111.0 its lexical check newly refuses string literals and path characters
+# in a table reference (FROM dir."f.csv"), parenthesised FROM items and
+# subqueries inside calls. The same check classifies Console statements for
+# the audit trail, so such Console statements are now recorded; a plain
+# FROM data.csv passes and is not recorded, as in 0.111.0. No proto change,
 # no migration (schemaVersion stays 37): rollback to 0.111.0 is the image
 # alone.
 image: ghcr.io/fairtier/workspace-api:0.113.0
