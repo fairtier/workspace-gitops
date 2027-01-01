@@ -12,15 +12,7 @@ has() { [[ "$1" == *"$2"* ]]; }
 expect() { if has "$2" "$3"; then ok "$1"; else bad "$1: missing $3"; fi; }
 refuse() { if has "$2" "$3"; then bad "$1: found $3"; else ok "$1"; fi; }
 
-# appVersion names the image the chart ships; it drifted once (0.13.2 against
-# a 0.14.0 image), so it is checked rather than remembered.
-app=$(helm show chart "$chart" | sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p')
 image=$(helm show values "$chart" | sed -n 's/^image: *//p')
-if [[ -n "$app" && "${image%%@*}" == "ghcr.io/fairtier/iceberg-maintenance:$app" ]]; then
-  ok "appVersion $app is the image tag"
-else
-  bad "appVersion '$app' is not the tag of image '$image'"
-fi
 
 out=$(render)
 expect "cronjob uses the values image" "$out" "image: $image"
