@@ -229,7 +229,13 @@ image:
   # this rule to DuckFlight and ships with it. No schema change. Rollback:
   # 0.6.4 with chart 0.0.23; workspace-api may stay on 0.113.0 (neither has
   # a file-type rule, and the locked engine refuses local files).
-  tag: "0.6.6"
+  # 0.6.7, with chart 0.0.26 (no template change): a view whose body no
+  # longer binds (over a dropped table, column or schema) counts as a view in
+  # that check, not as a name that binds nothing, so the statement runs and
+  # returns the view's own bind error; a name that is no view is classified
+  # by DuckDB's error type, no longer by message text. No schema change.
+  # Rollback: 0.6.6 with chart 0.0.25, image and chart alone.
+  tag: "0.6.7"
 
 # Rate limits (chart 0.0.16). Per-principal limit stays at the server default
 # (100 rps, burst 1000): the Console reaches DuckFlight through workspace-api's

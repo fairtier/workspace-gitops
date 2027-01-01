@@ -746,7 +746,17 @@ baseDomain: "fairtier.com"
 # FROM data.csv passes and is not recorded, as in 0.111.0. No proto change,
 # no migration (schemaVersion stays 37): rollback to 0.111.0 is the image
 # alone.
-image: ghcr.io/fairtier/workspace-api:0.113.0
+# 0.114.0 moves the workspace:inspect token allowlist into its own leaf
+# package, inspectscope, for clients to import; what a token may call is
+# unchanged. 0.115.0: the AI drafting assists (SQL draft, and the dbt and
+# Rill drafts' schema context) describe their up to 20 tables with one
+# batched catalog lookup and at most four parallel statements of DESCRIBEs,
+# at most six engine statements per draft instead of 41; a statement whose
+# table does not bind falls back to one table at a time, one that times out
+# leaves only its own tables name-only. DescribeTable uses the same lookup
+# query. No proto change, no migration (schemaVersion stays 37): rollback to
+# 0.113.0 is the image alone.
+image: ghcr.io/fairtier/workspace-api:0.115.0
 
 # The database schema the image above migrates to: the number of the newest
 # file in its postgres/migrations/ (the version golang-migrate records once it

@@ -144,7 +144,16 @@ baseDomain: "fairtier.com"
 # then each is asked once. Before, a catalog that flapped mid-run ended the
 # run at the next listing. Maintenance itself is unchanged; 0.15.1 is the
 # rollback.
-image: ghcr.io/fairtier/iceberg-maintenance:0.16.0
+# 0.17.0: every catalog HTTP call (token, config, listings, loads, commit)
+# gives up after CATALOG_HTTP_TIMEOUT_SECONDS (60, left at its default here)
+# of silence and fails as a timeout, which both retries take as an
+# unavailable catalog; before, a catalog that stopped answering without
+# closing the connection hung the run for good, and with
+# concurrencyPolicy: Forbid the nights after it. A commit that timed out is
+# re-read before it is retried. python -m iceberg_maintenance.verify opens
+# the catalog the same way and retries like the run. Maintenance itself is
+# unchanged; 0.16.0 is the rollback.
+image: ghcr.io/fairtier/iceberg-maintenance:0.17.0
 
 # The job's Casdoor client (keys client-id, client-secret), for the catalog
 # and the run report. iceberg-maintenance-oidc is its own: application
