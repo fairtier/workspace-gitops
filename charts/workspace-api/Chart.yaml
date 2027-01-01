@@ -10,4 +10,3 @@ description: >-
   workspace transport is (Phase 3C).
 type: application
 version: 0.1.0
-appVersion: "0.42.0" # tracks values.yaml `image`

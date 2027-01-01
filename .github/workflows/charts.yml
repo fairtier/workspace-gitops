@@ -1,11 +1,12 @@
 name: Charts
 
-# `helm lint` on every local chart (a directory with a Chart.yaml; the rest of
-# charts/ is values for an upstream chart or a kustomize directory) and every
-# tests/*.sh under charts/ (charts/lakekeeper/db-role/tests is one level
-# down). The tools are pinned to what renders on a workspace machine: ArgoCD's
-# repo-server runs helm 3.19.4, and kustomize 5.8 (kubectl 1.36 carries a 5.x
-# of its own; the tests use `kubectl kustomize`).
+# `helm lint` on every local chart (a directory with a Chart.yaml, which must
+# not set appVersion; the rest of charts/ is values for an upstream chart or a
+# kustomize directory) and every tests/*.sh under charts/
+# (charts/lakekeeper/db-role/tests is one level down). The tools are pinned to
+# what renders on a workspace machine: ArgoCD's repo-server runs helm 3.19.4,
+# and kustomize 5.8 (kubectl 1.36 carries a 5.x of its own; the tests use
+# `kubectl kustomize`).
 
 on:
   pull_request:
@@ -76,6 +77,12 @@ jobs:
           for chart in "${charts[@]}"; do
             echo "::group::helm lint --strict $chart"
             helm lint --strict "$chart" || { echo "::error::helm lint failed: $chart"; failed=1; }
+            # No appVersion: nothing here reads it, and a second copy of the
+            # image pin in values.yaml only drifts (README.md#checks).
+            if helm show chart "$chart" | grep -q '^appVersion:'; then
+              echo "::error file=$chart/Chart.yaml::$chart/Chart.yaml sets appVersion; the image pin in values.yaml is the only version"
+              failed=1
+            fi
             echo "::endgroup::"
           done
           echo "linted ${#charts[@]} charts"

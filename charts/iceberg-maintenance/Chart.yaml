@@ -20,4 +20,3 @@ description: >-
   credentials directly.
 type: application
 version: 0.15.0
-appVersion: "0.16.0" # ghcr.io/fairtier/iceberg-maintenance image; keep equal to values.yaml `image`
