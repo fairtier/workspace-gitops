@@ -710,7 +710,7 @@ baseDomain: "fairtier.com"
 # the published pattern the worker vendors refuses them too. A row already
 # stored in such a form still loads, its next save must fix it, and MCP
 # workspace_status lists it under attention while it is enabled; from
-# dlt-worker 0.44.0 the worker does not fire it (a pipeline file with one is
+# dlt-worker 0.44.1 the worker does not fire it (a pipeline file with one is
 # skipped whole). No proto change, no migration (schemaVersion stays 36):
 # rollback to 0.107.0 is the image alone. Moves with dlt-worker 0.44.1 and
 # console 0.53.0.
@@ -732,8 +732,9 @@ baseDomain: "fairtier.com"
 # file, is no longer described. Proto comments only. Migration 000037
 # (schemaVersion 37): rollback below 0.110.0 is its down migration first (it
 # deletes the administrators' notifications, which an older release would
-# show to every member, then drops the column), then the image; rollback to
-# 0.110.0 is the image alone. Moves with console 0.55.0.
+# show to every member, then drops the column), then the image (the older
+# image alone refuses to start on schema 37); rollback to 0.110.0 is the
+# image alone. Moves with console 0.55.0.
 image: ghcr.io/fairtier/workspace-api:0.111.0
 
 # The database schema the image above migrates to: the number of the newest
