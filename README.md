@@ -64,11 +64,11 @@ on its `master`). CI
 `helm lint --strict` on every directory with a `Chart.yaml` and every one of
 these tests on each pull request, on `master` and daily, with helm pinned to 3.19.4,
 the version Argo CD renders with on a machine (helm 4 may render differently).
-The same step fails a `Chart.yaml` that sets `appVersion`. A chart here is never
-published and no template reads `.Chart.AppVersion`, so the field would only be
-a second copy of the image pin in `values.yaml`, and such copies went stale; the
-pin in `values.yaml` (or, for vendored manifests, in the template) is the one
-version.
+The lint step also fails a `Chart.yaml` that sets `appVersion` (CI only; the
+loop below runs the tests). A chart here is never published and no template
+reads `.Chart.AppVersion`, so the field would only be a second copy of the
+image pin in `values.yaml`, and such copies went stale; the pin in
+`values.yaml` (or, for vendored manifests, in the template) is the one version.
 To run them locally:
 
 ```bash

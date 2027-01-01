@@ -13,6 +13,7 @@ expect() { if has "$2" "$3"; then ok "$1"; else bad "$1: missing $3"; fi; }
 refuse() { if has "$2" "$3"; then bad "$1: found $3"; else ok "$1"; fi; }
 
 image=$(helm show values "$chart" | sed -n 's/^image: *//p')
+[[ "$image" == ghcr.io/fairtier/iceberg-maintenance:* ]] || bad "values.yaml has no ghcr.io/fairtier/iceberg-maintenance image: '$image'"
 
 out=$(render)
 expect "cronjob uses the values image" "$out" "image: $image"
