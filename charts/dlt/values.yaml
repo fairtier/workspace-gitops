@@ -407,7 +407,21 @@ baseDomain: "fairtier.com"
 # cancelled, unannounced, instead of failed. Against an older workspace-api
 # the column is absent and nothing changes. No schema change. 0.42.0 is the
 # rollback.
-image: ghcr.io/fairtier/dlt-worker:0.43.0
+# 0.44.1 (0.44.0's image was never built): against workspace-api 0.108.0,
+# schedules are held to its one schedule rule (the vendored pattern): a *
+# inside a list (*,1), a step after a single value (7/2) and a signed
+# number (+5) are refused, never read croniter's own way. Before moving a
+# channel: a stored row with a schedule in one of those forms stops firing
+# until it is saved again with a fixed one (workspace-api's MCP
+# workspace_status lists it under attention while it is enabled), and a
+# pipeline file with one is skipped whole. croniter 8, which ORs two
+# restricted day fields as the Console's preview does (a */1 day field is
+# handed to it as *, so it still means every day). A duckdb source query may
+# not call the pdf extension's new pdf_fill_form, which writes a file;
+# pdf_check is a read. pyiceberg-core held to PyIceberg's own bound (0.10.1,
+# was 0.11.0). Same dbt engine as 0.43.0. No schema change. 0.43.0 is the
+# rollback (it fires the refused forms croniter's way again).
+image: ghcr.io/fairtier/dlt-worker:0.44.1
 # kubectl + curl + jq + bash for the seed Job (github.com/alpine-docker/k8s).
 seedImage: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
 # Git-backed state persistence (SNAPSHOT_BACKEND=git): restore init container

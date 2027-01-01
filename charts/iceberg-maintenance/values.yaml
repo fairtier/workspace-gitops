@@ -135,7 +135,16 @@ baseDomain: "fairtier.com"
 # than under 0.15.0, which kept them referenced while the compaction was the
 # newest snapshot. 0.15.0 is the rollback and reads tables 0.15.1 wrote (so
 # does 0.14.0).
-image: ghcr.io/fairtier/iceberg-maintenance:0.15.1
+# 0.16.0: the run's catalog reads (the catalog's start and token, the
+# namespace and table listings, each table's load) retry on an unavailable
+# catalog (connection errors, timeouts, 5xx; a 4xx is never retried) with
+# the commit retry's doubling backoff, CATALOG_MAX_ATTEMPTS (5) and
+# CATALOG_RETRY_BACKOFF_SECONDS (15), left at their defaults here; all reads
+# of a run share two rounds of it (at most some 7.5 minutes of waiting),
+# then each is asked once. Before, a catalog that flapped mid-run ended the
+# run at the next listing. Maintenance itself is unchanged; 0.15.1 is the
+# rollback.
+image: ghcr.io/fairtier/iceberg-maintenance:0.16.0
 
 # The job's Casdoor client (keys client-id, client-secret), for the catalog
 # and the run report. iceberg-maintenance-oidc is its own: application
