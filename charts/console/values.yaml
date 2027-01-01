@@ -281,7 +281,22 @@ baseDomain: "fairtier.com"
 # with account, branch and time (workspace-api 0.104.0's audit pushes;
 # against an older API the row does not show). No new FT_* configuration.
 # 0.51.0 is the rollback.
-image: "ghcr.io/fairtier/console:0.52.0"
+# 0.53.0: the schedule editor holds workspace-api 0.108.0's one schedule
+# rule before a save: a * inside a list (*,1) and a step after a single
+# value (7/2) are refused with what to write instead, as a signed number
+# already was; with both day fields restricted the sentence says "or"
+# between them (a day matching either runs), and the next-runs preview is
+# pinned to what dlt-worker's croniter fires. No new FT_* configuration.
+# 0.52.0 is the rollback.
+# 0.54.0: the AI agents page's API section offers "Read through the API"
+# beside "Manage through the API" (still preselected): a workspace:inspect
+# token (needs workspace-api 0.109.0 or newer). No new FT_* configuration.
+# 0.53.0 is the rollback.
+# 0.55.0: the inspect option's hint says what the scope reads after
+# workspace-api 0.111.0 narrowed it, and both token lists mark manage, like
+# write, as a scope that changes things. No new FT_* configuration. 0.54.0
+# is the rollback.
+image: "ghcr.io/fairtier/console:0.55.0"
 
 # Where the "Account & Billing" link points — the hosting provider's
 # management console. Empty hides the link (the self-host default); on a
