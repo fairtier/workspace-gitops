@@ -19,4 +19,4 @@ description: >-
   describe, select and modify on the warehouse) and reads/writes data files with the cloud-init-staged fairtier-storage
   credentials directly.
 type: application
-version: 0.15.0
+version: 0.16.0
